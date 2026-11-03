@@ -45,6 +45,15 @@ public enum PathKey {
         return false
     }
 
+    /// 目录所在卷的真实 UUID；读不到时返回空串。
+    /// 用于区分“同一路径在不同卷上”的文件夹身份，必须真实写入，不能留空占位。
+    public static func volumeUUID(for path: String) -> String {
+        let url = URL(fileURLWithPath: standardized(path))
+        guard let values = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]),
+              let uuid = values.volumeUUIDString else { return "" }
+        return uuid
+    }
+
     /// 路径是否仍存在（目录）。
     public static func isExistingDirectory(_ path: String) -> Bool {
         var isDir: ObjCBool = false

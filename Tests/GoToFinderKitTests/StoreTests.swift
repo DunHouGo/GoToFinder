@@ -127,13 +127,12 @@ enum StoreTests {
             try expectNil(try store.appMemory(for: "com.example.testapp"), "memory cleared")
         }
 
-        suite.test("settings round trip") {
+        suite.test("settings table is removed instead of left dead") {
             let (store, dir) = try makeStore()
             defer { try? FileManager.default.removeItem(at: dir) }
-            try store.setSetting("theme", "system")
-            try expectEqual(try store.setting("theme"), "system")
-            try store.setSetting("theme", "dark")
-            try expectEqual(try store.setting("theme"), "dark")
+            try expectEqual(try store.hasTable("settings"), false,
+                            "settings live in UserDefaults; no dead table")
+            try expectEqual(try store.hasTable("finder_state"), true, "real tables stay")
         }
 
         suite.test("favorite upserts a never-visited folder") {

@@ -44,6 +44,7 @@ public struct AppMemoryRow: Equatable, Sendable {
     public let lastUsed: Date
     public let useCount: Int
     public let autoJump: Bool
+    public let pinned: Bool
 }
 
 /// 收藏行：`isMissing` 用于在设置页标记“目录已失效”，点击跳转时也据此降级。
@@ -128,10 +129,6 @@ public final class SQLiteStore {
           sort_order     INTEGER NOT NULL,
           shortcut_index INTEGER,
           note           TEXT
-        );
-        CREATE TABLE IF NOT EXISTS settings (
-          key   TEXT PRIMARY KEY,
-          value TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS finder_state (
           id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -275,9 +272,15 @@ public final class SQLiteStore {
         let normalized = PathKey.standardized(path)
         let key = PathKey.normalize(normalized)
         let name = PathKey.displayName(for: normalized)
+        let uuid = PathKey.volumeUUID(for: normalized)
+        // 旧数据把 volume_uuid 留空；首次写入真实 UUID 时复用旧行，避免同路径重复建文件夹。
+        if let legacy = try adoptLegacyFolder(pathKey: key, uuid: uuid,
+                                               path: normalized, name: name, timestamp: timestamp) {
+            return legacy
+        }
         let upsert = try prepare("""
         INSERT INTO folders (path, path_key, volume_uuid, display_name, created_at, updated_at)
-        VALUES (?, ?, '', ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(path_key, volume_uuid) DO UPDATE SET
           path = excluded.path,
           display_name = excluded.display_name,
@@ -286,14 +289,43 @@ public final class SQLiteStore {
         """)
         bindText(upsert, 1, normalized)
         bindText(upsert, 2, key)
-        bindText(upsert, 3, name)
-        sqlite3_bind_int64(upsert, 4, timestamp)
+        bindText(upsert, 3, uuid)
+        bindText(upsert, 4, name)
         sqlite3_bind_int64(upsert, 5, timestamp)
+        sqlite3_bind_int64(upsert, 6, timestamp)
         guard sqlite3_step(upsert) == SQLITE_ROW else {
             throw StoreError.sqlFailed("upsert folder", sqlite3_errcode(db),
                                        String(cString: sqlite3_errmsg(db)))
         }
         return sqlite3_column_int64(upsert, 0)
+    }
+
+    private func adoptLegacyFolder(pathKey: String, uuid: String, path: String,
+                                   name: String, timestamp: Int64) throws -> Int64? {
+        guard !uuid.isEmpty else { return nil }
+        let find = try prepare("SELECT id FROM folders WHERE path_key = ? AND volume_uuid = '' LIMIT 1;")
+        bindText(find, 1, pathKey)
+        guard sqlite3_step(find) == SQLITE_ROW else { return nil }
+        let id = sqlite3_column_int64(find, 0)
+        let update = try prepare("""
+        UPDATE folders SET path = ?, volume_uuid = ?, display_name = ?, updated_at = ? WHERE id = ?;
+        """)
+        bindText(update, 1, path)
+        bindText(update, 2, uuid)
+        bindText(update, 3, name)
+        sqlite3_bind_int64(update, 4, timestamp)
+        sqlite3_bind_int64(update, 5, id)
+        _ = sqlite3_step(update)
+        return id
+    }
+
+    /// 诊断/测试用：读取某个路径真实写入的卷 UUID。
+    public func volumeUUID(forPath path: String) throws -> String? {
+        let stmt = try prepare("SELECT volume_uuid FROM folders WHERE path_key = ? LIMIT 1;")
+        bindText(stmt, 1, PathKey.normalize(path))
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        let uuid = columnText(stmt, 0)
+        return uuid.isEmpty ? nil : uuid
     }
 
     public func removeMissing(now: Date = Date()) throws {
@@ -500,6 +532,14 @@ public final class SQLiteStore {
         _ = sqlite3_step(stmt)
     }
 
+    /// 固定某个 App 的默认目录（F1-2 的 pinned 语义），与“关闭自动跳”分开存储。
+    public func setAppPinned(bundleID: String, pinned: Bool) throws {
+        let stmt = try prepare("UPDATE app_memory SET pinned = ? WHERE app_bundle_id = ?;")
+        sqlite3_bind_int(stmt, 1, pinned ? 1 : 0)
+        bindText(stmt, 2, bundleID)
+        _ = sqlite3_step(stmt)
+    }
+
     public func finderDirectory() throws -> FinderDirectoryState? {
         let stmt = try prepare("SELECT path, updated_at, source FROM finder_state WHERE id = 1;")
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
@@ -567,7 +607,7 @@ public final class SQLiteStore {
 
     public func appMemoryRows(limit: Int = 20) throws -> [AppMemoryRow] {
         let stmt = try prepare("""
-        SELECT m.app_bundle_id, f.path, m.last_used_at, m.use_count, m.auto_jump
+        SELECT m.app_bundle_id, f.path, m.last_used_at, m.use_count, m.auto_jump, m.pinned
         FROM app_memory m JOIN folders f ON f.id = m.folder_id
         ORDER BY m.last_used_at DESC LIMIT ?;
         """)
@@ -579,7 +619,8 @@ public final class SQLiteStore {
                 path: columnText(stmt, 1),
                 lastUsed: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 2))),
                 useCount: Int(sqlite3_column_int64(stmt, 3)),
-                autoJump: sqlite3_column_int(stmt, 4) != 0
+                autoJump: sqlite3_column_int(stmt, 4) != 0,
+                pinned: sqlite3_column_int(stmt, 5) != 0
             ))
         }
         return rows
@@ -597,25 +638,16 @@ public final class SQLiteStore {
                 Int(sqlite3_column_int64(stmt, 2)), Int(sqlite3_column_int64(stmt, 3)))
     }
 
-    public func setting(_ key: String) throws -> String? {
-        let stmt = try prepare("SELECT value FROM settings WHERE key = ?;")
-        bindText(stmt, 1, key)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return columnText(stmt, 0)
-    }
-
-    public func setSetting(_ key: String, _ value: String) throws {
-        let stmt = try prepare("""
-        INSERT INTO settings (key, value) VALUES (?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value;
-        """)
-        bindText(stmt, 1, key)
-        bindText(stmt, 2, value)
-        _ = sqlite3_step(stmt)
-    }
-
     public func folderCount() throws -> Int {
         let stmt = try prepare("SELECT COUNT(*) FROM folders;")
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
+    /// 诊断/测试用：确认某个表是否存在（防止再次留下无人读写的死表）。
+    public func hasTable(_ name: String) throws -> Bool {
+        let stmt = try prepare("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?;")
+        bindText(stmt, 1, name)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return false }
+        return sqlite3_column_int64(stmt, 0) > 0
     }
 }
