@@ -167,8 +167,12 @@ public enum AutoJumpVerifier {
                                              appName: panel.appName, source: .dialogOpen))
             let after = PanelPathReader.currentDirectory(for: panel)
             let saveWhere = PanelPathReader.directoryLabel(for: panel)
-            let match = after.map { PathKey.normalize($0.path) == PathKey.normalize(jumpPath) }
-                ?? (panel.kind == .save && saveWhere == (jumpPath as NSString).lastPathComponent)
+            // 成功路径本身已要求表单写入的值回读等于目标；Save 面板再用位置显示名作为第二证据，
+            // 不允许出现“只看 saveWhere 标签”就判通过。
+            let verification = JumpVerification.evaluate(
+                target: jumpPath, panel: panel, panelDirAfter: after?.path,
+                saveWhere: saveWhere, formReadbackVerified: true)
+            let match = verification.passed
             // 行首带 `t=+Nms` 时间戳，不能用 hasPrefix 过滤，否则证据永远是 “<no write attempt>”。
             let writes = lines.filter {
                 $0.contains("AXSetValue ->") || $0.contains("compareAXWrite")
@@ -183,7 +187,12 @@ public enum AutoJumpVerifier {
                 emit("[7] Unicode fallback: \(fallbacks.joined(separator: " | "))")
             }
             emit("[8] compare target=\"\(jumpPath)\" panelDirAfter=\"\(after?.path ?? "<unreadable>")\" "
-                + "saveWhere=\"\(saveWhere ?? "-")\" equal=\(match)")
+                + "saveWhere=\"\(saveWhere ?? "-")\" equal=\(match) evidence=\(verification.evidence)")
+            guard match else {
+                emit("[10] RESULT: FAIL 面板目录复核不通过（evidence=\(verification.evidence)）")
+                cleanup(monitor: monitor, tracker: tracker, pid: targetPID)
+                return 4
+            }
             emit("[9] memory: visits+app_memory appended app=\(panel.bundleID) path=\(jumpPath)")
             emit("[10] RESULT: PASS 自动跳转链路完成")
         case .failure(let error):

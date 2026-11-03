@@ -31,14 +31,21 @@ public struct FinderDirectoryState: Equatable, Sendable {
     }
 }
 
-public struct RecentFolderRow: Equatable, Sendable {
+public struct RecentFolderRow: Codable, Equatable, Sendable {
     public let path: String
     public let visits: Int
     public let lastVisited: Date?
     public let isFavorite: Bool
+
+    public init(path: String, visits: Int, lastVisited: Date?, isFavorite: Bool) {
+        self.path = path
+        self.visits = visits
+        self.lastVisited = lastVisited
+        self.isFavorite = isFavorite
+    }
 }
 
-public struct AppMemoryRow: Equatable, Sendable {
+public struct AppMemoryRow: Codable, Equatable, Sendable {
     public let bundleID: String
     public let path: String
     public let lastUsed: Date
@@ -48,13 +55,45 @@ public struct AppMemoryRow: Equatable, Sendable {
 }
 
 /// 收藏行：`isMissing` 用于在设置页标记“目录已失效”，点击跳转时也据此降级。
-public struct FavoriteRow: Equatable, Sendable {
+public struct FavoriteRow: Codable, Equatable, Sendable {
     public let path: String
     public let isMissing: Bool
 
     public init(path: String, isMissing: Bool) {
         self.path = path
         self.isMissing = isMissing
+    }
+}
+
+/// 设置页“导出 JSON”用的快照。只包含可重建的记忆，不带任何密钥或机器标识。
+public struct MemoryExport: Codable, Equatable, Sendable {
+    public struct Counts: Codable, Equatable, Sendable {
+        public let folders: Int
+        public let visits: Int
+        public let favorites: Int
+        public let appMemory: Int
+
+        public init(folders: Int, visits: Int, favorites: Int, appMemory: Int) {
+            self.folders = folders
+            self.visits = visits
+            self.favorites = favorites
+            self.appMemory = appMemory
+        }
+    }
+
+    public let exportedAt: Date
+    public let favorites: [FavoriteRow]
+    public let recent: [RecentFolderRow]
+    public let appMemory: [AppMemoryRow]
+    public let counts: Counts
+
+    public init(exportedAt: Date, favorites: [FavoriteRow], recent: [RecentFolderRow],
+                appMemory: [AppMemoryRow], counts: Counts) {
+        self.exportedAt = exportedAt
+        self.favorites = favorites
+        self.recent = recent
+        self.appMemory = appMemory
+        self.counts = counts
     }
 }
 
@@ -205,7 +244,8 @@ public final class SQLiteStore {
             INSERT INTO app_memory (app_bundle_id, folder_id, last_used_at, use_count)
             VALUES (?, ?, ?, 1)
             ON CONFLICT(app_bundle_id) DO UPDATE SET
-              folder_id = excluded.folder_id,
+              folder_id = CASE WHEN app_memory.pinned = 1
+                               THEN app_memory.folder_id ELSE excluded.folder_id END,
               last_used_at = excluded.last_used_at,
               use_count = app_memory.use_count + 1;
             """)
@@ -375,6 +415,30 @@ public final class SQLiteStore {
                              finderPath: finder?.path, finderUpdatedAt: finder?.updatedAt)
     }
 
+    public func exportSnapshot(now: Date = Date(), limit: Int = 200) throws -> MemoryExport {
+        let counts = try memoryCounts()
+        return MemoryExport(
+            exportedAt: now,
+            favorites: try favoriteRows(),
+            recent: try recentFolders(limit: limit),
+            appMemory: try appMemoryRows(limit: limit),
+            counts: MemoryExport.Counts(folders: counts.folders, visits: counts.visits,
+                                        favorites: counts.favorites, appMemory: counts.appMemory)
+        )
+    }
+
+    /// 按保留周期清理历史访问；收藏与按 App 记忆不受影响。`keepingDays <= 0` 表示永久保留。
+    public func pruneHistory(keepingDays: Int, now: Date = Date()) throws {
+        guard keepingDays > 0 else { return }
+        let cutoff = Int64(now.addingTimeInterval(-Double(keepingDays) * 86_400).timeIntervalSince1970)
+        let stmt = try prepare("DELETE FROM visits WHERE visited_at < ?;")
+        sqlite3_bind_int64(stmt, 1, cutoff)
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw StoreError.sqlFailed("prune visits", sqlite3_errcode(db), String(cString: sqlite3_errmsg(db)))
+        }
+        try pruneOrphanFolders()
+    }
+
     /// 从“最近”移除：删掉该目录的跳转记录与按 App 记忆；收藏保留。
     /// 这样右键移除后条目会立即从浮层消失，而不是换个分组继续出现。
     public func removeFromRecent(path: String) throws {
@@ -525,6 +589,14 @@ public final class SQLiteStore {
         return (path, Date(timeIntervalSince1970: TimeInterval(ts)))
     }
 
+    /// 该 App 是否允许自动跳转。没有记忆行时默认允许。
+    public func appAutoJumpAllowed(bundleID: String) throws -> Bool {
+        let stmt = try prepare("SELECT auto_jump FROM app_memory WHERE app_bundle_id = ?;")
+        bindText(stmt, 1, bundleID)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return true }
+        return sqlite3_column_int(stmt, 0) != 0
+    }
+
     public func setAppAutoJump(bundleID: String, enabled: Bool) throws {
         let stmt = try prepare("UPDATE app_memory SET auto_jump = ? WHERE app_bundle_id = ?;")
         sqlite3_bind_int(stmt, 1, enabled ? 1 : 0)
@@ -555,7 +627,7 @@ public final class SQLiteStore {
         SELECT f.path, COUNT(v.id) AS visit_count, COALESCE(MAX(v.visited_at), 0),
                EXISTS(SELECT 1 FROM favorites fav WHERE fav.folder_id = f.id)
         FROM folders f
-        LEFT JOIN visits v ON v.folder_id = f.id
+        JOIN visits v ON v.folder_id = f.id
         GROUP BY f.id
         ORDER BY COALESCE(MAX(v.visited_at), 0) DESC, visit_count DESC, f.path ASC
         LIMIT ?;

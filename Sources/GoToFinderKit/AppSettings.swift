@@ -99,4 +99,19 @@ public struct AppSettings {
         }
         nonmutating set { defaults.set(min(max(newValue, 1), 3), forKey: "quickSearchScanDepth") }
     }
+
+    /// 诊断日志开关。默认开启；关闭后不再写 `~/Library/Logs/GoToFinder`。
+    public var diagnosticsEnabled: Bool {
+        get { defaults.object(forKey: "diagnosticsEnabled") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "diagnosticsEnabled") }
+    }
+
+    /// 历史访问保留天数。默认 30；`0` 表示永久保留。
+    public var historyRetentionDays: Int {
+        get {
+            guard let value = defaults.object(forKey: "historyRetentionDays") as? Int else { return 30 }
+            return max(value, 0)
+        }
+        nonmutating set { defaults.set(max(newValue, 0), forKey: "historyRetentionDays") }
+    }
 }
