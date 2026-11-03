@@ -365,6 +365,18 @@ final class OverlayController {
             note("key: favorite index=\(index)")
             model.onFavorite?(index)
             return true
+        case .preview:
+            guard visible else { return false }
+            if let item = model.selectedItem {
+                let info = L10n.format(.overlayPreviewFormat,
+                                       (item.path as NSString).abbreviatingWithTildeInPath)
+                showStatus(info, isError: false)
+                note("key: preview path=\(item.path)")
+            } else {
+                showStatus(L10n.t(.overlayPreviewEmpty), isError: false)
+                note("key: preview empty")
+            }
+            return true
         case .jump:
             // 只读浮层不接管 Return：不查焦点、不发键，让按键继续落到面板。
             if model.sessionMode == .panel, let notice = model.readOnlyMessage {
@@ -427,6 +439,9 @@ final class OverlayController {
         }
         keyTap.onDoubleControl = { [weak self] in
             self?.onQuickSearch?()
+        }
+        keyTap.isFilterEmpty = { [weak self] in
+            self?.model.query.isEmpty ?? false
         }
         keyTap.start { [weak self] command in
             self?.handleKey(command) ?? false

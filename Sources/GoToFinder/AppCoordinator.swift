@@ -134,6 +134,9 @@ final class AppCoordinator {
             self?.finderDirectoryChanged(update)
         }
         finderTracker.start()
+        if settings.historyRetentionDays > 0 {
+            pruneHistory(keepingDays: settings.historyRetentionDays)
+        }
         permissionMonitor.pollNow()
         startPermissionWatch()
         if !Permissions.accessibilityTrusted {
@@ -404,6 +407,13 @@ final class AppCoordinator {
         let now = Date()
         let finder = try? store.finderDirectory()
         let appMemory = try? store.appMemory(for: panel.bundleID)
+        // 常路径只查一次 app_memory；只有“没有记忆”时才需要额外确认是否被按 App 关闭。
+        if appMemory == nil,
+           (try? store.appAutoJumpAllowed(bundleID: panel.bundleID)) == false {
+            Diagnostics.shared.log("auto jump skipped: per-app auto_jump disabled app=\(panel.bundleID)")
+            reportLatency(latency)
+            return
+        }
         let panelDirectoryPath = PanelPathReader.currentDirectory(for: panel)?.path
         let panelDirectoryLabel = PanelPathReader.directoryLabel(for: panel)
         // 读不到面板自身目录就不自动跳，避免把面板“跳到它本来就在的目录”。
@@ -754,6 +764,20 @@ final class AppCoordinator {
         (try? store.favoriteRows()) ?? []
     }
 
+    func recentRows(limit: Int = 50) -> [RecentFolderRow] {
+        (try? store.recentFolders(limit: limit)) ?? []
+    }
+
+    /// 导入 Finder 侧边栏收藏；解析失败向上抛出，由界面给出可读提示。
+    func importFinderFavorites(data: Data) throws -> Int {
+        let paths = try FinderSidebarImport.paths(from: data)
+        for path in paths {
+            try store.setFavorite(path: path, favorite: true)
+        }
+        Diagnostics.shared.log("memory: imported finder favorites count=\(paths.count)")
+        return paths.count
+    }
+
     func reorderFavorites(paths: [String]) {
         do {
             try store.reorderFavorites(paths: paths)
@@ -781,6 +805,44 @@ final class AppCoordinator {
             Diagnostics.shared.error("memory: clear favorites failed: \(error.localizedDescription)")
         }
         refreshCurrentPanel()
+    }
+
+    func appMemoryRows() -> [AppMemoryRow] {
+        (try? store.appMemoryRows(limit: 200)) ?? []
+    }
+
+    func setAppAutoJump(bundleID: String, enabled: Bool) {
+        do {
+            try store.setAppAutoJump(bundleID: bundleID, enabled: enabled)
+            Diagnostics.shared.log("memory: app auto_jump bundle=\(bundleID) enabled=\(enabled)")
+        } catch {
+            Diagnostics.shared.error("memory: set auto_jump failed bundle=\(bundleID): \(error.localizedDescription)")
+        }
+    }
+
+    func setAppPinned(bundleID: String, pinned: Bool) {
+        do {
+            try store.setAppPinned(bundleID: bundleID, pinned: pinned)
+            Diagnostics.shared.log("memory: app pinned bundle=\(bundleID) pinned=\(pinned)")
+        } catch {
+            Diagnostics.shared.error("memory: set pinned failed bundle=\(bundleID): \(error.localizedDescription)")
+        }
+    }
+
+    func exportMemoryJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(store.exportSnapshot())
+    }
+
+    func pruneHistory(keepingDays: Int) {
+        do {
+            try store.pruneHistory(keepingDays: keepingDays)
+            Diagnostics.shared.log("memory: pruned history keepingDays=\(keepingDays)")
+        } catch {
+            Diagnostics.shared.error("memory: prune history failed: \(error.localizedDescription)")
+        }
     }
 
     private func refreshCurrentPanel() {

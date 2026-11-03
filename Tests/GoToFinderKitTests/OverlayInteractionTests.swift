@@ -45,6 +45,13 @@ enum OverlayInteractionTests {
             try expectNil(OverlayKeyCommand.map(keyCode: 0), "other keys")
         }
 
+        suite.test("space previews only when the filter is empty") {
+            try expectEqual(OverlayKeyCommand.previewOrText(filterIsEmpty: true), .preview,
+                            "empty filter: space shows folder info")
+            try expectEqual(OverlayKeyCommand.previewOrText(filterIsEmpty: false), .text(" "),
+                            "typing filter: space stays a space")
+        }
+
         suite.test("selection wraps at both ends") {
             try expectEqual(SelectionStepper.move(current: 0, count: 5, delta: -1), 4, "wrap up")
             try expectEqual(SelectionStepper.move(current: 4, count: 5, delta: 1), 0, "wrap down")

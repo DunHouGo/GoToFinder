@@ -16,6 +16,8 @@ struct SettingsView: View {
     @AppStorage("quickSearchScanDepth") private var quickSearchScanDepth = 1
     @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
+    @AppStorage("diagnosticsEnabled") private var diagnosticsEnabled = true
+    @AppStorage("historyRetentionDays") private var retentionDays = 30
 
     @State private var selectedTab = SettingsTab.general
     @State private var behaviorTab = 0
@@ -28,6 +30,8 @@ struct SettingsView: View {
     @State private var showClearConfirm = false
     @State private var showFavorites = false
     @State private var showExclusions = false
+    @State private var showApps = false
+    @State private var appRows: [AppMemoryRow] = []
     @State private var memory: SQLiteStore.MemorySummary?
     @State private var favorites: [FavoriteRow] = []
 
@@ -42,6 +46,12 @@ struct SettingsView: View {
     var onUnpinFavorite: (String) -> Void
     var onClearFavorites: () -> Void
     var onReorderFavorites: ([String]) -> Void
+    var onImportFavorites: (Data) throws -> Int
+    var loadAppMemory: () -> [AppMemoryRow]
+    var onSetAppAutoJump: (String, Bool) -> Void
+    var onSetAppPinned: (String, Bool) -> Void
+    var exportMemoryJSON: () throws -> Data
+    var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
     var loadGlobalOverlayHotKeyStatus: () -> String
     var initialTab: SettingsTab = .general
@@ -82,6 +92,7 @@ struct SettingsView: View {
             behaviorTab = initialBehaviorTab
             memory = loadMemory()
             favorites = loadFavorites()
+            appRows = loadAppMemory()
             refreshLoginItem()
             refreshHotKeys()
         }
@@ -110,7 +121,20 @@ struct SettingsView: View {
                                reloadFavorites()
                                note = t(.favoritesClearAll)
                            },
+                           onImport: { importFavorites() },
                            onClose: { showFavorites = false })
+        }
+        .sheet(isPresented: $showApps) {
+            AppsSheet(rows: appRows, language: language,
+                      onSetAutoJump: { bundleID, enabled in
+                          onSetAppAutoJump(bundleID, enabled)
+                          appRows = loadAppMemory()
+                      },
+                      onSetPinned: { bundleID, pinned in
+                          onSetAppPinned(bundleID, pinned)
+                          appRows = loadAppMemory()
+                      },
+                      onClose: { showApps = false })
         }
         .alert(t(.diagnosticsClearTitle), isPresented: $showClearConfirm) {
             Button(t(.confirmCancel), role: .cancel) {}
@@ -351,10 +375,12 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
+                    Button(t(.memoryAppsManage)) { showApps = true }
+                        .controlSize(.small)
+                        .help(t(.memoryAppHelp))
                     Button(t(.memoryClear)) { clearMemory(onClearAppMemory) }
                         .controlSize(.small)
                         .disabled((memory?.appMemory ?? 0) == 0)
-                        .help(t(.memoryAppHelp))
                 }
 
                 HStack(spacing: 10) {
@@ -371,8 +397,62 @@ struct SettingsView: View {
                         .help(t(.memoryFinderHelp))
                 }
             }
+
+            Section {
+                HStack(spacing: 10) {
+                    Picker(t(.memoryRetentionLabel), selection: $retentionDays) {
+                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 7)).tag(7)
+                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 30)).tag(30)
+                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 90)).tag(90)
+                        Text(t(.memoryRetentionForeverFormat)).tag(0)
+                    }
+                    .pickerStyle(.menu)
+                    Spacer()
+                    Button(t(.memoryPruneNow)) {
+                        onPruneHistory(retentionDays)
+                        memory = loadMemory()
+                        note = t(.memoryPruneDone)
+                    }
+                    .controlSize(.small)
+                    .disabled(retentionDays == 0)
+
+                    Button(t(.memoryExport)) { exportMemory() }
+                        .controlSize(.small)
+                }
+            }
         }
         .formStyle(.grouped)
+    }
+
+    /// 从 Finder 侧边栏收藏文件导入；解析失败必须给出可读提示。
+    private func importFavorites() {
+        let panel = NSOpenPanel()
+        panel.allowedFileTypes = ["sfl4", "sharedfilelist", "plist"]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try onImportFavorites(Data(contentsOf: url))
+            reloadFavorites()
+            note = L10n.format(.favoritesImportDoneFormat, language: language, count)
+        } catch {
+            note = t(.favoritesImportFailed)
+        }
+    }
+
+    /// 导出走 NSSavePanel；写盘失败时给出可读提示，不静默。
+    private func exportMemory() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "gotofinder-memory.json"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try exportMemoryJSON().write(to: url, options: .atomic)
+            note = t(.memoryExportDone)
+        } catch {
+            note = t(.memoryExportFailed)
+            Diagnostics.shared.error("export memory failed: \(error.localizedDescription)")
+        }
     }
 
     private var favoriteDetail: String {
@@ -445,6 +525,8 @@ struct SettingsView: View {
     private var diagnosticsPage: some View {
         Form {
             Section {
+                Toggle(t(.diagnosticsLogging), isOn: $diagnosticsEnabled)
+                    .help(t(.diagnosticsLoggingHelp))
                 Button(t(.diagnosticsTest)) { onTestPanel() }
                 Button(t(.diagnosticsDiagnose)) { onDiagnose() }
                 Button(t(.diagnosticsLogs)) {
@@ -661,6 +743,7 @@ private struct FavoritesSheet: View {
     let onUnpin: (String) -> Void
     let onReorder: ([String]) -> Void
     let onClearAll: () -> Void
+    let onImport: () -> Void
     let onClose: () -> Void
 
     @State private var pendingRemoval: String?
@@ -717,6 +800,8 @@ private struct FavoritesSheet: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
+                    Button(t(.favoritesImport)) { onImport() }
+                        .controlSize(.small)
                     Button(t(.favoritesClearAll), role: .destructive) { confirmClearAll = true }
                         .controlSize(.small)
                 }
@@ -741,6 +826,65 @@ private struct FavoritesSheet: View {
         } message: {
             Text(t(.favoritesClearMessage))
         }
+    }
+}
+
+private struct AppsSheet: View {
+    let rows: [AppMemoryRow]
+    let language: AppLanguage
+    let onSetAutoJump: (String, Bool) -> Void
+    let onSetPinned: (String, Bool) -> Void
+    let onClose: () -> Void
+
+    private func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(t(.appsSheetTitle)).font(.headline)
+                Spacer()
+                Button(t(.exclusionsClose)) { onClose() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            Text(t(.appsSheetHint))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if rows.isEmpty {
+                Text(t(.memoryNone))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                List {
+                    ForEach(rows, id: \.bundleID) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.bundleID).font(.callout)
+                            Text(L10n.format(.appsDefaultFolderFormat, language: language,
+                                             (row.path as NSString).abbreviatingWithTildeInPath))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            HStack(spacing: 16) {
+                                Toggle(t(.appsAutoJump),
+                                       isOn: Binding(get: { row.autoJump },
+                                                     set: { onSetAutoJump(row.bundleID, $0) }))
+                                    .toggleStyle(.checkbox)
+                                Toggle(t(.appsPinned),
+                                       isOn: Binding(get: { row.pinned },
+                                                     set: { onSetPinned(row.bundleID, $0) }))
+                                    .toggleStyle(.checkbox)
+                            }
+                            .font(.caption)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 460, height: 360)
     }
 }
 

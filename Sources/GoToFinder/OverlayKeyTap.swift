@@ -15,6 +15,8 @@ final class OverlayKeyTap {
     var onEvent: ((String) -> Void)?
     /// 可选：双击 Ctrl 唤起全局快速搜索（设置里默认关闭）。
     var onDoubleControl: (() -> Void)?
+    /// 过滤框是否为空：决定空格是“预览”还是普通空格。
+    var isFilterEmpty: (() -> Bool)?
     private var lastControlDown: CFAbsoluteTime = 0
 
     var isInstalled: Bool { port != nil }
@@ -71,9 +73,14 @@ final class OverlayKeyTap {
                     tap.onEvent?("key: code=\(keyCode) unmapped → pass")
                     return Unmanaged.passUnretained(event)
                 }
-                let textCommand: OverlayKeyCommand = keyCode == 51
-                    ? .deleteBackward
-                    : .text(characters)
+                let textCommand: OverlayKeyCommand
+                if keyCode == 51 {
+                    textCommand = .deleteBackward
+                } else if keyCode == 49 {
+                    textCommand = .previewOrText(filterIsEmpty: tap.isFilterEmpty?() ?? false)
+                } else {
+                    textCommand = .text(characters)
+                }
                 let consumed = tap.handler?(textCommand) == true
                 tap.onEvent?("key: code=\(keyCode) command=text consumed=\(consumed)")
                 return consumed ? nil : Unmanaged.passUnretained(event)

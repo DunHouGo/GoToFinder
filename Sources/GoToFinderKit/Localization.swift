@@ -73,11 +73,19 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case memoryRecentFormat, memoryAppFormat, memoryFinderLabel
     case memoryClear, memoryCleared, memoryFavoritesHelp, memoryRecentHelp
     case memoryAppHelp, memoryFinderHelp
+    case memoryExport, memoryExportDone, memoryExportFailed
+    case memoryRetentionLabel, memoryRetentionForeverFormat, memoryRetentionDaysFormat
+    case memoryPruneNow, memoryPruneDone, memoryAppsManage
+    case appsSheetTitle, appsSheetHint, appsAutoJump, appsPinned, appsDefaultFolderFormat
     case favoritesSheetTitle, favoritesEmpty, favoritesUnpin, favoritesClearAll
     case permissionsAccessibility, permissionsInput
     case permissionsDetailAccessibility, permissionsDetailInput
     case permissionsGranted, permissionsRequest, permissionsSettingsButton, permissionsHelp
     case diagnosticsTest, diagnosticsDiagnose, diagnosticsLogs, diagnosticsClear
+    case diagnosticsLogging, diagnosticsLoggingHelp
+    case favoritesImport, favoritesImportDoneFormat, favoritesImportFailed
+    case menuFavorites, menuRecent
+    case overlayPreviewFormat, overlayPreviewEmpty
     case diagnosticsClearTitle, diagnosticsClearMessage, diagnosticsCleared, diagnosticsClearHelp
     case confirmCancel, confirmClear
     // 排除项
@@ -259,6 +267,29 @@ public enum L10n {
         case .memoryRecentHelp: return "最近目录来自跳转记录。"
         case .memoryAppHelp: return "每个 App 记录最后一次跳转目录。"
         case .memoryFinderHelp: return "最近在 Finder 激活的目录。"
+        case .memoryExport: return "导出 JSON…"
+        case .memoryExportDone: return "已导出 JSON"
+        case .memoryExportFailed: return "导出失败"
+        case .memoryRetentionLabel: return "保留周期"
+        case .memoryRetentionForeverFormat: return "永久保留"
+        case .memoryRetentionDaysFormat: return "保留 %d 天"
+        case .memoryPruneNow: return "立即清理"
+        case .memoryPruneDone: return "已清理过期历史"
+        case .memoryAppsManage: return "管理 App 记忆…"
+        case .appsSheetTitle: return "按 App 记忆"
+        case .appsSheetHint: return "每个 App 记住最后一次跳转目录；可单独关闭该 App 的自动跳转或固定其记忆。"
+        case .appsAutoJump: return "自动跳转"
+        case .appsPinned: return "固定记忆"
+        case .appsDefaultFolderFormat: return "默认目录：%@"
+        case .diagnosticsLogging: return "写入诊断日志"
+        case .diagnosticsLoggingHelp: return "关闭后不再写日志文件，已生成的日志保留。"
+        case .menuFavorites: return "收藏"
+        case .menuRecent: return "最近目录"
+        case .favoritesImport: return "从 Finder 导入…"
+        case .favoritesImportDoneFormat: return "已导入 %d 个收藏"
+        case .favoritesImportFailed: return "导入失败：文件无法解析"
+        case .overlayPreviewFormat: return "目录：%@"
+        case .overlayPreviewEmpty: return "没有可预览的目录"
         case .favoritesSheetTitle: return "收藏目录"
         case .favoritesEmpty: return "还没有收藏。右键跳转行即可 Pin。"
         case .favoritesUnpin: return "取消收藏"
@@ -461,6 +492,20 @@ public enum L10n {
         case .memoryRecentHelp: return "Recent folders come from jump history."
         case .memoryAppHelp: return "Each app remembers its last jump target."
         case .memoryFinderHelp: return "The folder last activated in Finder."
+        case .memoryExport: return "Export JSON…"
+        case .memoryExportDone: return "JSON exported"
+        case .memoryExportFailed: return "Export failed"
+        case .memoryRetentionLabel: return "Retention"
+        case .memoryRetentionForeverFormat: return "Keep forever"
+        case .memoryRetentionDaysFormat: return "Keep %d days"
+        case .memoryPruneNow: return "Prune now"
+        case .memoryPruneDone: return "Expired history pruned"
+        case .memoryAppsManage: return "Manage per-app memory…"
+        case .appsSheetTitle: return "Per-app memory"
+        case .appsSheetHint: return "Each app remembers its last jump target; disable auto-jump or pin the memory per app."
+        case .appsAutoJump: return "Auto-jump"
+        case .appsPinned: return "Pinned"
+        case .appsDefaultFolderFormat: return "Default folder: %@"
         case .favoritesSheetTitle: return "Favorite folders"
         case .favoritesEmpty: return "No favorites yet. Right-click a row to Pin."
         case .favoritesUnpin: return "Unpin"
@@ -477,6 +522,15 @@ public enum L10n {
         case .diagnosticsDiagnose: return "Diagnose frontmost dialog (3s)"
         case .diagnosticsLogs: return "Open log folder"
         case .diagnosticsClear: return "Clear local history"
+        case .diagnosticsLogging: return "Write diagnostic log"
+        case .diagnosticsLoggingHelp: return "When off, no new log files are written; existing logs are kept."
+        case .menuFavorites: return "Favorites"
+        case .menuRecent: return "Recent folders"
+        case .favoritesImport: return "Import from Finder…"
+        case .favoritesImportDoneFormat: return "%d favorites imported"
+        case .favoritesImportFailed: return "Import failed: the file could not be parsed"
+        case .overlayPreviewFormat: return "Folder: %@"
+        case .overlayPreviewEmpty: return "No folder to preview"
         case .diagnosticsClearTitle: return "Clear local history?"
         case .diagnosticsClearMessage: return "Recent folders, per-app memory and the Finder folder are deleted; favorites stay. This cannot be undone."
         case .diagnosticsCleared: return "Local history cleared"

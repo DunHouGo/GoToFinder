@@ -3,14 +3,21 @@ import GoToFinderKit
 
 /// 无需辅助功能权限的多显示器定位探针：把每块屏幕的几何和浮层落点打印出来。
 enum DisplayProbe {
-    static func run() {
+    static func run(virtual: Bool = false) {
         let screens = NSScreen.screens
         guard let mainScreen = screens.first else {
             print("没有可用屏幕")
             return
         }
         let mainHeight = mainScreen.frame.height
-        let geometries = screens.map { ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        var geometries = screens.map { ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        if virtual {
+            // 没有第二块屏时，造一块“左侧副屏”（负坐标）来验证跨屏几何；
+            // 这只能证明算法，不代表真实双屏已经实测。
+            let secondary = CGRect(x: -1280, y: 0, width: 1280, height: mainHeight)
+            geometries.append(ScreenGeometry(frame: secondary, visibleFrame: secondary.insetBy(dx: 0, dy: 25)))
+            print("virtual=1 note=真实双屏未覆盖，仅验证几何算法")
+        }
         print("screens=\(screens.count) mainHeight=\(mainHeight)")
         for (index, screen) in screens.enumerated() {
             print("[\(index)] frame=\(screen.frame) visible=\(screen.visibleFrame) scale=\(screen.backingScaleFactor)")
@@ -25,6 +32,17 @@ enum DisplayProbe {
             let expected = CGRect(origin: origin, size: CGSize(width: 320, height: 348))
             print("    synthetic panel ax=\(axFrame)")
             print("    overlay frame=\(expected) visible=\(expected.minX >= screen.visibleFrame.minX && expected.maxX <= screen.visibleFrame.maxX && expected.minY >= screen.visibleFrame.minY && expected.maxY <= screen.visibleFrame.maxY)")
+        }
+        if virtual {
+            let secondary = geometries.last!.frame
+            let axFrame = CGRect(x: secondary.minX + 40, y: 80, width: 600, height: 400)
+            let origin = OverlayPlacement.origin(axPanelFrame: axFrame,
+                                                 mainScreenHeight: mainHeight,
+                                                 screens: geometries,
+                                                 size: CGSize(width: 320, height: 348))
+            let expected = CGRect(origin: origin, size: CGSize(width: 320, height: 348))
+            print("[virtual] panel ax=\(axFrame)")
+            print("    overlay frame=\(expected) inside=\(secondary.insetBy(dx: 0, dy: 25).contains(expected))")
         }
     }
 }

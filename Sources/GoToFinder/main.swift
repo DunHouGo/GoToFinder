@@ -55,7 +55,7 @@ if arguments.contains("--probe-overlay") {
     }
     application.run()
 } else if arguments.contains("--probe-displays") {
-    DisplayProbe.run()
+    DisplayProbe.run(virtual: arguments.contains("--virtual"))
 } else if arguments.contains("--check-permissions") {
     print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
     exit(Permissions.accessibilityTrusted ? 0 : 3)

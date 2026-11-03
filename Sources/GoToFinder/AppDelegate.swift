@@ -3,7 +3,7 @@ import SwiftUI
 import GoToFinderKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var store: SQLiteStore?
     private var coordinator: AppCoordinator?
     private var statusItem: NSStatusItem?
@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        installCrashHandler()
 
         // 截图/自动化入口：--language=zhHans|en 固定界面语言；
         // --switch-language-after=2 --switch-language-to=en 用于验证运行时切换无需重启。
@@ -126,8 +127,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                       action: #selector(diagnosePanel), keyEquivalent: "")
         diagnoseItem.target = self
         menu.addItem(diagnoseItem)
+        menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    private static let quickMenuTag = 900
+
+    /// 本地崩溃收集：Objective-C 异常写进诊断日志；Swift 运行时崩溃仍需系统报告。
+    private func installCrashHandler() {
+        NSSetUncaughtExceptionHandler { exception in
+            Diagnostics.shared.error("uncaught exception: \(exception.name.rawValue) "
+                + "reason=\(exception.reason ?? "-") "
+                + "stack=\(exception.callStackSymbols.joined(separator: " | "))")
+            Diagnostics.shared.flush()
+        }
+    }
+
+    /// 菜单每次展开时重建“收藏 / 最近目录”，保持最新状态。
+    func menuWillOpen(_ menu: NSMenu) {
+        for item in menu.items where item.tag == Self.quickMenuTag {
+            menu.removeItem(item)
+        }
+        let sections = QuickMenuBuilder.sections(favorites: coordinator?.favoriteRows() ?? [],
+                                                recent: coordinator?.recentRows() ?? [])
+        for section in sections {
+            let parent = NSMenuItem(title: section.isFavorites ? L10n.t(.menuFavorites) : L10n.t(.menuRecent),
+                                    action: nil, keyEquivalent: "")
+            parent.tag = Self.quickMenuTag
+            let submenu = NSMenu()
+            for entry in section.entries {
+                let item = NSMenuItem(title: entry.title, action: #selector(openQuickPath(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = entry.path
+                item.toolTip = entry.path
+                submenu.addItem(item)
+            }
+            parent.submenu = submenu
+            menu.addItem(parent)
+        }
+    }
+
+    @objc private func openQuickPath(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        Diagnostics.shared.log("menu: open path=\(path)")
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
     @objc private func languageDidChange() {
@@ -175,6 +219,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onUnpinFavorite: { [weak self] path in self?.coordinator?.unpinFavorite(path: path) },
             onClearFavorites: { [weak self] in self?.coordinator?.clearFavorites() },
             onReorderFavorites: { [weak self] paths in self?.coordinator?.reorderFavorites(paths: paths) },
+            onImportFavorites: { [weak self] data in
+                guard let coordinator = self?.coordinator else {
+                    throw StoreError.openFailed("coordinator unavailable")
+                }
+                return try coordinator.importFinderFavorites(data: data)
+            },
+            loadAppMemory: { [weak self] in self?.coordinator?.appMemoryRows() ?? [] },
+            onSetAppAutoJump: { [weak self] bundleID, enabled in
+                self?.coordinator?.setAppAutoJump(bundleID: bundleID, enabled: enabled)
+            },
+            onSetAppPinned: { [weak self] bundleID, pinned in
+                self?.coordinator?.setAppPinned(bundleID: bundleID, pinned: pinned)
+            },
+            exportMemoryJSON: { [weak self] in
+                guard let coordinator = self?.coordinator else {
+                    throw StoreError.openFailed("coordinator unavailable")
+                }
+                return try coordinator.exportMemoryJSON()
+            },
+            onPruneHistory: { [weak self] days in self?.coordinator?.pruneHistory(keepingDays: days) },
             loadQuickSearchHotKeyStatus: { [weak self] in
                 self?.coordinator?.quickSearchHotKeyStatusText() ?? ""
             },

@@ -702,6 +702,9 @@ public struct OverlayView: View {
             }
         }
         .help(item.path)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(item.displayName), \(abbreviated(item.path))"))
+        .accessibilityValue(Text(item.isMissing ? t(.overlayMissingFolder) : source.badge))
         // 点击不在这里绑定：非 key 的 NSPanel 里 SwiftUI 手势收不到点击，
         // 由 OverlayController 在 AppKit 层用行矩形命中后调用 `model.handleClick`。
         return content

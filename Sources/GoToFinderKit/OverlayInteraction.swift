@@ -50,6 +50,13 @@ public enum OverlayKeyCommand: Equatable, Sendable {
     case jumpFinder
     /// ⌃1–9：跳到第 n 个收藏（1 基）。
     case favorite(Int)
+    /// 空格：过滤为空时显示当前选中目录的信息浮层。
+    case preview
+
+    /// 空格是有歧义的键：没有过滤词时用来预览，正在打字时就是普通空格。
+    public static func previewOrText(filterIsEmpty: Bool) -> OverlayKeyCommand {
+        filterIsEmpty ? .preview : .text(" ")
+    }
 
     /// 与 AppKit 解耦的修饰键集合，方便单测。
     public struct Modifiers: OptionSet, Sendable {
@@ -361,7 +368,7 @@ public enum OverlayKeyboard {
         case .previousGroup:
             return groupTarget(current: index, count: count, starts: groupStarts, forward: false)
         case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward,
-             .jumpFinder, .favorite:
+             .jumpFinder, .favorite, .preview:
             return nil
         }
     }
