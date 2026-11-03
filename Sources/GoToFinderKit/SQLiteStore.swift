@@ -46,6 +46,17 @@ public struct AppMemoryRow: Equatable, Sendable {
     public let autoJump: Bool
 }
 
+/// 收藏行：`isMissing` 用于在设置页标记“目录已失效”，点击跳转时也据此降级。
+public struct FavoriteRow: Equatable, Sendable {
+    public let path: String
+    public let isMissing: Bool
+
+    public init(path: String, isMissing: Bool) {
+        self.path = path
+        self.isMissing = isMissing
+    }
+}
+
 public final class SQLiteStore {
     private var db: OpaquePointer?
     /// 预编译语句缓存：面板出现时不再每次 prepare/finalize。
@@ -533,6 +544,25 @@ public final class SQLiteStore {
             rows.append(columnText(stmt, 0))
         }
         return rows
+    }
+
+    /// 收藏行 + 目录存在性。批量检查只在设置页打开时发生，不影响面板路径。
+    public func favoriteRows() throws -> [FavoriteRow] {
+        try favoritePaths().map { path in
+            FavoriteRow(path: path, isMissing: !DirectoryExistenceCache.isExistingDirectory(path))
+        }
+    }
+
+    /// 拖拽排序后整体重写 sort_order，保持收藏顺序跨启动持久化。
+    public func reorderFavorites(paths: [String]) throws {
+        for (index, path) in paths.enumerated() {
+            let key = PathKey.normalize(path)
+            guard let id = try folderID(forKey: key) else { continue }
+            let stmt = try prepare("UPDATE favorites SET sort_order = ? WHERE folder_id = ?;")
+            sqlite3_bind_int(stmt, 1, Int32(index + 1))
+            sqlite3_bind_int64(stmt, 2, id)
+            _ = sqlite3_step(stmt)
+        }
     }
 
     public func appMemoryRows(limit: Int = 20) throws -> [AppMemoryRow] {

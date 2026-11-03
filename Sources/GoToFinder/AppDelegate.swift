@@ -171,9 +171,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onClearRecent: { [weak self] in self?.coordinator?.clearRecentMemory() },
             onClearAppMemory: { [weak self] in self?.coordinator?.clearAppMemory() },
             onClearFinderMemory: { [weak self] in self?.coordinator?.clearFinderMemory() },
-            loadFavorites: { [weak self] in self?.coordinator?.favoritePaths() ?? [] },
+            loadFavorites: { [weak self] in self?.coordinator?.favoriteRows() ?? [] },
             onUnpinFavorite: { [weak self] path in self?.coordinator?.unpinFavorite(path: path) },
             onClearFavorites: { [weak self] in self?.coordinator?.clearFavorites() },
+            onReorderFavorites: { [weak self] paths in self?.coordinator?.reorderFavorites(paths: paths) },
             loadQuickSearchHotKeyStatus: { [weak self] in
                 self?.coordinator?.quickSearchHotKeyStatusText() ?? ""
             },

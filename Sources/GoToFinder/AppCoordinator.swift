@@ -56,6 +56,8 @@ final class AppCoordinator {
         overlay.model.onReveal = { path in
             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
         }
+        overlay.model.onJumpFinder = { [weak self] in self?.jumpToFinderDirectory() }
+        overlay.model.onFavorite = { [weak self] index in self?.jumpToFavorite(index) }
         overlay.model.onToggleFavorite = { [weak self] item in
             guard let self else { return }
             let newValue = !item.isFavorite
@@ -508,6 +510,45 @@ final class AppCoordinator {
         }
     }
 
+    /// ⌃⌥F：跳到 Finder 当前目录（浮层内快捷键）。
+    private func jumpToFinderDirectory() {
+        guard let finder = try? store.finderDirectory(),
+              FileManager.default.fileExists(atPath: finder.path) else {
+            Diagnostics.shared.error("jump to Finder directory: no tracked directory")
+            overlay.showFailure(message: L10n.t(.overlayFailureNoFinderDirectory),
+                                path: nil, retryable: false)
+            return
+        }
+        Diagnostics.shared.log("key: jump to Finder directory \(finder.path)")
+        jump(FolderSuggestion(id: -2, path: finder.path,
+                              displayName: (finder.path as NSString).lastPathComponent,
+                              score: 0, visitCount: 0, lastVisited: finder.updatedAt,
+                              isFavorite: false, isAppMemory: false, isMissing: false))
+    }
+
+    /// ⌃1–9：按持久化的收藏顺序跳到第 n 个收藏。
+    private func jumpToFavorite(_ index: Int) {
+        let paths: [String]
+        do {
+            paths = try store.favoritePaths()
+        } catch {
+            Diagnostics.shared.error("favorite shortcut: read failed: \(error.localizedDescription)")
+            return
+        }
+        guard index >= 1, index <= paths.count else {
+            Diagnostics.shared.log("favorite shortcut: no favorite at index=\(index) count=\(paths.count)")
+            overlay.showStatus(L10n.format(.overlayStatusNoFavoriteFormat, index), isError: false)
+            return
+        }
+        let path = paths[index - 1]
+        Diagnostics.shared.log("favorite shortcut: index=\(index) path=\(path)")
+        jump(FolderSuggestion(id: -Int64(index), path: path,
+                              displayName: (path as NSString).lastPathComponent,
+                              score: 0, visitCount: 0, lastVisited: nil,
+                              isFavorite: true, isAppMemory: false,
+                              isMissing: !DirectoryExistenceCache.isExistingDirectory(path)))
+    }
+
     private func jump(_ item: FolderSuggestion) {
         guard let panel = tracker.current else {
             overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: item.path, retryable: false)
@@ -552,8 +593,10 @@ final class AppCoordinator {
             case .success:
                 do {
                     _ = try self.store.record(JumpRecord(path: item.path, bundleID: live.bundleID,
-                                                        appName: live.appName, source: .dialogJump))
-                    Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_jump "
+                                                        appName: live.appName,
+                                                        source: item.isFavorite ? .favorite : .dialogJump))
+                    Diagnostics.shared.log("memory: visits+app_memory appended "
+                        + "source=\(item.isFavorite ? "favorite" : "dialog_jump") "
                         + "app=\(live.bundleID) path=\(item.path)")
                 } catch {
                     Diagnostics.shared.error("memory: manual jump write failed path=\(item.path): \(error.localizedDescription)")
@@ -705,6 +748,19 @@ final class AppCoordinator {
 
     func favoritePaths() -> [String] {
         (try? store.favoritePaths()) ?? []
+    }
+
+    func favoriteRows() -> [FavoriteRow] {
+        (try? store.favoriteRows()) ?? []
+    }
+
+    func reorderFavorites(paths: [String]) {
+        do {
+            try store.reorderFavorites(paths: paths)
+            Diagnostics.shared.log("memory: favorites reordered count=\(paths.count)")
+        } catch {
+            Diagnostics.shared.error("memory: reorder favorites failed: \(error.localizedDescription)")
+        }
     }
 
     func unpinFavorite(path: String) {

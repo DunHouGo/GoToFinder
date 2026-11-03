@@ -95,6 +95,12 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlaySettingsHelp, overlayMissingFolder
     case contextRemoveFromList, contextRevealInFinder
     case overlayFailureClosed, overlayFailureClosedRetry, overlayFailureAuto, overlayFailureJump
+    case overlayFailureNoFinderDirectory
+    case overlayStatusNoFavoriteFormat
+    case favoritesRemoveTitle, favoritesRemoveMessage
+    case favoritesClearTitle, favoritesClearMessage
+    case favoritesMissingBadge
+    case favoritesReorderHint
     case overlayStatusJumpingFormat, overlayStatusJumpedFormat
     case overlayAutoJumpedFormat, overlayUndoAutoJump, overlayUndoInProgress, overlayUndoneFormat
     case overlaySecureInputSkip
@@ -309,6 +315,14 @@ public enum L10n {
         case .contextRemoveFromList: return "从列表移除"
         case .contextRevealInFinder: return "在 Finder 中显示"
         case .overlayFailureClosed: return "对话框已关闭，无法跳转。"
+        case .overlayFailureNoFinderDirectory: return "Finder 当前目录不可用。"
+        case .overlayStatusNoFavoriteFormat: return "没有第 %d 个收藏。"
+        case .favoritesRemoveTitle: return "移除收藏？"
+        case .favoritesRemoveMessage: return "只会从收藏列表中移除，不会删除目录本身。"
+        case .favoritesClearTitle: return "清空全部收藏？"
+        case .favoritesClearMessage: return "只会清空收藏列表，不会删除任何目录。"
+        case .favoritesMissingBadge: return "目录已失效"
+        case .favoritesReorderHint: return "拖动行可调整 ⌃1–9 的顺序"
         case .overlayFailureClosedRetry: return "对话框已关闭，无法重试。"
         case .overlayFailureAuto: return "自动跳转失败"
         case .overlayFailureJump: return "跳转未生效"
@@ -503,6 +517,14 @@ public enum L10n {
         case .contextRemoveFromList: return "Remove from list"
         case .contextRevealInFinder: return "Reveal in Finder"
         case .overlayFailureClosed: return "The dialog closed; cannot jump."
+        case .overlayFailureNoFinderDirectory: return "Finder's current directory is unavailable."
+        case .overlayStatusNoFavoriteFormat: return "No favorite #%d."
+        case .favoritesRemoveTitle: return "Remove favorite?"
+        case .favoritesRemoveMessage: return "Only removes it from Favorites; the folder itself is kept."
+        case .favoritesClearTitle: return "Clear all favorites?"
+        case .favoritesClearMessage: return "Only clears the favorites list; no folders are deleted."
+        case .favoritesMissingBadge: return "Folder missing"
+        case .favoritesReorderHint: return "Drag rows to set the ⌃1–9 order"
         case .overlayFailureClosedRetry: return "The dialog closed; cannot retry."
         case .overlayFailureAuto: return "Auto jump failed"
         case .overlayFailureJump: return "Jump did not take effect"

@@ -60,6 +60,10 @@ public final class OverlayModel: ObservableObject {
     public var onJump: ((FolderSuggestion) -> Void)?
     /// 无面板浮层的执行动作：在 Finder 中打开该目录。
     public var onOpenInFinder: ((FolderSuggestion) -> Void)?
+    /// ⌃⌥F：跳到 Finder 当前目录。
+    public var onJumpFinder: (() -> Void)?
+    /// ⌃1–9：跳到第 n 个收藏。
+    public var onFavorite: ((Int) -> Void)?
     /// 齿轮按钮 / 右键 Settings…：打开设置窗口（不关闭浮层）。
     public var onOpenSettings: (() -> Void)?
     public var onCopyPath: ((String) -> Void)?

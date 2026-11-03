@@ -46,6 +46,45 @@ public enum OverlayKeyCommand: Equatable, Sendable {
     /// 浮层内搜索：可打印字符与退格。
     case text(String)
     case deleteBackward
+    /// ⌃⌥F：跳到 Finder 当前目录。
+    case jumpFinder
+    /// ⌃1–9：跳到第 n 个收藏（1 基）。
+    case favorite(Int)
+
+    /// 与 AppKit 解耦的修饰键集合，方便单测。
+    public struct Modifiers: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let control = Modifiers(rawValue: 1 << 0)
+        public static let option = Modifiers(rawValue: 1 << 1)
+        public static let shift = Modifiers(rawValue: 1 << 2)
+    }
+
+    public static func map(keyCode: UInt16, modifiers: Modifiers = []) -> OverlayKeyCommand? {
+        if modifiers.contains(.control), let number = favoriteIndex(for: keyCode) {
+            return .favorite(number)
+        }
+        if modifiers.contains(.control), modifiers.contains(.option), keyCode == 3 {
+            return .jumpFinder
+        }
+        return map(keyCode: keyCode)
+    }
+
+    /// 主键盘数字键 1–9 的虚拟键码。
+    private static func favoriteIndex(for keyCode: UInt16) -> Int? {
+        switch keyCode {
+        case 18: return 1
+        case 19: return 2
+        case 20: return 3
+        case 21: return 4
+        case 23: return 5
+        case 22: return 6
+        case 26: return 7
+        case 28: return 8
+        case 25: return 9
+        default: return nil
+        }
+    }
 
     public static func map(keyCode: UInt16) -> OverlayKeyCommand? {
         switch keyCode {
@@ -321,7 +360,8 @@ public enum OverlayKeyboard {
             return groupTarget(current: index, count: count, starts: groupStarts, forward: true)
         case .previousGroup:
             return groupTarget(current: index, count: count, starts: groupStarts, forward: false)
-        case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward:
+        case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward,
+             .jumpFinder, .favorite:
             return nil
         }
     }

@@ -29,7 +29,7 @@ struct SettingsView: View {
     @State private var showFavorites = false
     @State private var showExclusions = false
     @State private var memory: SQLiteStore.MemorySummary?
-    @State private var favorites: [String] = []
+    @State private var favorites: [FavoriteRow] = []
 
     var onTestPanel: () -> Void
     var onDiagnose: () -> Void
@@ -38,9 +38,10 @@ struct SettingsView: View {
     var onClearRecent: () -> Void
     var onClearAppMemory: () -> Void
     var onClearFinderMemory: () -> Void
-    var loadFavorites: () -> [String]
+    var loadFavorites: () -> [FavoriteRow]
     var onUnpinFavorite: (String) -> Void
     var onClearFavorites: () -> Void
+    var onReorderFavorites: ([String]) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
     var loadGlobalOverlayHotKeyStatus: () -> String
     var initialTab: SettingsTab = .general
@@ -94,11 +95,15 @@ struct SettingsView: View {
             ExclusionsSheet(language: language, onClose: { showExclusions = false })
         }
         .sheet(isPresented: $showFavorites) {
-            FavoritesSheet(paths: favorites, language: language,
+            FavoritesSheet(rows: favorites, language: language,
                            onUnpin: { path in
                                onUnpinFavorite(path)
                                reloadFavorites()
                                note = t(.memoryCleared)
+                           },
+                           onReorder: { paths in
+                               onReorderFavorites(paths)
+                               reloadFavorites()
                            },
                            onClearAll: {
                                onClearFavorites()
@@ -651,11 +656,15 @@ private struct ExclusionsSheet: View {
 
 /// 收藏管理：Memory 页跳出的子页。
 private struct FavoritesSheet: View {
-    let paths: [String]
+    let rows: [FavoriteRow]
     let language: AppLanguage
     let onUnpin: (String) -> Void
+    let onReorder: ([String]) -> Void
     let onClearAll: () -> Void
     let onClose: () -> Void
+
+    @State private var pendingRemoval: String?
+    @State private var confirmClearAll = false
 
     private func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
 
@@ -667,38 +676,71 @@ private struct FavoritesSheet: View {
                 Button(t(.exclusionsClose)) { onClose() }
                     .keyboardShortcut(.cancelAction)
             }
-            if paths.isEmpty {
+            if rows.isEmpty {
                 Text(t(.favoritesEmpty))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(paths, id: \.self) { path in
-                            HStack(spacing: 8) {
-                                Text((path as NSString).abbreviatingWithTildeInPath)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer()
-                                Button(t(.favoritesUnpin), role: .destructive) {
-                                    onUnpin(path)
-                                }
-                                .controlSize(.small)
+                List {
+                    ForEach(rows, id: \.path) { row in
+                        HStack(spacing: 8) {
+                            Text((row.path as NSString).abbreviatingWithTildeInPath)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if row.isMissing {
+                                Text(t(.favoritesMissingBadge))
+                                    .font(.caption2)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.orange.opacity(0.15))
+                                    .foregroundStyle(.orange)
+                                    .clipShape(Capsule())
                             }
+                            Spacer()
+                            Button(t(.favoritesUnpin), role: .destructive) {
+                                pendingRemoval = row.path
+                            }
+                            .controlSize(.small)
                         }
                     }
+                    .onMove { source, destination in
+                        var paths = rows.map(\.path)
+                        paths.move(fromOffsets: source, toOffset: destination)
+                        onReorder(paths)
+                    }
                 }
+                .frame(height: 240)
                 HStack {
+                    Text(t(.favoritesReorderHint))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Button(t(.favoritesClearAll), role: .destructive) { onClearAll() }
+                    Button(t(.favoritesClearAll), role: .destructive) { confirmClearAll = true }
                         .controlSize(.small)
                 }
             }
         }
         .padding(18)
         .frame(width: 460, height: 360)
+        .confirmationDialog(t(.favoritesRemoveTitle),
+                            isPresented: Binding(get: { pendingRemoval != nil },
+                                                 set: { if !$0 { pendingRemoval = nil } })) {
+            Button(t(.favoritesUnpin), role: .destructive) {
+                if let path = pendingRemoval { onUnpin(path) }
+                pendingRemoval = nil
+            }
+            Button(t(.confirmCancel), role: .cancel) { pendingRemoval = nil }
+        } message: {
+            Text(t(.favoritesRemoveMessage))
+        }
+        .confirmationDialog(t(.favoritesClearTitle), isPresented: $confirmClearAll) {
+            Button(t(.favoritesClearAll), role: .destructive) { onClearAll() }
+            Button(t(.confirmCancel), role: .cancel) {}
+        } message: {
+            Text(t(.favoritesClearMessage))
+        }
     }
 }
 

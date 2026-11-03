@@ -57,7 +57,12 @@ final class OverlayKeyTap {
                 }
             }
 
-            guard let mapped = OverlayKeyCommand.map(keyCode: keyCode) else {
+            var modifiers: OverlayKeyCommand.Modifiers = []
+            if event.flags.contains(.maskControl) { modifiers.insert(.control) }
+            if event.flags.contains(.maskAlternate) { modifiers.insert(.option) }
+            if event.flags.contains(.maskShift) { modifiers.insert(.shift) }
+
+            guard let mapped = OverlayKeyCommand.map(keyCode: keyCode, modifiers: modifiers) else {
                 // 字母/数字/空格/退格 → 浮层内过滤。带 ⌘/⌃ 的组合键是系统或面板快捷键，放行。
                 let commandKeys: CGEventFlags = [.maskCommand, .maskControl]
                 let nsEvent = NSEvent(cgEvent: event)

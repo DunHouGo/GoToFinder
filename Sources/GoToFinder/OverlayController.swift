@@ -355,6 +355,16 @@ final class OverlayController {
             model.deleteBackward()
             note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
             return true
+        case .jumpFinder:
+            guard visible, model.sessionMode == .panel else { return false }
+            note("key: jump to Finder directory")
+            model.onJumpFinder?()
+            return true
+        case .favorite(let index):
+            guard visible, model.sessionMode == .panel else { return false }
+            note("key: favorite index=\(index)")
+            model.onFavorite?(index)
+            return true
         case .jump:
             // 只读浮层不接管 Return：不查焦点、不发键，让按键继续落到面板。
             if model.sessionMode == .panel, let notice = model.readOnlyMessage {
