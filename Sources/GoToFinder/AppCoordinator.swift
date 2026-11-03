@@ -1,0 +1,597 @@
+import AppKit
+import GoToFinderKit
+
+@MainActor
+final class AppCoordinator {
+    let store: SQLiteStore
+    let settings = AppSettings()
+    let monitor = PanelMonitor()
+    let jumper = DialogJumper(trace: { line in Diagnostics.shared.log("jump: \(line)") })
+    let overlay = OverlayController()
+    /// Finder 目录跟踪必须常驻，与面板是否打开无关。
+    let finderTracker = FinderDirectoryTracker()
+    /// 全局快速搜索（⌥Space / 双击 Ctrl）。
+    lazy var quickSearch = QuickSearchController(store: store, coordinator: self)
+    private let hotKey = GlobalHotKey(id: 1, label: "quick search")
+    /// 无面板浮层热键（默认 ⌥G）。独立实例 + 独立 EventHotKeyID，避免和 ⌥Space 串触发。
+    private let globalOverlayHotKey = GlobalHotKey(id: 2, label: "global overlay")
+    private var hotKeyObserver: NSObjectProtocol?
+    /// 打开设置窗口（由 AppDelegate 接线）；齿轮与右键 Settings… 都走这里。
+    var onOpenSettings: (() -> Void)?
+    /// 面板浮层与无面板浮层共用同一个不变量，但关闭逻辑按会话隔离。
+    private var session = OverlaySessionState()
+
+    /// 单浮层不变量：同一时间只有一个当前面板，切换面板时先销毁旧浮层。
+    private var tracker = ActivePanelTracker()
+    private var autoJumped: Set<String> = []
+    /// 基准模式（--bench-panels）不触发自动跳转，避免污染测量与用户数据。
+    private let isBenchmark = CommandLine.arguments.contains("--bench-panels")
+
+    init(store: SQLiteStore) {
+        self.store = store
+        overlay.model.onJump = { [weak self] item in self?.jump(item) }
+        overlay.model.onOpenInFinder = { [weak self] item in self?.openInFinder(item) }
+        overlay.model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
+        overlay.model.onCopyPath = { path in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(path, forType: .string)
+        }
+        overlay.model.onReveal = { path in
+            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+        }
+        overlay.model.onToggleFavorite = { [weak self] item in
+            guard let self else { return }
+            let newValue = !item.isFavorite
+            do {
+                try self.store.setFavorite(path: item.path, favorite: newValue)
+                Diagnostics.shared.log("memory: favorite \(newValue ? "added" : "removed") path=\(item.path)")
+            } catch {
+                Diagnostics.shared.error("memory: favorite write failed path=\(item.path): \(error.localizedDescription)")
+            }
+            if let panel = self.tracker.current { self.refreshItems(for: panel) }
+        }
+        overlay.model.onRemoveFromRecent = { [weak self] item in
+            guard let self else { return }
+            do {
+                try self.store.removeFromRecent(path: item.path)
+                Diagnostics.shared.log("memory: removed from recent path=\(item.path)")
+            } catch {
+                Diagnostics.shared.error("memory: remove recent failed path=\(item.path): \(error.localizedDescription)")
+            }
+            if let panel = self.tracker.current { self.refreshItems(for: panel) }
+        }
+        // 撤销自动跳转：把面板跳回自动跳转前的目录，不再写一条新历史。
+        overlay.onUndoAutoJump = { [weak self] path in
+            self?.undoAutoJump(to: path)
+        }
+        // Retry 必须真的重跑一次跳转：按失败时记录的路径重新发起。
+        overlay.model.onRetry = { [weak self] path in
+            guard let self else { return }
+            guard self.tracker.current != nil else {
+                self.overlay.showFailure(message: L10n.t(.overlayFailureClosedRetry), path: nil, retryable: false)
+                return
+            }
+            let item = self.overlay.model.items.first(where: { $0.path == path })
+                ?? FolderSuggestion(id: -1, path: path, displayName: (path as NSString).lastPathComponent,
+                                    score: 0, visitCount: 0, lastVisited: nil,
+                                    isFavorite: false, isAppMemory: false, isMissing: false)
+            Diagnostics.shared.log("retry jump path=\(path)")
+            self.jump(item)
+        }
+    }
+
+    func start() {
+        monitor.onAppear = { [weak self] panel in self?.panelAppeared(panel) }
+        monitor.onUpdate = { [weak self] panel in
+            guard let self, self.tracker.updated(panel) else { return }
+            self.overlay.updatePosition(for: panel)
+        }
+        monitor.onClose = { [weak self] pid in
+            guard let self, self.tracker.closed(pid: pid) else { return }
+            // 只结束面板会话：面板关闭绝不能顺手把无面板浮层也关掉。
+            guard self.session.end(.panel) else {
+                Diagnostics.shared.log("panel closed pid=\(pid) ignored: session="
+                    + "\(self.session.active?.rawValue ?? "-")")
+                return
+            }
+            self.overlay.hide(reason: "panel closed pid=\(pid)")
+        }
+        monitor.start()
+        overlay.prewarm()
+        overlay.onQuickSearch = { [weak self] in
+            guard let self, self.settings.quickSearchDoubleControl else { return }
+            self.quickSearch.toggle()
+        }
+        applyHotKey()
+        hotKeyObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyHotKey() }
+        }
+        finderTracker.onUpdate = { [weak self] update in
+            self?.finderDirectoryChanged(update)
+        }
+        finderTracker.start()
+        if !Permissions.accessibilityTrusted {
+            pollPermission()
+        }
+        Diagnostics.shared.log("coordinator started, ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted) autoJump=\(settings.autoJumpEnabled) priority=\(settings.autoJumpPriority.rawValue) freshness=\(settings.autoJumpFreshnessMinutes)m")
+    }
+
+    func stop() {
+        monitor.stop()
+        finderTracker.stop()
+        hotKey.unregister()
+        globalOverlayHotKey.unregister()
+        if let hotKeyObserver { NotificationCenter.default.removeObserver(hotKeyObserver) }
+        hotKeyObserver = nil
+        quickSearch.close()
+    }
+
+    private func applyHotKey() {
+        let quickPreset = settings.quickSearchHotkey
+        if hotKey.registered != quickPreset {
+            hotKey.register(quickPreset) { [weak self] in
+                self?.quickSearch.toggle()
+            }
+        }
+        let overlayPreset = settings.globalOverlayHotkey
+        if globalOverlayHotKey.registeredOverlay != overlayPreset {
+            globalOverlayHotKey.register(overlayPreset) { [weak self] in
+                self?.toggleGlobalOverlay()
+            }
+        }
+    }
+
+    /// 设置页显示真实注册结果：register != 0 就是被别的 App 占用。
+    func quickSearchHotKeyStatusText() -> String {
+        hotKeyStatusText(label: L10n.t(.hotkeyQuickLabel),
+                         preset: settings.quickSearchHotkey.displayName,
+                         status: hotKey.status,
+                         advice: L10n.t(.hotkeyQuickAdvice))
+    }
+
+    func globalOverlayHotKeyStatusText() -> String {
+        hotKeyStatusText(label: L10n.t(.hotkeyOverlayLabel),
+                         preset: settings.globalOverlayHotkey.displayName,
+                         status: globalOverlayHotKey.status,
+                         advice: L10n.format(.hotkeyFailedAdvice,
+                                             settings.globalOverlayHotkey.alternative.displayName))
+    }
+
+    private func hotKeyStatusText(label: String, preset: String,
+                                  status: HotKeyRegistrationStatus, advice: String) -> String {
+        guard status.isRegistered else {
+            let failed = L10n.format(.hotkeyRegisterFailedFormat, Int(status.registerStatus))
+            let head = L10n.format(.hotkeyStatusFormat, label, preset, failed)
+            return "\(head) · \(advice)"
+        }
+        return L10n.format(.hotkeyStatusFormat, label, preset, L10n.t(.hotkeyRegistered))
+    }
+
+    private func finderDirectoryChanged(_ update: FinderDirectoryUpdate) {
+        do {
+            try store.setFinderDirectory(path: update.path, source: update.source, at: update.capturedAt)
+            Diagnostics.shared.log("memory: finder_state saved path=\(update.path) source=\(update.source)")
+        } catch {
+            Diagnostics.shared.error("memory: finder_state save failed path=\(update.path): \(error.localizedDescription)")
+        }
+    }
+
+    /// 用户在系统设置里授权后，无需重启 App 即可开始监听（AX 允许这样做时）。
+    private func pollPermission() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if Permissions.accessibilityTrusted {
+                Diagnostics.shared.log("accessibility granted; restarting monitor and finder tracker")
+                self.monitor.restart()
+                self.finderTracker.restart()
+            } else {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                self.pollPermission()
+            }
+        }
+    }
+
+    func restartMonitor() {
+        monitor.restart()
+    }
+
+    func observeOwnProcess() {
+        // PanelMonitor 只监听 .regular App；测试面板属于本进程（accessory），手动挂上。
+        monitor.observe(pid: getpid())
+    }
+
+    private func panelAppeared(_ panel: PanelInfo) {
+        switch tracker.appeared(panel) {
+        case .ignore:
+            // 同一个面板的重复事件：只同步位置，不重建浮层。
+            overlay.updatePosition(for: panel)
+            return
+        case .replace:
+            // 面板切换：旧浮层立即销毁，避免残留。
+            overlay.hide(reason: "replaced by panel pid=\(panel.pid) kind=\(panel.kind.rawValue)")
+        case .show:
+            break
+        }
+        // 面板优先：无面板浮层不能“黏”在新的文件面板上。
+        if session.beginPanel() == .global {
+            overlay.hide(reason: "global overlay dismissed by panel pid=\(panel.pid)")
+        }
+        present(panel)
+    }
+
+    // MARK: - 无面板全局浮层
+
+    func toggleGlobalOverlay() {
+        if overlay.isGlobalSession {
+            session.end(.global)
+            overlay.hide(reason: "global overlay toggled off")
+            return
+        }
+        guard !overlay.isVisible else {
+            // 面板浮层正在显示：互斥，直接忽略（面板自己的关闭逻辑不受影响）。
+            Diagnostics.shared.log("global overlay ignored: panel overlay visible")
+            return
+        }
+        guard session.beginGlobal() else {
+            Diagnostics.shared.log("global overlay ignored: session="
+                + "\(session.active?.rawValue ?? "-")")
+            return
+        }
+        let context = frontmostContext()
+        let items = globalItems(bundleID: context.bundleID)
+        overlay.showGlobal(appName: context.name, items: items)
+    }
+
+    /// 当前前台 App；自己是前台（例如设置窗口）时退到菜单栏 App。
+    private func frontmostContext() -> (bundleID: String?, name: String?) {
+        let own = Bundle.main.bundleIdentifier
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        if frontmost?.bundleIdentifier == own {
+            let menuBar = NSWorkspace.shared.menuBarOwningApplication
+            return (menuBar?.bundleIdentifier, menuBar?.localizedName)
+        }
+        return (frontmost?.bundleIdentifier, frontmost?.localizedName)
+    }
+
+    private func globalItems(bundleID: String?) -> [FolderSuggestion] {
+        let favorites = ((try? store.favoritePaths()) ?? []).map {
+            GlobalOverlayEntry(path: $0)
+        }
+        var appMemory: [GlobalOverlayEntry] = []
+        if let bundleID, let row = (try? store.appMemory(for: bundleID)) ?? nil {
+            appMemory = [GlobalOverlayEntry(path: row.path, lastVisited: row.lastUsed)]
+        }
+        let recent = ((try? store.recentFolders(limit: 30)) ?? []).map {
+            GlobalOverlayEntry(path: $0.path, visits: $0.visits, lastVisited: $0.lastVisited)
+        }
+        return GlobalOverlayContent.suggestions(favorites: favorites,
+                                                appMemory: appMemory,
+                                                recent: recent,
+                                                exclusions: ExclusionStore().rules)
+    }
+
+    /// 无面板浮层的执行动作：在 Finder 中打开目录并关闭浮层。不自动串接之后弹出的面板。
+    private func openInFinder(_ item: FolderSuggestion) {
+        session.end(.global)
+        overlay.hide(reason: "global overlay open in Finder path=\(item.path)")
+        let opened = NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
+        Diagnostics.shared.log("global overlay open Finder path=\(item.path) ok=\(opened)")
+    }
+
+    private func present(_ panel: PanelInfo) {
+        // 面板出现期间让 Finder 的深度扫描让路，避免与 AX 读取争用。
+        finderTracker.suspend(for: 2.0)
+
+        let latency = LatencyTrace(label: "panel", start: panel.appearedAt)
+        latency.mark("ax", at: panel.infoReadyAt)
+
+        let clickMode = isBenchmark ? OverlayClickMode.singleJump : settings.overlayClickMode
+        let overlayEnabled = clickMode != .off
+        // 先亮 loading 态，再读候选：空面板不会看起来像卡住。
+        if overlayEnabled {
+            overlay.show(panelInfo: panel, items: [], isLoading: true,
+                         reason: "panel appeared pid=\(panel.pid) kind=\(panel.kind.rawValue)",
+                         trace: latency)
+        }
+        let items = (try? store.suggestions(for: panel.bundleID,
+                                            exclusions: ExclusionStore().rules,
+                                            trace: latency)) ?? []
+        if overlayEnabled {
+            overlay.setItems(items)
+            latency.mark("items")
+        } else {
+            Diagnostics.shared.log("overlay disabled by settings pid=\(panel.pid)")
+        }
+        Diagnostics.shared.log("panel appeared pid=\(panel.pid) app=\(panel.bundleID) kind=\(panel.kind.rawValue) items=\(items.count)")
+
+        guard !isBenchmark else {
+            reportLatency(latency)
+            return
+        }
+        guard settings.autoJumpEnabled else {
+            Diagnostics.shared.log("auto jump disabled by settings pid=\(panel.pid) app=\(panel.bundleID)")
+            reportLatency(latency)
+            return
+        }
+        guard !autoJumped.contains(panel.fingerprint) else {
+            reportLatency(latency)
+            return
+        }
+        // 安全输入开启时合成按键会被丢弃：不读目录、不发键，只提示。
+        guard !SecureInput.isEnabled else {
+            Diagnostics.shared.log("auto jump skipped: secure input enabled pid=\(panel.pid) app=\(panel.bundleID)")
+            overlay.showStatus(L10n.t(.overlaySecureInputSkip), isError: false)
+            reportLatency(latency)
+            return
+        }
+
+        let now = Date()
+        let finder = try? store.finderDirectory()
+        let appMemory = try? store.appMemory(for: panel.bundleID)
+        let panelDirectoryPath = PanelPathReader.currentDirectory(for: panel)?.path
+        // 读不到面板自身目录就不自动跳，避免把面板“跳到它本来就在的目录”。
+        // NSSavePanel 的当前目录只暴露显示名（where popup），允许继续，但在跳转前做同名比对。
+        guard panelDirectoryPath != nil || panel.kind == .save else {
+            Diagnostics.shared.log("auto jump skipped: panel directory unreadable pid=\(panel.pid) "
+                + "（避免跳到面板已经在的目录）")
+            reportLatency(latency)
+            return
+        }
+        let freshness = TimeInterval(settings.autoJumpFreshnessMinutes * 60)
+        let decision = AutoJumpPolicy.decide(AutoJumpInput(
+            finderPath: finder?.path,
+            finderCapturedAt: finder?.updatedAt,
+            appMemoryPath: appMemory?.path,
+            panelCurrentPath: panelDirectoryPath,
+            now: now,
+            freshness: freshness,
+            priority: settings.autoJumpPriority
+        ))
+
+        latency.mark("decision")
+        let finderAge = finder.map { String(format: "%.1f", now.timeIntervalSince($0.updatedAt) / 60) } ?? "-"
+        let inputs = "finder=\(finder?.path ?? "-") finderAge=\(finderAge)m "
+            + "appMemory=\(appMemory?.path ?? "-") panelDir=\(panelDirectoryPath ?? "<unreadable>") "
+            + "priority=\(settings.autoJumpPriority.rawValue) freshness=\(settings.autoJumpFreshnessMinutes)m"
+        Diagnostics.shared.log("auto jump decision \(decision.summary) pid=\(panel.pid) app=\(panel.bundleID) \(inputs)")
+        reportLatency(latency)
+
+        guard case .jump(let target, _, _) = decision else { return }
+        // 保存面板读不到完整目录：用“位置”下拉的显示名做同名比对，同名就当作已在目标目录，
+        // 避免一次无意义的目录闪跳。
+        if panelDirectoryPath == nil, panel.kind == .save,
+           let label = PanelPathReader.directoryLabel(for: panel),
+           label == (target as NSString).lastPathComponent {
+            Diagnostics.shared.log("auto jump skipped: save panel already at \(label) "
+                + "（where popup 与目标同名）")
+            return
+        }
+        autoJumped.insert(panel.fingerprint)
+        let fingerprint = panel.fingerprint
+
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard let live = self.tracker.current, live.fingerprint == fingerprint else {
+                Diagnostics.shared.log("auto jump aborted: panel changed before jump")
+                return
+            }
+            let result = await self.jumper.jump(to: target, panel: live)
+            switch result {
+            case .success:
+                do {
+                    _ = try self.store.record(JumpRecord(path: target, bundleID: live.bundleID,
+                                                        appName: live.appName, source: .dialogOpen))
+                    Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_open "
+                        + "app=\(live.bundleID) path=\(target)")
+                } catch {
+                    Diagnostics.shared.error("memory: auto jump write failed path=\(target): \(error.localizedDescription)")
+                }
+                let after = PanelPathReader.currentDirectory(for: live)
+                let label = PanelPathReader.directoryLabel(for: live)
+                let match = after.map { PathKey.normalize($0.path) == PathKey.normalize(target) }
+                    ?? (live.kind == .save && label == (target as NSString).lastPathComponent)
+                Diagnostics.shared.log("auto jump verify target=\(target) "
+                    + "panelDir=\(after?.path ?? "<unreadable>") "
+                    + "saveWhere=\(label ?? "-") match=\(match)")
+                self.refreshItems(for: live)
+                let displayName = (target as NSString).lastPathComponent
+                if let previous = panelDirectoryPath {
+                    self.overlay.showAutoJumpUndo(
+                        message: L10n.format(.overlayAutoJumpedFormat, displayName),
+                        previous: previous,
+                        target: target)
+                } else {
+                    self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, displayName),
+                                            isError: false)
+                }
+                Diagnostics.shared.log("auto jump ok -> \(target)")
+            case .failure(let error):
+                Diagnostics.shared.error("auto jump failed: \(error.diagnostics)")
+                self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureAuto),
+                                          path: target, retryable: true)
+            }
+        }
+    }
+
+    private func jump(_ item: FolderSuggestion) {
+        guard let panel = tracker.current else {
+            overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: item.path, retryable: false)
+            return
+        }
+        overlay.showStatus(L10n.format(.overlayStatusJumpingFormat, item.displayName),
+                           isError: false, progress: true)
+        Task { [weak self] in
+            guard let self else { return }
+            // 注意：不要在这里先读 PanelPathReader。AX 读取实测要 300ms+，
+            // 会排在 ⌘⇧G 之前，用户会感到“按了没反应”；jumper 自己会记录 before。
+            let result = await self.jumper.jump(to: item.path, panel: panel)
+            switch result {
+            case .success:
+                do {
+                    _ = try self.store.record(JumpRecord(path: item.path, bundleID: panel.bundleID,
+                                                        appName: panel.appName, source: .dialogJump))
+                    Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_jump "
+                        + "app=\(panel.bundleID) path=\(item.path)")
+                } catch {
+                    Diagnostics.shared.error("memory: manual jump write failed path=\(item.path): \(error.localizedDescription)")
+                }
+                self.refreshItems(for: panel)
+                let after = PanelPathReader.currentDirectory(for: panel)?.path
+                self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, item.displayName),
+                                        isError: false)
+                Diagnostics.shared.log("jump verified \(panel.bundleID) -> \(item.path) "
+                    + "panelDir after=\(after ?? "<unreadable>")")
+            case .failure(let error):
+                // 只有面板目录真的没变时才走这里：状态与日志都以实际目录为准。
+                let after = PanelPathReader.currentDirectory(for: panel)?.path
+                Diagnostics.shared.error("jump failed \(panel.bundleID) -> \(item.path) "
+                    + "panelDir after=\(after ?? "<unreadable>")")
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.path, forType: .string)
+                let retryable: Bool
+                if case .secureInput = error { retryable = false } else { retryable = true }
+                self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureJump),
+                                          path: item.path, retryable: retryable)
+            }
+        }
+    }
+
+    /// 撤销自动跳转：跳回原目录，不写新历史；过期/面板已换时由 overlay 先拦截。
+    private func undoAutoJump(to previous: String) {
+        guard let panel = tracker.current else {
+            overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: previous, retryable: false)
+            return
+        }
+        let fingerprint = panel.fingerprint
+        Task { [weak self] in
+            guard let self else { return }
+            guard let live = self.tracker.current, live.fingerprint == fingerprint else {
+                Diagnostics.shared.log("auto jump undo aborted: panel changed")
+                return
+            }
+            let result = await self.jumper.jump(to: previous, panel: live)
+            switch result {
+            case .success:
+                self.refreshItems(for: live)
+                self.overlay.showStatus(
+                    L10n.format(.overlayUndoneFormat, (previous as NSString).lastPathComponent),
+                    isError: false)
+                Diagnostics.shared.log("auto jump undo ok -> \(previous)")
+            case .failure(let error):
+                self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureAuto),
+                                          path: previous, retryable: true)
+                Diagnostics.shared.error("auto jump undo failed: \(error.diagnostics)")
+            }
+        }
+    }
+
+    func testJump() {
+        guard let panel = tracker.current else { return }
+        guard let first = (try? store.suggestions(for: panel.bundleID,
+                                                   exclusions: ExclusionStore().rules))?.first else { return }
+        jump(first)
+    }
+
+    /// 当前文件面板；快速搜索用它决定“跳转到面板”还是“用 Finder 打开”。
+    var currentPanel: PanelInfo? { tracker.current }
+
+    /// 快速搜索执行：有面板就复用正常的跳转与复核链路；没有面板就用 Finder 打开该目录。
+    func activate(path: String) {
+        guard tracker.current != nil else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            Diagnostics.shared.log("quick search activate without panel -> Finder \(path)")
+            return
+        }
+        let item = FolderSuggestion(id: -1, path: path, displayName: (path as NSString).lastPathComponent,
+                                    score: 0, visitCount: 0, lastVisited: nil,
+                                    isFavorite: false, isAppMemory: false, isMissing: false)
+        jump(item)
+    }
+
+    /// 统一的端到端耗时日志：每段耗时 + 面板出现 → 浮层可见的总耗时。
+    private func reportLatency(_ trace: LatencyTrace) {
+        let summary = trace.summary
+        Diagnostics.shared.log("latency panel→overlay \(summary)")
+        LatencyMetrics.shared.record(totalMs: trace.totalMs, summary: summary)
+    }
+
+    private func refreshItems(for panel: PanelInfo) {
+        let items = (try? store.suggestions(for: panel.bundleID,
+                                            exclusions: ExclusionStore().rules)) ?? []
+        overlay.setItems(items)
+    }
+
+    func clearData() {
+        try? store.clearAll()
+        overlay.setItems([])
+        overlay.model.selectionUserDriven = false
+    }
+
+    // MARK: - 设置页：三类记忆各自可看、可清
+
+    func memorySummary() -> SQLiteStore.MemorySummary? {
+        try? store.memorySummary()
+    }
+
+    func clearRecentMemory() {
+        do {
+            try store.clearRecent()
+            Diagnostics.shared.log("memory: cleared recent visits")
+        } catch {
+            Diagnostics.shared.error("memory: clear recent failed: \(error.localizedDescription)")
+        }
+        refreshCurrentPanel()
+    }
+
+    func clearAppMemory() {
+        do {
+            try store.clearAppMemory()
+            Diagnostics.shared.log("memory: cleared app memory")
+        } catch {
+            Diagnostics.shared.error("memory: clear app memory failed: \(error.localizedDescription)")
+        }
+        refreshCurrentPanel()
+    }
+
+    func clearFinderMemory() {
+        do {
+            try store.clearFinderState()
+            Diagnostics.shared.log("memory: cleared finder state")
+        } catch {
+            Diagnostics.shared.error("memory: clear finder state failed: \(error.localizedDescription)")
+        }
+        refreshCurrentPanel()
+    }
+
+    func favoritePaths() -> [String] {
+        (try? store.favoritePaths()) ?? []
+    }
+
+    func unpinFavorite(path: String) {
+        do {
+            try store.setFavorite(path: path, favorite: false)
+            Diagnostics.shared.log("memory: favorite removed path=\(path)")
+        } catch {
+            Diagnostics.shared.error("memory: favorite remove failed path=\(path): \(error.localizedDescription)")
+        }
+        refreshCurrentPanel()
+    }
+
+    func clearFavorites() {
+        do {
+            try store.clearFavorites()
+            Diagnostics.shared.log("memory: cleared favorites")
+        } catch {
+            Diagnostics.shared.error("memory: clear favorites failed: \(error.localizedDescription)")
+        }
+        refreshCurrentPanel()
+    }
+
+    private func refreshCurrentPanel() {
+        guard let panel = tracker.current else { return }
+        refreshItems(for: panel)
+    }
+}

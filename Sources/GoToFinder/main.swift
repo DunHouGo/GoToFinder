@@ -1,0 +1,198 @@
+import AppKit
+import GoToFinderKit
+
+private func argumentValue(for flag: String, in args: [String]) -> String? {
+    guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+    return args[index + 1]
+}
+
+let arguments = CommandLine.arguments
+
+if arguments.contains("--probe-overlay") {
+    if arguments.contains("--auto") {
+        MainActor.assumeIsolated { OverlayProbe.runAuto() }
+    } else {
+        OverlayProbe.run()
+    }
+} else if arguments.contains("--probe-overlay-input") {
+    let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15
+    let auto = arguments.contains("--auto")
+    let trigger = argumentValue(for: "--trigger-app", in: arguments)
+        ?? (auto ? "com.apple.TextEdit" : nil)
+    MainActor.assumeIsolated {
+        OverlayInputProbe.run(auto: auto, seconds: seconds, triggerBundleID: trigger)
+    }
+} else if arguments.contains("--probe-sheet-hide") {
+    let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 40
+    let target = argumentValue(for: "--target", in: arguments)
+        ?? FileManager.default.homeDirectoryForCurrentUser.path + "/Desktop"
+    let trigger = argumentValue(for: "--trigger-app", in: arguments) ?? "com.apple.TextEdit"
+    MainActor.assumeIsolated {
+        SheetHideProbe.run(target: target, seconds: seconds, triggerBundleID: trigger)
+    }
+} else if arguments.contains("--probe-key-tap") {
+    MainActor.assumeIsolated { OverlayProbe.runKeyTapProbe() }
+} else if arguments.contains("--bench-panels") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let bundle = argumentValue(for: "--trigger-app", in: arguments) ?? "com.apple.TextEdit"
+    let iterations = Int(argumentValue(for: "--iterations", in: arguments) ?? "") ?? 10
+    Task { @MainActor in
+        let code = await PanelBenchmark.run(bundleID: bundle, iterations: iterations)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--probe-panel-writes") {
+    guard let target = argumentValue(for: "--probe-panel-writes", in: arguments), target.hasPrefix("/") else {
+        print("usage: GoToFinder --probe-panel-writes /绝对/目录")
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await PanelWriteProbe.run(target: target)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--probe-displays") {
+    DisplayProbe.run()
+} else if arguments.contains("--check-permissions") {
+    print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
+    exit(Permissions.accessibilityTrusted ? 0 : 3)
+} else if arguments.contains("--login-item") {
+    let action = argumentValue(for: "--login-item", in: arguments) ?? "status"
+    switch action {
+    case "status":
+        print("login item: status=\(LaunchAtLogin.statusText) enabled=\(LaunchAtLogin.isEnabled)")
+        exit(LaunchAtLogin.isEnabled ? 0 : 1)
+    case "enable", "disable":
+        let wantEnabled = action == "enable"
+        do {
+            try LaunchAtLogin.setEnabled(wantEnabled)
+            let status = LaunchAtLogin.status
+            print("login item: \(action) requested; status=\(LaunchAtLogin.statusText)")
+            if wantEnabled {
+                // .requiresApproval 表示已提交，等用户在“登录项”里点允许。
+                exit(status == .enabled || status == .requiresApproval ? 0 : 4)
+            } else {
+                exit(status == .notRegistered ? 0 : 4)
+            }
+        } catch {
+            print("login item: \(action) failed: \(error.localizedDescription)")
+            exit(4)
+        }
+    default:
+        print("usage: --login-item status|enable|disable")
+        exit(2)
+    }
+} else if arguments.contains("--watch-panels") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let code = MainActor.assumeIsolated {
+        WatchPanels.run(triggerBundleID: argumentValue(for: "--trigger-app", in: arguments),
+                        saveAs: arguments.contains("--trigger-save-as"),
+                        hideAfterAppear: arguments.contains("--trigger-hide"),
+                        overlay: WatchOverlayDriver())
+    }
+    exit(code)
+} else if arguments.contains("--close-panels") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let code = MainActor.assumeIsolated {
+        WatchPanels.closePanels(bundleID: argumentValue(for: "--app", in: arguments) ?? "com.apple.TextEdit")
+    }
+    exit(code)
+} else if arguments.contains("--watch-finder") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let duration = argumentValue(for: "--seconds", in: arguments).flatMap(Double.init) ?? 30
+    exit(WatchFinder.run(duration: duration))
+} else if arguments.contains("--probe-finder") {
+    exit(FinderProbe.run())
+} else if arguments.contains("--dump-memory") {
+    exit(MemoryDump.run())
+} else if arguments.contains("--dump-favorites") {
+    exit(FavoritesDump.run())
+} else if arguments.contains("--verify-favorites") {
+    guard let path = argumentValue(for: "--verify-favorites", in: arguments), path.hasPrefix("/") else {
+        print(FavoritesVerifier.usage)
+        exit(2)
+    }
+    exit(FavoritesVerifier.run(path: path,
+                               appBundle: argumentValue(for: "--app", in: arguments),
+                               unpin: arguments.contains("--unpin")))
+} else if arguments.contains("--verify-policies") {
+    let dirA = argumentValue(for: "--dir-a", in: arguments) ?? "/tmp"
+    let dirB = argumentValue(for: "--dir-b", in: arguments)
+        ?? FileManager.default.homeDirectoryForCurrentUser.path
+    let freshness = Double(argumentValue(for: "--freshness", in: arguments) ?? "") ?? 30
+    exit(PolicyVerifier.run(dirA: dirA, dirB: dirB, freshnessMinutes: freshness))
+} else if arguments.contains("--verify-auto-jump") {
+    guard let finderB = argumentValue(for: "--verify-auto-jump", in: arguments),
+          finderB.hasPrefix("/") else {
+        print(AutoJumpVerifier.usage)
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    let finderA = argumentValue(for: "--finder-a", in: arguments)
+    let appBundle = argumentValue(for: "--app", in: arguments) ?? "com.apple.TextEdit"
+    let expectNoJump = arguments.contains("--expect-no-jump")
+    let panelDir = argumentValue(for: "--panel-dir", in: arguments)
+    Task { @MainActor in
+        let code = await AutoJumpVerifier.run(finderB: finderB, finderA: finderA,
+                                              appBundle: appBundle,
+                                              expectNoJump: expectNoJump,
+                                              panelDir: panelDir,
+                                              savePanel: arguments.contains("--panel-kind-save"))
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--diagnose") || arguments.contains("--dump-panel") {
+    print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
+    guard Permissions.accessibilityTrusted else {
+        print("""
+        缺少辅助功能权限，诊断无法读取其它 App 的 AX 树。
+
+        请依次完成：
+        1. 打开 dist/GoToFinder.app（或点击菜单栏图标 → Settings → Permissions）。
+        2. 系统设置 → 隐私与安全性 → 辅助功能，勾选 GoToFinder。
+        3. 退出并重新启动 GoToFinder，打开目标 App 的 Open/Save 对话框并保持显示，
+           然后再次执行本命令。
+        """)
+        exit(2)
+    }
+    let pid = argumentValue(for: "--pid", in: arguments).flatMap { pid_t($0) }
+    let url = AXTreeDumper.dumpAnyPanel(explicitPID: pid)
+    exit(url == nil ? 2 : 0)
+} else if arguments.contains("--verify-all") {
+    guard let path = argumentValue(for: "--verify-all", in: arguments), path.hasPrefix("/") else {
+        print(VerifyAll.usage)
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await VerifyAll.run(path: path)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--verify-jump") {
+    guard let path = argumentValue(for: "--verify-jump", in: arguments), path.hasPrefix("/") else {
+        print(JumpVerifier.usage)
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await JumpVerifier.run(path: path)
+        exit(code)
+    }
+    application.run()
+} else {
+    let application = NSApplication.shared
+    let delegate = MainActor.assumeIsolated { AppDelegate() }
+    application.delegate = delegate
+    application.setActivationPolicy(.accessory)
+    application.run()
+}

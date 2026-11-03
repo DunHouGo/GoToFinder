@@ -1,0 +1,57 @@
+# mode=save pid=16941
+windows=1
+## window[0]
+  AXFocused = 0
+  AXFullScreen = 0
+  AXTitle = Save
+  AXChildrenInNavigationOrder = array(19)
+  AXFrame = <AXValue>
+  AXPosition = <AXValue>
+  AXGrowArea = <nil>
+  AXMinimizeButton = <AXUIElement>
+  AXDocument = <nil>
+  AXSections = <nil>
+  AXCloseButton = <AXUIElement>
+  AXMain = 1
+  AXActivationPoint = <AXValue>
+  AXFullScreenButton = <nil>
+  AXProxy = <nil>
+  AXDefaultButton = <nil>
+  AXMinimized = 0
+  AXChildren = array(19)
+  AXRole = AXWindow
+  AXParent = <AXUIElement>
+  AXTitleUIElement = <AXUIElement>
+  AXCancelButton = <nil>
+  AXModal = 0
+  AXSubrole = AXStandardWindow
+  AXZoomButton = <AXUIElement>
+  AXRoleDescription = standard window
+  AXSize = <AXValue>
+  AXToolbarButton = <nil>
+  AXIdentifier = save-panel
+  AXSheets result=-25205 count=0
+  children result=0 count=19
+  child[0] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[1] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[2] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[3] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[4] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[5] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[6] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[7] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[8] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[9] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[10] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[11] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[12] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[13] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[14] roleResult=-25211 role=<nil> namesResult=-25211 names=
+  child[15] roleResult=0 role=AXButton namesResult=0 names=AXEnabled,AXFrame,AXParent,AXSize,AXFocused,AXRole,AXTopLevelUIElement,AXHelp,AXPosition,AXTitle,AXWindow,AXRoleDescription,AXSubrole,AXEdited
+  child[16] roleResult=0 role=AXButton namesResult=0 names=AXEnabled,AXFrame,AXParent,AXSize,AXFocused,AXChildren,AXRole,AXTopLevelUIElement,AXHelp,AXPosition,AXTitle,AXWindow,AXRoleDescription,AXSubrole
+  child[17] roleResult=0 role=AXButton namesResult=0 names=AXEnabled,AXFrame,AXParent,AXSize,AXFocused,AXRole,AXTopLevelUIElement,AXHelp,AXPosition,AXTitle,AXWindow,AXRoleDescription,AXSubrole
+  child[18] roleResult=0 role=AXStaticText namesResult=0 names=AXFocused,AXFrame,AXChildrenInNavigationOrder,AXSelectedText,AXInsertionPointLineNumber,AXPosition,AXNumberOfCharacters,AXEnabled,AXPlaceholderValue,AXSelectedTextRange,AXHelp,AXChildren,AXRole,AXParent,AXTopLevelUIElement,AXVisibleCharacterRange,AXValue,AXSize,AXRoleDescription,AXWindow
+
+## processes matching openAndSavePanel
+15906 /System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/com.apple.appkit.xpc.openAndSavePanelService.xpc/Contents/MacOS/com.apple.appkit.xpc.openAndSavePanelService
+16943 /System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/com.apple.appkit.xpc.openAndSavePanelService.xpc/Contents/MacOS/com.apple.appkit.xpc.openAndSavePanelService

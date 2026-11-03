@@ -1,0 +1,390 @@
+import Foundation
+
+/// 浮层点击模式。默认单击直接跳转（用户明确要求）。
+public enum OverlayClickMode: String, CaseIterable, Sendable {
+    case singleJump
+    case doubleJump
+    case off
+
+    public static let defaultValue: OverlayClickMode = .singleJump
+
+    public var displayName: String {
+        switch self {
+        case .singleJump: return "Single click jumps"
+        case .doubleJump: return "Click selects · double click jumps"
+        case .off: return "Hide the jump bar"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .singleJump:
+            return "直接跳转：单击任意一行立即跳过去。macOS 公开 AX API 不能直接改面板目录，"
+                + "所以会走 ⌘⇧G 的 Go to Folder 表单，窗口只在屏幕上闪约 0.2 秒。"
+                + "方向键选择、Return 跳转，Esc 只关闭浮层。"
+        case .doubleJump:
+            return "先选中再确认：单击只选中并高亮（不会触发表单闪烁），双击才跳转。"
+                + "方向键选择、Return 跳转，Esc 只关闭浮层。"
+        case .off:
+            return "不显示浮层（悬停预览关闭），自动跳转仍按 Behavior 里的设置执行。"
+        }
+    }
+}
+
+/// 浮层内的键盘命令。纯映射，便于单测。
+public enum OverlayKeyCommand: Equatable, Sendable {
+    case moveUp
+    case moveDown
+    case jump
+    case closeOverlay
+    case home
+    case end
+    case pageUp
+    case pageDown
+    case nextGroup
+    case previousGroup
+    /// 浮层内搜索：可打印字符与退格。
+    case text(String)
+    case deleteBackward
+
+    public static func map(keyCode: UInt16) -> OverlayKeyCommand? {
+        switch keyCode {
+        case 126: return .moveUp      // ↑
+        case 125: return .moveDown    // ↓
+        case 36, 76: return .jump     // Return / keypad Enter
+        case 53: return .closeOverlay // Esc
+        case 115: return .home        // Home
+        case 119: return .end         // End
+        case 116: return .pageUp      // PageUp
+        case 121: return .pageDown    // PageDown
+        case 48: return .nextGroup    // Tab
+        default: return nil
+        }
+    }
+}
+
+/// 事件 tap 的消费边界。
+/// Return 必须“一次即跳”：
+/// - 浮层不可见 / 无候选 → 放行；
+/// - 用户已经在浮层里用方向键或点击选过行 → 消费（即使面板搜索框仍有焦点）；
+/// - 否则只有“面板焦点不在文本输入框”时才消费，避免把搜索框里的 Return 抢走。
+public enum OverlayKeyPolicy {
+    public static func consumesReturn(isVisible: Bool, hasItems: Bool,
+                                      selectionUserDriven: Bool,
+                                      focusIsTextEntry: Bool) -> Bool {
+        guard isVisible, hasItems else { return false }
+        if selectionUserDriven { return true }
+        return !focusIsTextEntry
+    }
+
+    /// 方向键只在浮层有候选时消费，否则放行给面板列表。
+    public static func consumesMovement(isVisible: Bool, hasItems: Bool) -> Bool {
+        isVisible && hasItems
+    }
+}
+
+/// 点击语义（与 OverlayView 的行手势一一对应）：
+/// - singleJump：任何一次点击都跳转（双击的第二下由 `JumpClickCoalescer` 合并）；
+/// - doubleJump：第一下只选中，第二下才跳转；
+/// - off：不响应。
+public enum OverlayClickIntent: Equatable, Sendable {
+    case select
+    case jump
+    case none
+}
+
+public enum OverlayClickSemantics {
+    public static func intent(mode: OverlayClickMode, clickCount: Int) -> OverlayClickIntent {
+        switch mode {
+        case .singleJump:
+            return clickCount >= 1 ? .jump : .none
+        case .doubleJump:
+            return clickCount >= 2 ? .jump : .select
+        case .off:
+            return .none
+        }
+    }
+}
+
+/// 单击跳转模式下，双击的第二下会再次触发 jump。用一个很短的时间窗合并重复点击：
+/// 既避免并发发两次 ⌘⇧G，也避免列表刷新后第二下命中别的行。
+public struct JumpClickCoalescer: Sendable {
+    public static let defaultWindow: TimeInterval = 0.35
+
+    public let window: TimeInterval
+    private var lastAcceptedAt: TimeInterval?
+
+    public init(window: TimeInterval = JumpClickCoalescer.defaultWindow) {
+        self.window = window
+    }
+
+    public mutating func accept(at now: TimeInterval) -> Bool {
+        if let last = lastAcceptedAt, now - last < window {
+            return false
+        }
+        lastAcceptedAt = now
+        return true
+    }
+
+    public mutating func reset() {
+        lastAcceptedAt = nil
+    }
+}
+
+/// 浮层里每一行的实际布局矩形（SwiftUI 坐标：左上原点、y 向下）。
+/// 点击命中不再依赖 SwiftUI 手势——非 key 的 `NSPanel` 里手势不可靠，
+/// 由 AppKit 层拿到点击坐标后用这些矩形做命中测试。
+public struct OverlayRowRect: Equatable, Sendable {
+    public let id: Int64
+    public let rect: CGRect
+
+    public init(id: Int64, rect: CGRect) {
+        self.id = id
+        self.rect = rect
+    }
+}
+
+/// 行命中测试：窗口坐标（左上原点）→ 行 id。
+/// 行之间约 3pt 的间隙也接受点击，避免“看起来点在行上但差 1pt 落空”。
+public enum OverlayRowHitTesting {
+    public static let tolerance: CGFloat = 3
+
+    public static func hit(point: CGPoint, rows: [OverlayRowRect],
+                           tolerance: CGFloat = OverlayRowHitTesting.tolerance) -> Int64? {
+        var best: (id: Int64, distance: CGFloat)?
+        for row in rows {
+            let expanded = row.rect.insetBy(dx: 0, dy: -tolerance)
+            guard expanded.contains(point) else { continue }
+            let distance = abs(row.rect.midY - point.y)
+            if let current = best, current.distance <= distance { continue }
+            best = (row.id, distance)
+        }
+        return best?.id
+    }
+}
+
+/// 记录“浮层消费物理按键”的时刻，用于量出按下 → ⌘⇧G 的真实毫秒数。
+public final class OverlayInputClock: @unchecked Sendable {
+    public static let shared = OverlayInputClock()
+
+    private let lock = NSLock()
+    private var keyAt: CFAbsoluteTime?
+
+    public init() {}
+
+    public func markKey(at time: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
+        lock.lock()
+        keyAt = time
+        lock.unlock()
+    }
+
+    /// 超过 2s 视为不是同一次操作，避免把旧按键时间算进新的跳转。
+    public func keyToNowMs() -> Int? {
+        lock.lock()
+        let value = keyAt
+        lock.unlock()
+        guard let value else { return nil }
+        let ms = (CFAbsoluteTimeGetCurrent() - value) * 1000
+        guard ms >= 0, ms <= 2000 else { return nil }
+        return Int(ms.rounded())
+    }
+}
+
+/// 同一路径可能同时来自收藏 / 按 App 记忆 / 最近访问。这里统一成“最强来源”，只展示一次。
+public enum SuggestionSource: String, CaseIterable, Sendable {
+    case favorite
+    case app
+    case recent
+
+    public var priority: Int {
+        switch self {
+        case .favorite: return 3
+        case .app: return 2
+        case .recent: return 1
+        }
+    }
+
+    public var badge: String {
+        switch self {
+        case .favorite: return "PINNED"
+        case .app: return "APP"
+        case .recent: return "RECENT"
+        }
+    }
+
+    public static func strongest(isFavorite: Bool, isAppMemory: Bool) -> SuggestionSource {
+        if isFavorite { return .favorite }
+        if isAppMemory { return .app }
+        return .recent
+    }
+}
+
+/// 列表排序与去重：frecency 优先，同分按该 App 的访问次数，再按最近时间，最后按路径。
+public enum SuggestionRanking {
+    public static func source(for item: FolderSuggestion) -> SuggestionSource {
+        SuggestionSource.strongest(isFavorite: item.isFavorite, isAppMemory: item.isAppMemory)
+    }
+
+    /// 同一规范化路径只保留一条，并保留“更强来源”的那条记录。
+    public static func deduped(_ items: [FolderSuggestion]) -> [FolderSuggestion] {
+        var byPath: [String: FolderSuggestion] = [:]
+        var order: [String] = []
+        for item in items {
+            let key = PathKey.normalize(item.path)
+            if let existing = byPath[key] {
+                byPath[key] = preferred(existing, item)
+            } else {
+                byPath[key] = item
+                order.append(key)
+            }
+        }
+        return order.compactMap { byPath[$0] }
+    }
+
+    public static func ordered(_ items: [FolderSuggestion]) -> [FolderSuggestion] {
+        deduped(items).sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.appVisitCount != rhs.appVisitCount { return lhs.appVisitCount > rhs.appVisitCount }
+            let leftDate = lhs.lastVisited ?? .distantPast
+            let rightDate = rhs.lastVisited ?? .distantPast
+            if leftDate != rightDate { return leftDate > rightDate }
+            return lhs.path < rhs.path
+        }
+    }
+
+    private static func preferred(_ lhs: FolderSuggestion, _ rhs: FolderSuggestion) -> FolderSuggestion {
+        let lhsSource = source(for: lhs)
+        let rhsSource = source(for: rhs)
+        if rhsSource.priority > lhsSource.priority { return rhs }
+        if lhsSource.priority > rhsSource.priority { return lhs }
+        if lhs.visitCount != rhs.visitCount { return lhs.visitCount >= rhs.visitCount ? lhs : rhs }
+        if lhs.score != rhs.score { return lhs.score >= rhs.score ? lhs : rhs }
+        return lhs
+    }
+}
+
+/// 浮层里的分组顺序：收藏 → 当前 App → 最近。键盘选择与界面必须用同一顺序。
+public enum SuggestionGrouping {
+    public struct Sections: Sendable {
+        public let favorites: [FolderSuggestion]
+        public let app: [FolderSuggestion]
+        public let recent: [FolderSuggestion]
+        public var all: [FolderSuggestion] { favorites + app + recent }
+
+        public init(favorites: [FolderSuggestion], app: [FolderSuggestion], recent: [FolderSuggestion]) {
+            self.favorites = favorites
+            self.app = app
+            self.recent = recent
+        }
+    }
+
+    public static func sections(_ items: [FolderSuggestion]) -> Sections {
+        let ranked = SuggestionRanking.ordered(items)
+        return Sections(favorites: ranked.filter(\.isFavorite),
+                        app: ranked.filter { $0.isAppMemory && !$0.isFavorite },
+                        recent: ranked.filter { !$0.isFavorite && !$0.isAppMemory })
+    }
+
+    public static func ordered(_ items: [FolderSuggestion]) -> [FolderSuggestion] {
+        sections(items).all
+    }
+}
+
+/// 方向键选择：循环滚动，避免在首尾卡住。
+public enum SelectionStepper {
+    public static func move(current: Int?, count: Int, delta: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current, (0..<count).contains(current) else {
+            return delta >= 0 ? 0 : count - 1
+        }
+        return (current + delta + count) % count
+    }
+}
+
+/// Home/End/PageUp/PageDown/Tab 的落点计算。
+/// 翻页在两端“夹住”而不是绕回；Tab 在分组之间循环（最后一组回到第一组）。
+public enum OverlayKeyboard {
+    public static func targetIndex(_ command: OverlayKeyCommand, current: Int?, count: Int,
+                                   pageSize: Int, groupStarts: [Int]) -> Int? {
+        guard count > 0 else { return nil }
+        let index = current.flatMap { (0..<count).contains($0) ? $0 : nil }
+        switch command {
+        case .home:
+            return 0
+        case .end:
+            return count - 1
+        case .pageDown:
+            return min(count - 1, (index ?? -1) + max(1, pageSize))
+        case .pageUp:
+            return max(0, (index ?? count) - max(1, pageSize))
+        case .nextGroup:
+            return groupTarget(current: index, count: count, starts: groupStarts, forward: true)
+        case .previousGroup:
+            return groupTarget(current: index, count: count, starts: groupStarts, forward: false)
+        case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward:
+            return nil
+        }
+    }
+
+    private static func groupTarget(current: Int?, count: Int, starts: [Int], forward: Bool) -> Int? {
+        let starts = starts.filter { (0..<count).contains($0) }.sorted()
+        guard !starts.isEmpty else {
+            return forward ? 0 : count - 1
+        }
+        guard let current else { return forward ? starts[0] : starts[starts.count - 1] }
+        if forward {
+            return starts.first(where: { $0 > current }) ?? starts[0]
+        }
+        return starts.last(where: { $0 < current }) ?? starts[starts.count - 1]
+    }
+}
+
+/// Return 的重复保护：同一个时间窗内只接受一次，避免一次长按跳两次。
+public struct ReturnPressGate: Sendable {
+    public let window: TimeInterval
+    private var lastAcceptedAt: TimeInterval?
+
+    public init(window: TimeInterval = 0.4) {
+        self.window = window
+    }
+
+    public mutating func accept(at now: TimeInterval) -> Bool {
+        if let last = lastAcceptedAt, now - last < window { return false }
+        lastAcceptedAt = now
+        return true
+    }
+
+    public mutating func reset() {
+        lastAcceptedAt = nil
+    }
+}
+
+/// 目录存在性检查的短期缓存。每次面板出现不再对全部历史目录做磁盘 stat。
+public enum DirectoryExistenceCache {
+    public static let ttl: TimeInterval = 30
+
+    private static let lock = NSLock()
+    private static var entries: [String: (exists: Bool, checkedAt: Date)] = [:]
+
+    public static func isExistingDirectory(_ path: String) -> Bool {
+        let key = PathKey.normalize(path)
+        lock.lock()
+        if let entry = entries[key], Date().timeIntervalSince(entry.checkedAt) < ttl {
+            lock.unlock()
+            return entry.exists
+        }
+        lock.unlock()
+
+        let exists = PathKey.isExistingDirectory(path)
+
+        lock.lock()
+        entries[key] = (exists, Date())
+        if entries.count > 512 { entries.removeAll() }
+        lock.unlock()
+        return exists
+    }
+
+    public static func clear() {
+        lock.lock(); entries.removeAll(); lock.unlock()
+    }
+}

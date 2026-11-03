@@ -1,0 +1,102 @@
+import Foundation
+
+public struct AppSettings {
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// 用户明确要求“正常开启”：未设置过时默认 true。
+    public var autoJumpEnabled: Bool {
+        get { defaults.object(forKey: "autoJumpEnabled") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "autoJumpEnabled") }
+    }
+
+    /// P0 Finder 目录的新鲜度阈值（分钟）。超过后视为过期，退回 P1 App 记忆。
+    public var autoJumpFreshnessMinutes: Int {
+        get {
+            guard let value = defaults.object(forKey: "autoJumpFreshnessMinutes") as? Int else { return 30 }
+            return min(max(value, 1), 1440)
+        }
+        nonmutating set { defaults.set(min(max(newValue, 1), 1440), forKey: "autoJumpFreshnessMinutes") }
+    }
+
+    public var autoJumpPriority: AutoJumpPriority {
+        get {
+            guard let raw = defaults.string(forKey: "autoJumpPriority"),
+                  let value = AutoJumpPriority(rawValue: raw) else { return .finderFirst }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "autoJumpPriority") }
+    }
+
+    /// 浮层交互模式。默认单击直接跳转；`off` 等价于关闭悬停预览。
+    public var overlayClickMode: OverlayClickMode {
+        get {
+            guard let raw = defaults.string(forKey: "overlayClickMode"),
+                  let value = OverlayClickMode(rawValue: raw) else {
+                return .defaultValue
+            }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayClickMode") }
+    }
+
+    /// 跳转时是否显示 Go to Folder 地址栏（表单）。
+    /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
+    /// 因为 macOS 不允许把该表单真正隐藏（AX 位置被夹回、最小化返回 -25205），只能尽量缩短可见时间。
+    public var jumpShowsAddressBar: Bool {
+        get { defaults.object(forKey: "jumpShowsAddressBar") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "jumpShowsAddressBar") }
+    }
+
+    public var hasCompletedOnboarding: Bool {
+        get { defaults.bool(forKey: "hasCompletedOnboarding") }
+        nonmutating set { defaults.set(newValue, forKey: "hasCompletedOnboarding") }
+    }
+
+    /// 浮层里输入普通字符时，同时写入面板自身搜索框，让文件列表同步过滤（Listary 的“输入即搜”）。
+    public var typeToFilterPanel: Bool {
+        get { defaults.object(forKey: "typeToFilterPanel") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "typeToFilterPanel") }
+    }
+
+    public var quickSearchHotkey: QuickSearchHotkey {
+        get {
+            guard let raw = defaults.string(forKey: "quickSearchHotkey"),
+                  let value = QuickSearchHotkey(rawValue: raw) else {
+                return .defaultValue
+            }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "quickSearchHotkey") }
+    }
+
+    /// 连续两次 Ctrl（间隔 < 0.35s）唤起快速搜索；默认关闭，避免与终端快捷键冲突。
+    public var quickSearchDoubleControl: Bool {
+        get { defaults.object(forKey: "quickSearchDoubleControl") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "quickSearchDoubleControl") }
+    }
+
+    /// 无面板时的全局浮层热键；默认 ⌥G（与快速搜索的 ⌥Space 区分）。
+    public var globalOverlayHotkey: GlobalOverlayHotkey {
+        get {
+            guard let raw = defaults.string(forKey: "globalOverlayHotkey"),
+                  let value = GlobalOverlayHotkey(rawValue: raw) else {
+                return .defaultValue
+            }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "globalOverlayHotkey") }
+    }
+
+    /// Finder 当前目录的扫描深度：1–3，默认只扫一级，避免深扫拖慢输入。
+    public var quickSearchScanDepth: Int {
+        get {
+            guard let value = defaults.object(forKey: "quickSearchScanDepth") as? Int else { return 1 }
+            return min(max(value, 1), 3)
+        }
+        nonmutating set { defaults.set(min(max(newValue, 1), 3), forKey: "quickSearchScanDepth") }
+    }
+}

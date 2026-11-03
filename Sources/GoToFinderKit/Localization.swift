@@ -1,0 +1,553 @@
+import Foundation
+
+/// 设置页固定五页。标题走本地化表；英文标题与用户约定的页面名一致。
+public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
+    case general
+    case behavior
+    case memory
+    case permissions
+    case diagnostics
+
+    public var id: String { rawValue }
+
+    public var titleKey: L10nKey {
+        switch self {
+        case .general: return .tabGeneral
+        case .behavior: return .tabBehavior
+        case .memory: return .tabMemory
+        case .permissions: return .tabPermissions
+        case .diagnostics: return .tabDiagnostics
+        }
+    }
+
+    public func title(language: AppLanguage? = nil) -> String {
+        L10n.t(titleKey, language: language)
+    }
+}
+
+public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case zhHans
+    case en
+
+    public var id: String { rawValue }
+
+    /// 语言名称按惯例用各自母语显示，不翻译。
+    public var displayName: String {
+        switch self {
+        case .system: return "Follow System"
+        case .zhHans: return "中文"
+        case .en: return "English"
+        }
+    }
+}
+
+public enum L10nKey: String, CaseIterable, Sendable {
+    // 菜单 / 窗口
+    case menuSettings, menuOpenLogs, menuCleanupPanels, menuQuit, menuVersion, menuVersionShort
+    case menuTestDialog, menuDiagnose
+    case settingsWindowTitle, onboardingWindowTitle
+    // 设置页
+    case tabGeneral, tabBehavior, tabMemory, tabPermissions, tabDiagnostics
+    case behaviorJump, behaviorSearch
+    case language, languageHelp, followSystem, chinese, english
+    case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled, loginFailed
+    case openLoginItems, loginStatusFormat, versionLabel
+    case autoJump, autoJumpHelp, targetPriority, freshnessFormat
+    case clickMode, addressBar, addressBarHelp
+    case clickSingleJump, clickDoubleJump, clickOff
+    case priorityFinderFirst, priorityAppMemoryFirst, priorityFinderOnly, priorityAppMemoryOnly
+    case loginApprovalNeeded, loginNotFound
+    case onboardingAuthorize
+    case typeToFilter, typeToFilterHelp
+    case quickSearchHotkey, quickSearchHotkeyHelp
+    case globalOverlayHotkey, globalOverlayHelp
+    case doubleControl, doubleControlHelp
+    case scanDepthFormat, scanDepthHelp
+    case exclusionsButton, exclusionsHelp
+    case hotkeyQuickLabel, hotkeyOverlayLabel, hotkeyStatusFormat
+    case hotkeyRegistered, hotkeyRegisterFailedFormat
+    case hotkeyFailedAdvice, hotkeyQuickAdvice
+    case memoryFavoritesFormat, memoryNone, memoryManageFavorites
+    case memoryFavoritesLabel, memoryRecentLabel, memoryAppLabel
+    case memoryRecentFormat, memoryAppFormat, memoryFinderLabel
+    case memoryClear, memoryCleared, memoryFavoritesHelp, memoryRecentHelp
+    case memoryAppHelp, memoryFinderHelp
+    case favoritesSheetTitle, favoritesEmpty, favoritesUnpin, favoritesClearAll
+    case permissionsAccessibility, permissionsInput
+    case permissionsDetailAccessibility, permissionsDetailInput
+    case permissionsGranted, permissionsRequest, permissionsSettingsButton, permissionsHelp
+    case diagnosticsTest, diagnosticsDiagnose, diagnosticsLogs, diagnosticsClear
+    case diagnosticsClearTitle, diagnosticsClearMessage, diagnosticsCleared, diagnosticsClearHelp
+    case confirmCancel, confirmClear
+    // 排除项
+    case exclusionsTitle, exclusionsFolders, exclusionsExtensions
+    case exclusionsAdd, exclusionsRemove, exclusionsRestoreDefaults
+    case exclusionsFolderPlaceholder, exclusionsExtensionPlaceholder
+    case exclusionsFolderHelp, exclusionsExtensionHelp, exclusionsStorageHelp
+    case exclusionsDuplicateFormat, exclusionsAddedFolderFormat, exclusionsRemovedFolderFormat
+    case exclusionsAddedExtensionFormat, exclusionsRemovedExtensionFormat, exclusionsRestored
+    case exclusionsClose
+    // 浮层
+    case overlayLoading, overlayLoadingSubtitle, overlayEmptySearchFormat, overlayEmptyNoApp
+    case overlayEmptyHintSearch, overlayEmptyHintNoHistory, overlayClearFilter
+    case overlayUnavailableFormat, overlayIneffective, overlayRetry, overlayCopyPath
+    case overlaySettingsHelp, overlayMissingFolder
+    case contextRemoveFromList, contextRevealInFinder
+    case overlayFailureClosed, overlayFailureClosedRetry, overlayFailureAuto, overlayFailureJump
+    case overlayStatusJumpingFormat, overlayStatusJumpedFormat
+    case overlayAutoJumpedFormat, overlayUndoAutoJump, overlayUndoInProgress, overlayUndoneFormat
+    case overlaySecureInputSkip
+    case overlayFooterPanelSingle, overlayFooterPanelDouble
+    case overlayFooterGlobalSingle, overlayFooterGlobalDouble
+    // 快速搜索
+    case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
+    case quickPlaceholder
+    // 引导
+    case onboardingTagline, onboardingIntro, onboardingAccessibilityDetail
+    case onboardingInputDetail, onboardingPath, onboardingLocationChanged
+    case onboardingLater, onboardingStart, onboardingWelcomeTitle
+    // 系统弹窗
+    case appDbOpenTitle, appDbOpenMessage, appAccessibilityTitle, appAccessibilityMessage
+    case appReportTitle, appReportMissingTitle, appReportMissingMessage
+    case appOpenReport, appOpenSettingsButton, appLaterButton, appOKButton
+    // 跳转错误
+    case errorAccessibility, errorPostEvent, errorPanelGone, errorShortcut
+    case errorForm, errorReturn, errorTyping, errorNotConfirmedFormat
+    case errorSecureInput
+}
+
+public enum L10n {
+    public static let defaultsKey = "appLanguage"
+    public static let didChangeNotification = Notification.Name("GoToFinderLanguageDidChange")
+
+    public static func setting(defaults: UserDefaults = .standard) -> AppLanguage {
+        guard let raw = defaults.string(forKey: defaultsKey),
+              let value = AppLanguage(rawValue: raw) else { return .system }
+        return value
+    }
+
+    public static func resolve(_ setting: AppLanguage, preferred: [String]) -> AppLanguage {
+        switch setting {
+        case .zhHans: return .zhHans
+        case .en: return .en
+        case .system:
+            let first = preferred.first ?? "en"
+            return first.hasPrefix("zh") ? .zhHans : .en
+        }
+    }
+
+    public static func currentLanguage(defaults: UserDefaults = .standard,
+                                       preferred: [String] = Locale.preferredLanguages) -> AppLanguage {
+        resolve(setting(defaults: defaults), preferred: preferred)
+    }
+
+    public static func t(_ key: L10nKey, language: AppLanguage? = nil) -> String {
+        translation(for: key, language: language ?? currentLanguage())
+    }
+
+    public static func format(_ key: L10nKey, language: AppLanguage? = nil,
+                              _ arguments: CVarArg...) -> String {
+        String(format: t(key, language: language), arguments: arguments)
+    }
+
+    public static func allTranslations(for language: AppLanguage) -> [L10nKey: String] {
+        var result: [L10nKey: String] = [:]
+        result.reserveCapacity(L10nKey.allCases.count)
+        for key in L10nKey.allCases {
+            result[key] = translation(for: key, language: language)
+        }
+        return result
+    }
+
+    /// 两套语言各自穷举 switch：漏 key 会编译失败，不会回退成 key 字面量。
+    public static func translation(for key: L10nKey, language: AppLanguage) -> String {
+        switch language {
+        case .zhHans: return zhHans(key)
+        case .en: return en(key)
+        case .system: return translation(for: key, language: currentLanguage())
+        }
+    }
+
+    private static func zhHans(_ key: L10nKey) -> String {
+        switch key {
+        case .menuSettings: return "设置…"
+        case .menuOpenLogs: return "打开日志目录"
+        case .menuCleanupPanels: return "清理遗留面板"
+        case .menuQuit: return "退出 GoToFinder"
+        case .menuVersion: return "版本 %@"
+        case .menuVersionShort: return "版本"
+        case .menuTestDialog: return "打开测试对话框"
+        case .menuDiagnose: return "诊断前台对话框（3 秒）"
+        case .settingsWindowTitle: return "GoToFinder 设置"
+        case .onboardingWindowTitle: return "欢迎使用 GoToFinder"
+        case .tabGeneral: return "通用"
+        case .tabBehavior: return "行为"
+        case .tabMemory: return "记忆"
+        case .tabPermissions: return "权限"
+        case .tabDiagnostics: return "诊断"
+        case .behaviorJump: return "跳转"
+        case .behaviorSearch: return "搜索"
+        case .language: return "语言"
+        case .languageHelp: return "切换后立即生效，引导页与菜单也会同步。"
+        case .followSystem: return "跟随系统"
+        case .chinese: return "中文"
+        case .english: return "English"
+        case .launchAtLogin: return "登录时启动"
+        case .launchAtLoginHelp: return "使用 SMAppService，需要 App 位于 /Applications。"
+        case .loginEnabled: return "已启用"
+        case .loginDisabled: return "未启用"
+        case .loginFailed: return "注册失败"
+        case .openLoginItems: return "打开登录项设置"
+        case .loginStatusFormat: return "状态：%@"
+        case .versionLabel: return "版本"
+        case .autoJump: return "自动跳转"
+        case .autoJumpHelp: return "打开面板时按最近使用的目录直接跳转。"
+        case .targetPriority: return "目标优先级"
+        case .freshnessFormat: return "Finder 目录时效 %d 分钟"
+        case .clickMode: return "点击方式"
+        case .addressBar: return "跳转时显示地址栏"
+        case .addressBarHelp: return "地址栏会闪约 0.3 秒，其它目录仍可能短暂显示。"
+        case .clickSingleJump: return "单击即跳转"
+        case .clickDoubleJump: return "单击选中 · 双击跳转"
+        case .clickOff: return "隐藏跳转栏"
+        case .priorityFinderFirst: return "Finder 目录优先"
+        case .priorityAppMemoryFirst: return "App 记忆优先"
+        case .priorityFinderOnly: return "只用 Finder 目录"
+        case .priorityAppMemoryOnly: return "只用 App 记忆"
+        case .loginApprovalNeeded: return "等待系统批准"
+        case .loginNotFound: return "登录项不可用"
+        case .onboardingAuthorize: return "授权"
+        case .typeToFilter: return "输入即过滤面板"
+        case .typeToFilterHelp: return "同时过滤浮层候选与面板文件列表；关闭后只过滤候选。"
+        case .quickSearchHotkey: return "快速搜索快捷键"
+        case .quickSearchHotkeyHelp: return "默认 ⌥Space，改完立即生效。"
+        case .globalOverlayHotkey: return "无面板浮层快捷键"
+        case .globalOverlayHelp: return "无面板时点击目录会在 Finder 中打开并关闭浮层。"
+        case .doubleControl: return "双击 Ctrl 唤起搜索"
+        case .doubleControlHelp: return "0.35 秒内连按两次 Ctrl；依赖辅助功能事件 tap。"
+        case .scanDepthFormat: return "Finder 扫描深度 %d 层"
+        case .scanDepthHelp: return "只扫当前目录 1–3 层；扫描时仍可输入与 ↑↓。"
+        case .exclusionsButton: return "排除目录与后缀…"
+        case .exclusionsHelp: return "命中后整棵子树不参与搜索；后缀只对文件生效。"
+        case .hotkeyQuickLabel: return "快速搜索"
+        case .hotkeyOverlayLabel: return "无面板浮层"
+        case .hotkeyStatusFormat: return "%@：%@ · %@"
+        case .hotkeyRegistered: return "已注册"
+        case .hotkeyRegisterFailedFormat: return "register=%d"
+        case .hotkeyFailedAdvice: return "注册失败，建议改用 %@。"
+        case .hotkeyQuickAdvice: return "该组合可能被其他 App 占用，请换一个预设。"
+        case .memoryFavoritesFormat: return "%d 个收藏"
+        case .memoryNone: return "暂无"
+        case .memoryManageFavorites: return "管理收藏…"
+        case .memoryFavoritesLabel: return "收藏"
+        case .memoryRecentLabel: return "最近目录"
+        case .memoryAppLabel: return "按 App 记忆"
+        case .memoryRecentFormat: return "%d 个目录 · %d 次访问"
+        case .memoryAppFormat: return "%d 个 App"
+        case .memoryFinderLabel: return "Finder"
+        case .memoryClear: return "清除"
+        case .memoryCleared: return "已清除"
+        case .memoryFavoritesHelp: return "收藏跨 App 生效，显示在 APP / RECENT 分组之前。"
+        case .memoryRecentHelp: return "最近目录来自跳转记录。"
+        case .memoryAppHelp: return "每个 App 记录最后一次跳转目录。"
+        case .memoryFinderHelp: return "最近在 Finder 激活的目录。"
+        case .favoritesSheetTitle: return "收藏目录"
+        case .favoritesEmpty: return "还没有收藏。右键跳转行即可 Pin。"
+        case .favoritesUnpin: return "取消收藏"
+        case .favoritesClearAll: return "清空收藏"
+        case .permissionsAccessibility: return "辅助功能"
+        case .permissionsInput: return "输入监控"
+        case .permissionsDetailAccessibility: return "读取文件对话框与按钮。"
+        case .permissionsDetailInput: return "合成 ⌘⇧G 与键盘输入。"
+        case .permissionsGranted: return "已授权"
+        case .permissionsRequest: return "授权"
+        case .permissionsSettingsButton: return "设置"
+        case .permissionsHelp: return "授权后需重启 GoToFinder 才会重新监听。"
+        case .diagnosticsTest: return "打开测试对话框"
+        case .diagnosticsDiagnose: return "诊断前台对话框（3 秒）"
+        case .diagnosticsLogs: return "打开日志目录"
+        case .diagnosticsClear: return "清空本地历史"
+        case .diagnosticsClearTitle: return "清空本地历史？"
+        case .diagnosticsClearMessage: return "最近目录、按 App 记忆与 Finder 目录都会被删除，收藏保留。此操作不可撤销。"
+        case .diagnosticsCleared: return "已清空本地历史"
+        case .diagnosticsClearHelp: return "数据库文件保留，内容删除；收藏不受影响。"
+        case .confirmCancel: return "取消"
+        case .confirmClear: return "清空"
+        case .exclusionsTitle: return "排除目录与后缀"
+        case .exclusionsFolders: return "排除目录"
+        case .exclusionsExtensions: return "排除后缀"
+        case .exclusionsAdd: return "添加"
+        case .exclusionsRemove: return "删除"
+        case .exclusionsRestoreDefaults: return "恢复默认"
+        case .exclusionsFolderPlaceholder: return "/路径 或 ~/路径 或目录名"
+        case .exclusionsExtensionPlaceholder: return ".zip"
+        case .exclusionsFolderHelp: return "以 / 或 ~ 开头按绝对前缀；裸名字匹配任意层级同名目录。"
+        case .exclusionsExtensionHelp: return "大小写不敏感，只对文件生效，支持 a.tar.gz。"
+        case .exclusionsStorageHelp: return "保存在 UserDefaults，修改立即生效。"
+        case .exclusionsDuplicateFormat: return "%@ 已存在"
+        case .exclusionsAddedFolderFormat: return "已添加目录 %@"
+        case .exclusionsRemovedFolderFormat: return "已删除目录 %@"
+        case .exclusionsAddedExtensionFormat: return "已添加后缀 %@"
+        case .exclusionsRemovedExtensionFormat: return "已删除后缀 %@"
+        case .exclusionsRestored: return "已恢复默认排除项"
+        case .exclusionsClose: return "关闭"
+        case .overlayLoading: return "正在读取这个 App 的目录记录…"
+        case .overlayLoadingSubtitle: return "首次使用这个 App 时会稍慢一点。"
+        case .overlayEmptySearchFormat: return "没有匹配“%@”的目录"
+        case .overlayEmptyNoApp: return "这个 App 还没有记录"
+        case .overlayEmptyHintSearch: return "按 Esc 清空过滤，或退格改一个字。"
+        case .overlayEmptyHintNoHistory: return "跳转一次后，这里会出现你最近去过的目录。"
+        case .overlayClearFilter: return "清空过滤"
+        case .overlayUnavailableFormat: return "目录已不存在：%@"
+        case .overlayIneffective: return "未生效"
+        case .overlayRetry: return "重试"
+        case .overlayCopyPath: return "复制路径"
+        case .overlaySettingsHelp: return "设置…"
+        case .overlayMissingFolder: return "目录不存在"
+        case .contextRemoveFromList: return "从列表移除"
+        case .contextRevealInFinder: return "在 Finder 中显示"
+        case .overlayFailureClosed: return "对话框已关闭，无法跳转。"
+        case .overlayFailureClosedRetry: return "对话框已关闭，无法重试。"
+        case .overlayFailureAuto: return "自动跳转失败"
+        case .overlayFailureJump: return "跳转未生效"
+        case .overlayStatusJumpingFormat: return "正在跳转到 %@…"
+        case .overlayStatusJumpedFormat: return "已跳转到 %@"
+        case .overlayAutoJumpedFormat: return "已自动跳到 %@（3 秒内可撤销）"
+        case .overlayUndoAutoJump: return "撤销"
+        case .overlayUndoInProgress: return "正在撤销自动跳转…"
+        case .overlayUndoneFormat: return "已撤销，回到 %@"
+        case .overlaySecureInputSkip: return "安全输入已开启，已跳过自动跳转"
+        case .overlayFooterPanelSingle: return "单击跳转 · ↑↓ 选择 · Return 打开 · 输入即过滤 · Esc 清空/关闭"
+        case .overlayFooterPanelDouble: return "单击选中 · 双击跳转 · ↑↓ 选择 · 输入即过滤 · Esc 清空/关闭"
+        case .overlayFooterGlobalSingle: return "单击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .overlayFooterGlobalDouble: return "单击选中 · 双击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .quickEmptyNoResults: return "没有匹配的目录"
+        case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
+        case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录。"
+        case .quickFooter: return "↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .quickIndexing: return "索引中…"
+        case .quickPlaceholder: return "搜索目录…"
+        case .onboardingTagline: return "让文件对话框记住你要去的地方"
+        case .onboardingIntro: return "GoToFinder 需要两项系统权限。它不联网、不上传任何目录数据。"
+        case .onboardingAccessibilityDetail: return "读取文件对话框，并把目录跳转过去。"
+        case .onboardingInputDetail: return "合成 ⌘⇧G 与键盘输入。"
+        case .onboardingPath: return "系统设置 → 隐私与安全性 → 辅助功能 / 输入监控。"
+        case .onboardingLocationChanged: return "如果刚从 dist 移到 /Applications，旧授权可能失效，需要重新授权。"
+        case .onboardingLater: return "稍后再说"
+        case .onboardingStart: return "开始使用"
+        case .onboardingWelcomeTitle: return "欢迎使用 GoToFinder"
+        case .appDbOpenTitle: return "无法打开本地数据库"
+        case .appDbOpenMessage: return "%@\nGoToFinder 仍会启动，但不会记录目录历史。"
+        case .appAccessibilityTitle: return "需要辅助功能权限"
+        case .appAccessibilityMessage: return "GoToFinder 需要读取文件对话框。请到系统设置的隐私与安全性中授权。"
+        case .appReportTitle: return "诊断报告已生成"
+        case .appReportMissingTitle: return "没有生成诊断报告"
+        case .appReportMissingMessage: return "可能当前没有前台对话框，或权限不足。"
+        case .appOpenReport: return "打开报告"
+        case .appOpenSettingsButton: return "打开系统设置"
+        case .appLaterButton: return "稍后"
+        case .appOKButton: return "好"
+        case .errorAccessibility: return "缺少辅助功能权限，无法读取对话框"
+        case .errorPostEvent: return "缺少输入模拟权限，无法按 ⌘⇧G"
+        case .errorPanelGone: return "对话框已关闭或不在前台"
+        case .errorShortcut: return "合成 ⌘⇧G 失败"
+        case .errorForm: return "Go to Folder 输入框未就绪"
+        case .errorReturn: return "回车确认失败"
+        case .errorTyping: return "Unicode 键入回退失败"
+        case .errorNotConfirmedFormat: return "跳转未生效（%@）"
+        case .errorSecureInput: return "安全输入已开启，已跳过跳转"
+        }
+    }
+
+    private static func en(_ key: L10nKey) -> String {
+        switch key {
+        case .menuSettings: return "Settings…"
+        case .menuOpenLogs: return "Open log folder"
+        case .menuCleanupPanels: return "Clean up leftover panels"
+        case .menuQuit: return "Quit GoToFinder"
+        case .menuVersion: return "Version %@"
+        case .menuVersionShort: return "Version"
+        case .menuTestDialog: return "Open a test dialog"
+        case .menuDiagnose: return "Diagnose frontmost dialog (3s)"
+        case .settingsWindowTitle: return "GoToFinder Settings"
+        case .onboardingWindowTitle: return "Welcome to GoToFinder"
+        case .tabGeneral: return "General"
+        case .tabBehavior: return "Behavior"
+        case .tabMemory: return "Memory"
+        case .tabPermissions: return "Permissions"
+        case .tabDiagnostics: return "Diagnostics"
+        case .behaviorJump: return "Jump"
+        case .behaviorSearch: return "Search"
+        case .language: return "Language"
+        case .languageHelp: return "Applies immediately, including onboarding and menus."
+        case .followSystem: return "Follow System"
+        case .chinese: return "中文"
+        case .english: return "English"
+        case .launchAtLogin: return "Launch at login"
+        case .launchAtLoginHelp: return "Uses SMAppService; the app must live in /Applications."
+        case .loginEnabled: return "Enabled"
+        case .loginDisabled: return "Disabled"
+        case .loginFailed: return "Registration failed"
+        case .openLoginItems: return "Open Login Items settings"
+        case .loginStatusFormat: return "Status: %@"
+        case .versionLabel: return "Version"
+        case .autoJump: return "Auto jump"
+        case .autoJumpHelp: return "Jump straight to the most recent folder when a panel opens."
+        case .targetPriority: return "Target priority"
+        case .freshnessFormat: return "Finder folder freshness %d min"
+        case .clickMode: return "Click mode"
+        case .addressBar: return "Show address bar on jump"
+        case .addressBarHelp: return "The address bar flashes about 0.3s; other folders may still appear briefly."
+        case .clickSingleJump: return "Single click jumps"
+        case .clickDoubleJump: return "Click selects · double click jumps"
+        case .clickOff: return "Hide the jump bar"
+        case .priorityFinderFirst: return "Finder folder first"
+        case .priorityAppMemoryFirst: return "App memory first"
+        case .priorityFinderOnly: return "Finder folder only"
+        case .priorityAppMemoryOnly: return "App memory only"
+        case .loginApprovalNeeded: return "Waiting for system approval"
+        case .loginNotFound: return "Login item unavailable"
+        case .onboardingAuthorize: return "Authorize"
+        case .typeToFilter: return "Type-to-filter the panel"
+        case .typeToFilterHelp: return "Filters both the overlay and the panel list; off = overlay only."
+        case .quickSearchHotkey: return "Quick search hotkey"
+        case .quickSearchHotkeyHelp: return "Default ⌥Space; applies immediately."
+        case .globalOverlayHotkey: return "Global overlay hotkey"
+        case .globalOverlayHelp: return "Without a panel, clicking a folder opens it in Finder and closes the overlay."
+        case .doubleControl: return "Double-Control to search"
+        case .doubleControlHelp: return "Two Control presses within 0.35s; needs the accessibility event tap."
+        case .scanDepthFormat: return "Finder scan depth %d"
+        case .scanDepthHelp: return "Scans 1–3 levels; typing and ↑↓ stay responsive while scanning."
+        case .exclusionsButton: return "Excluded folders & extensions…"
+        case .exclusionsHelp: return "A match excludes the whole subtree; extensions apply to files only."
+        case .hotkeyQuickLabel: return "Quick search"
+        case .hotkeyOverlayLabel: return "Global overlay"
+        case .hotkeyStatusFormat: return "%@: %@ · %@"
+        case .hotkeyRegistered: return "Registered"
+        case .hotkeyRegisterFailedFormat: return "register=%d"
+        case .hotkeyFailedAdvice: return "Registration failed; try %@."
+        case .hotkeyQuickAdvice: return "This shortcut may be taken; choose another preset."
+        case .memoryFavoritesFormat: return "%d favorites"
+        case .memoryNone: return "None"
+        case .memoryManageFavorites: return "Manage favorites…"
+        case .memoryFavoritesLabel: return "Favorites"
+        case .memoryRecentLabel: return "Recent folders"
+        case .memoryAppLabel: return "Per-app memory"
+        case .memoryRecentFormat: return "%d folders · %d visits"
+        case .memoryAppFormat: return "%d apps"
+        case .memoryFinderLabel: return "Finder"
+        case .memoryClear: return "Clear"
+        case .memoryCleared: return "Cleared"
+        case .memoryFavoritesHelp: return "Favorites are global and appear before APP / RECENT."
+        case .memoryRecentHelp: return "Recent folders come from jump history."
+        case .memoryAppHelp: return "Each app remembers its last jump target."
+        case .memoryFinderHelp: return "The folder last activated in Finder."
+        case .favoritesSheetTitle: return "Favorite folders"
+        case .favoritesEmpty: return "No favorites yet. Right-click a row to Pin."
+        case .favoritesUnpin: return "Unpin"
+        case .favoritesClearAll: return "Clear all favorites"
+        case .permissionsAccessibility: return "Accessibility"
+        case .permissionsInput: return "Input monitoring"
+        case .permissionsDetailAccessibility: return "Reads file dialogs and buttons."
+        case .permissionsDetailInput: return "Synthesizes ⌘⇧G and keystrokes."
+        case .permissionsGranted: return "Granted"
+        case .permissionsRequest: return "Request"
+        case .permissionsSettingsButton: return "Settings"
+        case .permissionsHelp: return "Restart GoToFinder after changing permissions."
+        case .diagnosticsTest: return "Open a test dialog"
+        case .diagnosticsDiagnose: return "Diagnose frontmost dialog (3s)"
+        case .diagnosticsLogs: return "Open log folder"
+        case .diagnosticsClear: return "Clear local history"
+        case .diagnosticsClearTitle: return "Clear local history?"
+        case .diagnosticsClearMessage: return "Recent folders, per-app memory and the Finder folder are deleted; favorites stay. This cannot be undone."
+        case .diagnosticsCleared: return "Local history cleared"
+        case .diagnosticsClearHelp: return "The database file stays; contents are removed. Favorites are unaffected."
+        case .confirmCancel: return "Cancel"
+        case .confirmClear: return "Clear"
+        case .exclusionsTitle: return "Excluded folders & extensions"
+        case .exclusionsFolders: return "Excluded folders"
+        case .exclusionsExtensions: return "Excluded extensions"
+        case .exclusionsAdd: return "Add"
+        case .exclusionsRemove: return "Remove"
+        case .exclusionsRestoreDefaults: return "Restore defaults"
+        case .exclusionsFolderPlaceholder: return "/path, ~/path or a folder name"
+        case .exclusionsExtensionPlaceholder: return ".zip"
+        case .exclusionsFolderHelp: return "A / or ~ prefix matches by absolute prefix; a bare name matches at any depth."
+        case .exclusionsExtensionHelp: return "Case-insensitive, files only; multi-part suffixes like a.tar.gz work."
+        case .exclusionsStorageHelp: return "Stored in UserDefaults and applied immediately."
+        case .exclusionsDuplicateFormat: return "%@ already exists"
+        case .exclusionsAddedFolderFormat: return "Added folder %@"
+        case .exclusionsRemovedFolderFormat: return "Removed folder %@"
+        case .exclusionsAddedExtensionFormat: return "Added extension %@"
+        case .exclusionsRemovedExtensionFormat: return "Removed extension %@"
+        case .exclusionsRestored: return "Default exclusions restored"
+        case .exclusionsClose: return "Close"
+        case .overlayLoading: return "Reading this app's folder history…"
+        case .overlayLoadingSubtitle: return "First use of this app may take a moment."
+        case .overlayEmptySearchFormat: return "No folders match “%@”"
+        case .overlayEmptyNoApp: return "No history for this app yet"
+        case .overlayEmptyHintSearch: return "Press Esc to clear the filter, or edit a character."
+        case .overlayEmptyHintNoHistory: return "After one jump, recent folders will appear here."
+        case .overlayClearFilter: return "Clear filter"
+        case .overlayUnavailableFormat: return "Folder no longer exists: %@"
+        case .overlayIneffective: return "Not applied"
+        case .overlayRetry: return "Retry"
+        case .overlayCopyPath: return "Copy path"
+        case .overlaySettingsHelp: return "Settings…"
+        case .overlayMissingFolder: return "Folder not found"
+        case .contextRemoveFromList: return "Remove from list"
+        case .contextRevealInFinder: return "Reveal in Finder"
+        case .overlayFailureClosed: return "The dialog closed; cannot jump."
+        case .overlayFailureClosedRetry: return "The dialog closed; cannot retry."
+        case .overlayFailureAuto: return "Auto jump failed"
+        case .overlayFailureJump: return "Jump did not take effect"
+        case .overlayStatusJumpingFormat: return "Jumping to %@…"
+        case .overlayStatusJumpedFormat: return "Jumped to %@"
+        case .overlayAutoJumpedFormat: return "Auto-jumped to %@ (undo within 3s)"
+        case .overlayUndoAutoJump: return "Undo"
+        case .overlayUndoInProgress: return "Undoing auto-jump…"
+        case .overlayUndoneFormat: return "Undone, back to %@"
+        case .overlaySecureInputSkip: return "Secure Input is on; auto-jump skipped"
+        case .overlayFooterPanelSingle: return "Click to jump · ↑↓ select · Return open · type to filter · Esc clear/close"
+        case .overlayFooterPanelDouble: return "Click to select · double-click to jump · ↑↓ select · type to filter · Esc clear/close"
+        case .overlayFooterGlobalSingle: return "Click to open this folder in Finder · ↑↓ select · Return open · Esc close"
+        case .overlayFooterGlobalDouble: return "Click to select · double-click to open in Finder · ↑↓ select · Return open · Esc close"
+        case .quickEmptyNoResults: return "No matching folders"
+        case .quickEmptySearchFormat: return "No folders match “%@”"
+        case .quickScope: return "Scope: favorites / recent / app memory / Finder folder."
+        case .quickFooter: return "↑↓ select · Return open · Esc close"
+        case .quickIndexing: return "indexing…"
+        case .quickPlaceholder: return "Type to search folders…"
+        case .onboardingTagline: return "Make file dialogs remember where you want to go"
+        case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
+        case .onboardingAccessibilityDetail: return "Reads file dialogs and jumps them to a folder."
+        case .onboardingInputDetail: return "Synthesizes ⌘⇧G and keystrokes."
+        case .onboardingPath: return "System Settings → Privacy & Security → Accessibility / Input Monitoring."
+        case .onboardingLocationChanged: return "If the app just moved from dist to /Applications, old grants may be stale; re-authorize."
+        case .onboardingLater: return "Later"
+        case .onboardingStart: return "Get started"
+        case .onboardingWelcomeTitle: return "Welcome to GoToFinder"
+        case .appDbOpenTitle: return "Cannot open the local database"
+        case .appDbOpenMessage: return "%@\nGoToFinder will still launch, but folder history will not be recorded."
+        case .appAccessibilityTitle: return "Accessibility permission required"
+        case .appAccessibilityMessage: return "GoToFinder needs to read file dialogs. Grant access in System Settings → Privacy & Security."
+        case .appReportTitle: return "Diagnostic report created"
+        case .appReportMissingTitle: return "No diagnostic report created"
+        case .appReportMissingMessage: return "There may be no frontmost dialog, or permissions are missing."
+        case .appOpenReport: return "Open report"
+        case .appOpenSettingsButton: return "Open System Settings"
+        case .appLaterButton: return "Later"
+        case .appOKButton: return "OK"
+        case .errorAccessibility: return "Missing Accessibility permission; cannot read the dialog"
+        case .errorPostEvent: return "Missing Input Monitoring permission; cannot press ⌘⇧G"
+        case .errorPanelGone: return "The dialog closed or is no longer frontmost"
+        case .errorShortcut: return "Synthesizing ⌘⇧G failed"
+        case .errorForm: return "Go to Folder field is not ready"
+        case .errorReturn: return "Return confirmation failed"
+        case .errorTyping: return "Unicode typing fallback failed"
+        case .errorNotConfirmedFormat: return "Jump did not take effect (%@)"
+        case .errorSecureInput: return "Secure Input is on; jump skipped"
+        }
+    }
+}

@@ -1,0 +1,582 @@
+import AppKit
+import SwiftUI
+import GoToFinderKit
+
+/// 非激活浮层：永远不成为 key window，点击不会把 GoToFinder 或浮层变成焦点。
+/// 键盘事件由 `OverlayKeyTap` 在系统层截获，只有浮层可见时才消费。
+/// 点击不走 SwiftUI 手势（非 key 窗口里不可靠），由 `FirstMouseHostingView` 在 AppKit 层命中行。
+final class NonActivatingPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// 非激活 App + 非 key 窗口的第一次点击默认会被 AppKit 吞掉（只用于激活窗口）。
+/// `NSHostingView` 继承自 `NSView`，默认 `acceptsFirstMouse == false`，
+/// 于是浮层里的单击/双击第一下永远不触发。这里显式接受首击，并在 AppKit 层处理点击。
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    var onFirstMouse: ((NSEvent?) -> Void)?
+    var onMouseDown: ((NSEvent) -> Void)?
+    var onClick: ((CGPoint, Int) -> Void)?
+    private var downInView: CGPoint?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        onFirstMouse?(event)
+        return true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onMouseDown?(event)
+        downInView = convert(event.locationInWindow, from: nil)
+        super.mouseDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let up = convert(event.locationInWindow, from: nil)
+        if let down = downInView, hypot(up.x - down.x, up.y - down.y) <= 4 {
+            // `NSHostingView` 是 flipped 的：convert 出来的 y 已经是“从顶部往下”。
+            // 非 flipped 的视图需要再翻一次，保证和 SwiftUI 的行矩形坐标一致。
+            let topLeft = isFlipped
+                ? up
+                : CGPoint(x: up.x, y: bounds.height - up.y)
+            // 合成点击（CGEvent 不设 clickState）会给出 clickCount=0，按一次单击处理。
+            onClick?(topLeft, max(1, event.clickCount))
+        }
+        downInView = nil
+        super.mouseUp(with: event)
+    }
+}
+
+@MainActor
+final class OverlayController {
+    private var window: NonActivatingPanel?
+    private let keyTap = OverlayKeyTap()
+    /// 单击跳转后的一段“防漏”窗口：跳转可能让文件面板立刻关闭，
+    /// 若不拖住浮层，双击的第二下会落到面板/其他窗口上（误点“打开”）。
+    private var clickGuardUntil: CFAbsoluteTime = 0
+    /// Return 长按/重复只跳一次。
+    private var returnGate = ReturnPressGate(window: 0.4)
+    let model = OverlayModel()
+    /// 输入事件日志（探针用）；正式运行时只写 Diagnostics。
+    var inputLog: ((String) -> Void)?
+    /// 双击 Ctrl（可选）触发的快速搜索入口，由 AppCoordinator 接线。
+    var onQuickSearch: (() -> Void)?
+    /// 撤销自动跳转：AppCoordinator 把面板跳回原目录。
+    var onUndoAutoJump: ((String) -> Void)?
+    /// 设置窗口成为 key window 时置 true：键盘交给设置页，浮层不再吞键。
+    var passthroughKeys = false
+    /// 无面板浮层的“点击外部关闭”监听。
+    private var outsideClickMonitors: [Any] = []
+
+    private let panelSearch = PanelSearchBridge()
+    private var panelSearchState = PanelSearchSyncState()
+    private var panelSearchWork: DispatchWorkItem?
+
+    init() {
+        model.onQueryChanged = { [weak self] query in
+            self?.syncPanelSearch(query)
+        }
+        model.onUndoAutoJump = { [weak self] path in
+            self?.onUndoAutoJump?(path)
+        }
+    }
+
+    static let size = CGSize(width: 320, height: 348)
+
+    var isVisible: Bool { window?.isVisible ?? false }
+    var isKeyWindow: Bool { window?.isKeyWindow ?? false }
+    var currentFrame: CGRect? { window?.frame }
+    var overlayWindow: NSWindow? { window }
+    /// 当前可见的是否是无面板（全局）浮层。
+    var isGlobalSession: Bool { isVisible && model.sessionMode == .global }
+
+    private func note(_ message: String) {
+        let ms = Int((CFAbsoluteTimeGetCurrent() * 1000).rounded())
+        let line = "t=\(ms) \(message)"
+        Diagnostics.shared.log("input: \(line)")
+        inputLog?(line)
+    }
+
+    func visibilitySummary() -> String {
+        "visible=\(isVisible) frame=\(window.map { "\($0.frame)" } ?? "-")"
+    }
+
+    @discardableResult
+    func show(panelInfo: PanelInfo, items: [FolderSuggestion], isLoading: Bool = false,
+              reason: String = "panel appeared",
+              trace: LatencyTrace? = nil) -> String {
+        let latency = trace ?? LatencyTrace(label: "panel", start: panelInfo.appearedAt)
+        model.clickMode = AppSettings().overlayClickMode
+        model.sessionMode = .panel
+        model.globalAppName = nil
+        model.panel = panelInfo
+        model.failure = nil
+        model.status = nil
+        model.statusProgress = false
+        model.clearUndo()
+        model.query = ""
+        panelSearchWork?.cancel()
+        panelSearchState.markWritten(nil)
+        model.isLoading = isLoading
+        model.selectionUserDriven = false
+        model.resetClickCoalescer()
+        returnGate.reset()
+        clickGuardUntil = 0
+        if model.items != items {
+            model.items = items
+        }
+        let visible = model.visibleItems
+        if model.selectedID == nil || !visible.contains(where: { $0.id == model.selectedID }) {
+            model.selectedID = visible.first?.id
+        }
+
+        let panel = ensureWindow()
+        latency.mark("window")
+        position(panel, beside: panelInfo.frame)
+        latency.mark("layout")
+        panel.orderFrontRegardless()
+        latency.mark("show")
+        latency.mark("visible")
+        Diagnostics.shared.log("overlay show reason=\(reason) pid=\(panelInfo.pid) "
+            + "kind=\(panelInfo.kind.rawValue) fingerprint=\(panelInfo.fingerprint) "
+            + "items=\(items.count) loading=\(isLoading) \(visibilitySummary())")
+        return "\(visibilitySummary()) \(latency.summary)"
+    }
+
+    /// 候选读取完成：从 loading 切到 empty/ready，不重建窗口。
+    func setItems(_ items: [FolderSuggestion]) {
+        model.setItems(items)
+    }
+
+    /// 无面板时的全局浮层：同一套窗口与键盘 tap，只是内容与动作不同。
+    @discardableResult
+    func showGlobal(appName: String?, items: [FolderSuggestion]) -> String {
+        model.clickMode = AppSettings().overlayClickMode
+        model.sessionMode = .global
+        model.globalAppName = appName
+        model.panel = nil
+        model.failure = nil
+        model.status = nil
+        model.statusProgress = false
+        model.clearUndo()
+        model.query = ""
+        panelSearchWork?.cancel()
+        panelSearchWork = nil
+        panelSearchState.markWritten(nil)
+        model.isLoading = false
+        model.selectionUserDriven = false
+        model.resetClickCoalescer()
+        returnGate.reset()
+        clickGuardUntil = 0
+        if model.items != items {
+            model.items = items
+        }
+        let visible = model.visibleItems
+        if model.selectedID == nil || !visible.contains(where: { $0.id == model.selectedID }) {
+            model.selectedID = visible.first?.id
+        }
+
+        let panel = ensureWindow()
+        positionGlobally(panel)
+        panel.orderFrontRegardless()
+        installOutsideClickMonitor()
+        Diagnostics.shared.log("global overlay show app=\(appName ?? "-") "
+            + "items=\(items.count) \(visibilitySummary())")
+        return visibilitySummary()
+    }
+
+    /// 启动时预创建浮层窗口并完成一次离屏布局，把 `NSHostingView` 的首次构建成本
+    /// 从“面板出现”路径上挪走。以 alpha=0 显示一帧再收回，不会闪现。
+    func prewarm() {
+        installKeyTapIfNeeded()
+        let panel = ensureWindow()
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        panel.displayIfNeeded()
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+        Diagnostics.shared.log("overlay prewarmed \(visibilitySummary())")
+    }
+
+    func updatePosition(for panelInfo: PanelInfo) {
+        guard let window else { return }
+        position(window, beside: panelInfo.frame)
+    }
+
+    func hide(reason: String) {
+        // 浮层关闭前先清空面板搜索框；否则面板会一直停在过滤状态（最容易漏的副作用）。
+        clearPanelSearch()
+        // 双击的第二下必须被浮层吞掉（即使是“跳转成功 → 面板关闭”导致的隐藏）。
+        // 到点再隐藏，正常路径下延迟 ≤ JumpClickCoalescer.defaultWindow。
+        let remaining = clickGuardUntil - CFAbsoluteTimeGetCurrent()
+        if remaining > 0 {
+            clickGuardUntil = 0
+            Diagnostics.shared.log("overlay hide deferred \(Int((remaining * 1000).rounded()))ms "
+                + "reason=\(reason) guard=double-click")
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+                self?.hide(reason: "\(reason) (deferred)")
+            }
+            return
+        }
+        let wasVisible = window?.isVisible ?? false
+        let pid = model.panel?.pid
+        removeOutsideClickMonitor()
+        window?.orderOut(nil)
+        model.panel = nil
+        Diagnostics.shared.log("overlay hide reason=\(reason) pid=\(pid.map(String.init) ?? "-") "
+            + "wasVisible=\(wasVisible) nowVisible=\(isVisible)")
+    }
+
+    /// 设置窗口打开时把浮层降到普通层级：仍然保持打开，但不盖住设置页。
+    func lowerForSettings(_ lowered: Bool) {
+        guard let window else { return }
+        window.level = lowered ? .normal : .floating
+    }
+
+    func showStatus(_ message: String, isError: Bool, progress: Bool = false) {
+        if isError {
+            // 旧的错误入口统一收敛到失败态（红色横幅 + Retry 由状态机决定）。
+            showFailure(message: message, path: nil, retryable: false)
+        } else {
+            model.isLoading = false
+            model.failure = nil
+            model.status = message
+            model.statusProgress = progress
+            model.clearUndo()
+        }
+    }
+
+    /// 自动跳转成功后的 3 秒撤销提示。读不到原目录时调用方不应调用这里。
+    func showAutoJumpUndo(message: String, previous: String, target: String, now: Date = Date()) {
+        guard let undo = AutoJumpUndo.make(previous: previous, target: target, now: now) else { return }
+        model.showUndo(undo, message: message)
+        let token = undo
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutoJumpUndo.window) { [weak self] in
+            guard let self, self.model.undo == token else { return }
+            self.model.clearUndo()
+            Diagnostics.shared.log("auto jump undo expired")
+        }
+        Diagnostics.shared.log("auto jump undo offered previous=\(previous) target=\(target) window=\(Int(AutoJumpUndo.window))s")
+    }
+
+    /// 跳转未生效：红色“未生效” + Retry + 复制路径。
+    func showFailure(message: String, path: String?, retryable: Bool) {
+        model.showFailure(JumpFailureInfo(message: message, path: path, isRetryable: retryable))
+        Diagnostics.shared.log("overlay failure path=\(path ?? "-") retryable=\(retryable) message=\(message)")
+    }
+
+    // MARK: - 面板搜索框同步（输入即搜）
+
+    /// 输入变化 → 去抖 100ms 写入面板；清空立即写（Esc 第一下要马上看到列表恢复）。
+    /// 任何 AX 失败都静默降级，只过滤我们自己的候选列表。
+    private func syncPanelSearch(_ query: String) {
+        guard AppSettings().typeToFilterPanel else { return }
+        guard let pid = model.panel?.pid else { return }
+        panelSearchWork?.cancel()
+        panelSearchWork = nil
+        if query.isEmpty {
+            writePanelSearch("", pid: pid)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.writePanelSearch(query, pid: pid)
+        }
+        panelSearchWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(PanelSearchSync.debounceMilliseconds),
+                                      execute: work)
+    }
+
+    private func writePanelSearch(_ query: String, pid: pid_t) {
+        guard let value = panelSearchState.plan(for: query) else { return }
+        let ok = panelSearch.write(value, to: pid)
+        if ok { panelSearchState.markWritten(value) }
+        note("panel search write=\"\(value)\" pid=\(pid) ok=\(ok)")
+    }
+
+    /// 浮层关闭：只有我们真的写过非空关键字时才清空，避免误删用户自己在面板里输入的内容。
+    private func clearPanelSearch() {
+        panelSearchWork?.cancel()
+        panelSearchWork = nil
+        defer { panelSearchState.markWritten(nil) }
+        guard let pid = model.panel?.pid,
+              let last = panelSearchState.lastWritten, !last.isEmpty,
+              let value = PanelSearchSync.onHideWrite else { return }
+        let ok = panelSearch.write(value, to: pid)
+        note("panel search clear pid=\(pid) ok=\(ok)")
+    }
+
+    // MARK: - 键盘
+
+    /// 事件 tap 的回调（主 RunLoop）：浮层不可见时一律放行。
+    /// Return 的消费边界见 `OverlayKeyPolicy.consumesReturn`：
+    /// 用户已经选过行 → 一次即跳；否则只有面板焦点不在文本输入框时才接管。
+    /// Esc 两段式：先清空过滤，过滤已空才关浮层。
+    private func handleKey(_ command: OverlayKeyCommand) -> Bool {
+        // 设置窗口是 key window 时，键盘归设置页；浮层只是“陪看”，不能吞键。
+        guard !passthroughKeys else {
+            note("key: \(command) passthrough settings-window")
+            return false
+        }
+        let visible = isVisible
+        let items = model.visibleItems
+        let hasItems = !items.isEmpty
+        switch command {
+        case .moveUp, .moveDown:
+            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems)
+            note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems)")
+            guard consumed else { return false }
+            moveSelection(by: command == .moveUp ? -1 : 1)
+            return true
+        case .home, .end, .pageUp, .pageDown, .nextGroup, .previousGroup:
+            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems)
+            note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems)")
+            guard consumed else { return false }
+            let current = model.selectedID.flatMap { id in items.firstIndex(where: { $0.id == id }) }
+            guard let index = OverlayKeyboard.targetIndex(command, current: current, count: items.count,
+                                                          pageSize: 6, groupStarts: groupStarts) else {
+                return true
+            }
+            model.select(items[index])
+            return true
+        case .text(let text):
+            guard visible else { return false }
+            model.appendQuery(text)
+            note("key: text=\(text) query=\(model.query) visible=\(model.visibleItems.count)")
+            return true
+        case .deleteBackward:
+            guard visible, !model.query.isEmpty else { return false }
+            model.deleteBackward()
+            note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
+            return true
+        case .jump:
+            // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
+            OverlayInputClock.shared.markKey()
+            // 只有“浮层确实要接管 Return”时才查 AX 焦点；否则查询本身也会拖慢跳转。
+            let focusIsTextEntry = model.selectionUserDriven ? false : AXSystemBridge().focusedField() != nil
+            let consumed = OverlayKeyPolicy.consumesReturn(isVisible: visible, hasItems: hasItems,
+                                                            selectionUserDriven: model.selectionUserDriven,
+                                                            focusIsTextEntry: focusIsTextEntry)
+            note("key: Return consumed=\(consumed) visible=\(visible) items=\(hasItems) "
+                + "userDriven=\(model.selectionUserDriven) focusText=\(focusIsTextEntry)")
+            guard consumed else { return false }
+            // 同一时间窗内只接受一次，避免长按 Return 连跳。
+            guard returnGate.accept(at: CFAbsoluteTimeGetCurrent()) else {
+                note("key: Return ignored (repeat within gate)")
+                return true
+            }
+            guard let item = model.selectedItem ?? items.first else { return false }
+            if item.isMissing {
+                model.showUnavailable(item)
+                return true
+            }
+            model.jump(item)
+            return true
+        case .closeOverlay:
+            guard visible else { return false }
+            switch OverlayEscape.outcome(query: model.query) {
+            case .clearQuery:
+                note("key: Esc cleared query \"\(model.query)\"")
+                model.clearQuery()
+                return true
+            case .closeOverlay:
+                note("key: Esc closes overlay")
+                hide(reason: "esc from overlay (file panel stays open)")
+                return true
+            }
+        }
+    }
+
+    /// 键盘 tab 切换用的分组起点（与界面分组一致）。
+    private var groupStarts: [Int] {
+        let sections = model.sections
+        var starts: [Int] = []
+        var offset = 0
+        for group in [sections.favorites, sections.app, sections.recent] where !group.isEmpty {
+            starts.append(offset)
+            offset += group.count
+        }
+        return starts
+    }
+
+    private func installKeyTapIfNeeded() {
+        guard !keyTap.isInstalled else { return }
+        keyTap.onEvent = { [weak self] line in
+            self?.note(line)
+        }
+        keyTap.onDoubleControl = { [weak self] in
+            self?.onQuickSearch?()
+        }
+        keyTap.start { [weak self] command in
+            self?.handleKey(command) ?? false
+        }
+    }
+
+    private func moveSelection(by delta: Int) {
+        let items = model.visibleItems
+        let current = model.selectedID.flatMap { id in items.firstIndex(where: { $0.id == id }) }
+        guard let next = SelectionStepper.move(current: current, count: items.count, delta: delta) else {
+            return
+        }
+        model.select(items[next])
+    }
+
+    // MARK: - 窗口
+
+    private func ensureWindow() -> NonActivatingPanel {
+        if let window { return window }
+        let panel = NonActivatingPanel(contentRect: CGRect(origin: .zero, size: Self.size),
+                                      styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        // 点击浮层时让它成为 key window（用于方向键/Return/Esc），
+        // 但 `.nonactivatingPanel` 保证 App 不会被激活、前台 App 不变。
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.worksWhenModal = true
+        panel.isMovable = false
+
+        let host = FirstMouseHostingView(rootView: OverlayView(model: model))
+        host.onFirstMouse = { [weak self] event in
+            let clickCount = event?.clickCount ?? 0
+            let location = event.map { "\($0.locationInWindow)" } ?? "-"
+            self?.note("mouse: acceptsFirstMouse=true clickCount=\(clickCount) loc=\(location)")
+        }
+        host.onMouseDown = { [weak self] event in
+            guard let self else { return }
+            let isOverlayWindow = event.window === self.window
+            self.note("mouse: down clickCount=\(event.clickCount) loc=\(event.locationInWindow) "
+                + "overlayWindow=\(isOverlayWindow) appActive=\(NSApp.isActive) "
+                + "panelKey=\(self.window?.isKeyWindow ?? false)")
+        }
+        host.onClick = { [weak self] point, clickCount in
+            self?.handleOverlayClick(at: point, clickCount: clickCount)
+        }
+        host.wantsLayer = true
+        host.layer?.cornerRadius = 12
+        host.layer?.masksToBounds = true
+        panel.contentView = host
+        window = panel
+        return panel
+    }
+
+    // MARK: - 鼠标
+
+    /// AppKit 层的唯一点击入口（`FirstMouseHostingView.mouseUp`）。
+    /// 三种结果都能在日志里区分：没有行命中 / 命中但未处理 / 命中并请求跳转。
+    private func handleOverlayClick(at point: CGPoint, clickCount: Int) {
+        let rows = model.rowRects
+        // 撤销 → 齿轮 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
+        let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
+                                              undo: model.undo != nil ? model.undoRect : nil)
+        if case .undo = hit {
+            note("mouse: click point=\(point) clickCount=\(clickCount) hitUndo=true")
+            model.requestUndo()
+            return
+        }
+        if case .gear = hit {
+            note("mouse: click point=\(point) clickCount=\(clickCount) hitGear=true")
+            model.onOpenSettings?()
+            return
+        }
+        guard case .row(let id) = hit,
+              let item = model.items.first(where: { $0.id == id }) else {
+            note("mouse: click point=\(point) clickCount=\(clickCount) hitRow=nil rows=\(rows.count)")
+            return
+        }
+        note("mouse: click point=\(point) clickCount=\(clickCount) hitRow=\(item.id) "
+            + "path=\(item.path) mode=\(model.clickMode)")
+        if item.isMissing {
+            model.showUnavailable(item)
+            return
+        }
+        // 单击跳转：从这一下起拖住浮层，确保双击的第二下落在浮层上而不是面板里。
+        // 无面板浮层不拖：那一下要马上交给 Finder，遮住 Finder 反而更碍事。
+        if model.clickMode == .singleJump, model.sessionMode == .panel {
+            clickGuardUntil = CFAbsoluteTimeGetCurrent() + JumpClickCoalescer.defaultWindow
+        }
+        model.handleClick(item, mode: model.clickMode, clickCount: clickCount)
+    }
+
+    /// 无面板浮层居中所属屏幕（略高于正中），不跟随任何面板。
+    private func positionGlobally(_ panel: NSPanel) {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+        let origin = CGPoint(x: visible.midX - Self.size.width / 2,
+                             y: visible.midY - Self.size.height / 2 + 30)
+        panel.setFrame(CGRect(origin: origin, size: Self.size), display: false)
+    }
+
+    /// 无面板浮层：点击浮层外部即关闭。全局监听拿不到发往本 App 的点击，
+    /// 所以再挂一个本地监听；两者都只比较屏幕坐标与窗口 frame。
+    private func installOutsideClickMonitor() {
+        guard outsideClickMonitors.isEmpty else { return }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.hideIfClickOutside() }
+        }
+        if let global { outsideClickMonitors.append(global) }
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.hideIfClickOutside() }
+            return event
+        }
+        if let local { outsideClickMonitors.append(local) }
+    }
+
+    private func removeOutsideClickMonitor() {
+        for monitor in outsideClickMonitors {
+            NSEvent.removeMonitor(monitor)
+        }
+        outsideClickMonitors.removeAll()
+    }
+
+    private func hideIfClickOutside() {
+        guard isGlobalSession, let frame = window?.frame else { return }
+        guard !frame.contains(NSEvent.mouseLocation) else { return }
+        hide(reason: "global overlay click outside")
+    }
+
+    private func position(_ panel: NSPanel, beside axFrame: CGRect) {
+        guard axFrame.width > 1 else { return }
+        let mainHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? NSScreen.main?.frame.height ?? 0
+        let screens = NSScreen.screens.map {
+            ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame)
+        }
+        let origin = OverlayPlacement.origin(axPanelFrame: axFrame,
+                                             mainScreenHeight: mainHeight,
+                                             screens: screens,
+                                             size: Self.size)
+        // 移动时不做重绘，内容本身没有变化。
+        panel.setFrame(CGRect(origin: origin, size: Self.size), display: false)
+    }
+}
+
+/// `--watch-panels` 的浮层驱动：走和正式版相同的 OverlayController，只是数据为空，
+/// 用来证明“面板出现 → 浮层可见”这一段真的跑通了，并带出耗时打点。
+@MainActor
+final class WatchOverlayDriver: OverlayDriver {
+    private let controller = OverlayController()
+
+    init() {
+        // 与正式版一致：把首次窗口构建成本挪到启动阶段。
+        controller.prewarm()
+    }
+
+    func showOverlay(for panel: PanelInfo) -> String {
+        controller.show(panelInfo: panel, items: [], reason: "watch-panels")
+    }
+
+    func updateOverlay(for panel: PanelInfo) -> String {
+        controller.updatePosition(for: panel)
+        return controller.visibilitySummary()
+    }
+
+    func hideOverlay(pid: pid_t) -> String {
+        controller.hide(reason: "watch-panels panel closed pid=\(pid)")
+        return controller.visibilitySummary()
+    }
+}

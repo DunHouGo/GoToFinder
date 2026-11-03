@@ -1,0 +1,112 @@
+import AppKit
+import GoToFinderKit
+
+/// 可复现的端到端基准：连续打开 N 次真实的 Open 面板，采集
+/// “面板出现 → 浮层可见”的耗时，输出每次样本与 p50/p95/max。
+///
+/// 必须在已签名的 `GoToFinder.app` 内运行（TCC 归因到 app bundle）：
+/// `open -n dist/GoToFinder.app --args --bench-panels --iterations 10 --trigger-app com.apple.TextEdit`
+@MainActor
+enum PanelBenchmark {
+    static func run(bundleID: String, iterations: Int) async -> Int32 {
+        guard Permissions.accessibilityTrusted else {
+            print("BLOCKED: ax=false，需在已授权的 GoToFinder.app 内运行（open -n dist/GoToFinder.app --args ...）")
+            return 3
+        }
+        guard Permissions.postEventTrusted else {
+            print("BLOCKED: postEvent=false，无法合成 ⌘O")
+            return 3
+        }
+        guard let target = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else {
+            print("FAIL: \(bundleID) 没有运行")
+            return 2
+        }
+
+        let store: SQLiteStore
+        do {
+            store = try SQLiteStore()
+        } catch {
+            print("FAIL: 打开数据库失败 \(error.localizedDescription)")
+            return 2
+        }
+
+        LatencyMetrics.shared.reset()
+        var sampleCount = 0
+        LatencyMetrics.shared.onRecord = { total, summary in
+            sampleCount += 1
+            print("bench sample #\(sampleCount) total=\(LatencyFormat.ms(total)) \(summary)")
+        }
+
+        let coordinator = AppCoordinator(store: store)
+        coordinator.start()
+        // 先关掉任何遗留面板，再把启动阶段（预创建浮层 / 初始评估）的样本清掉，
+        // 保证统计只包含“连续触发”的面板。
+        // Esc 可能先被浮层消费（只关浮层不关面板），所以发两次；遗留面板不关掉会让第一轮 ⌘O 落空。
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        postKey(53, flags: [])
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        postKey(53, flags: [])
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        LatencyMetrics.shared.reset()
+
+        print("bench start app=\(bundleID) iterations=\(iterations) ax=true postEvent=true")
+        var completed = 0
+
+        for index in 1...max(1, iterations) {
+            target.activate(options: [.activateAllWindows])
+            try? await Task.sleep(nanoseconds: 450_000_000)
+
+            let before = LatencyMetrics.shared.count
+            let issuedAt = CFAbsoluteTimeGetCurrent()
+            postKey(31, flags: .maskCommand) // ⌘O
+
+            if !(await waitForSample(after: before, timeout: 4.0)) {
+                // 合成 ⌘O 偶发被系统吞掉：重试一次，而不是把它算成“面板没出现”。
+                postKey(31, flags: .maskCommand)
+                _ = await waitForSample(after: before, timeout: 4.0)
+            }
+
+            if LatencyMetrics.shared.count <= before {
+                print("bench iteration \(index)/\(iterations): TIMEOUT 未检测到面板（8s）")
+            } else {
+                completed += 1
+            }
+
+            // 关掉面板，等浮层随面板关闭而隐藏，再进入下一轮。
+            // Esc 可能先被浮层消费（只关浮层不关面板），所以发两次。
+            postKey(53, flags: [])
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            postKey(53, flags: [])
+            try? await Task.sleep(nanoseconds: 900_000_000)
+
+            let elapsed = (CFAbsoluteTimeGetCurrent() - issuedAt) * 1000
+            print("bench iteration \(index)/\(iterations) wall=\(LatencyFormat.ms(elapsed))")
+        }
+
+        let report = LatencyMetrics.shared.report()
+        print("bench \(report)")
+        Diagnostics.shared.log("bench \(report) completed=\(completed)/\(iterations)")
+        print("bench completed=\(completed)/\(iterations)")
+        coordinator.stop()
+        return completed > 0 ? 0 : 4
+    }
+
+    private static func waitForSample(after before: Int, timeout: TimeInterval) async -> Bool {
+        var waited = 0.0
+        while LatencyMetrics.shared.count <= before, waited < timeout {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            waited += 0.02
+        }
+        return LatencyMetrics.shared.count > before
+    }
+
+    private static func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags) {
+        let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)
+        down?.flags = flags
+        down?.post(tap: .cghidEventTap)
+        usleep(20_000)
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)
+        up?.flags = flags
+        up?.post(tap: .cghidEventTap)
+    }
+}

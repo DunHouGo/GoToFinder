@@ -1,0 +1,49 @@
+import Foundation
+import GoToFinderKit
+
+enum QuickSearchSettingsTests {
+    static func register(_ suite: TestSuite) {
+        suite.test("hotkey presets expose the space key and expected modifiers") {
+            try expectEqual(QuickSearchHotkey.defaultValue, .optionSpace, "默认 ⌥Space")
+            for preset in QuickSearchHotkey.allCases {
+                try expectEqual(preset.keyCode, 49, "所有预设都用 Space 键位")
+            }
+            try expectEqual(QuickSearchHotkey.optionSpace.carbonModifiers, 2048, "⌥ = optionKey")
+            try expectEqual(QuickSearchHotkey.controlSpace.carbonModifiers, 4096, "⌃ = controlKey")
+            try expectEqual(QuickSearchHotkey.commandShiftSpace.carbonModifiers, 768, "⌘⇧ = cmdKey + shiftKey")
+            try expectEqual(QuickSearchHotkey.optionSpace.displayName, "⌥Space", "显示文案")
+            try expectEqual(QuickSearchHotkey(rawValue: "commandShiftSpace"), .commandShiftSpace, "从设置值还原")
+            try expectNil(QuickSearchHotkey(rawValue: "nope"), "未知值返回 nil")
+        }
+
+        suite.test("quick search settings default to Listary behaviour") {
+            let defaults = UserDefaults(suiteName: "QuickSearchSettings-\(UUID().uuidString)")!
+            let settings = AppSettings(defaults: defaults)
+            try expect(settings.typeToFilterPanel, "Type-to-filter 默认开启")
+            try expectEqual(settings.quickSearchHotkey, .optionSpace, "默认热键 ⌥Space")
+            try expect(!settings.quickSearchDoubleControl, "双击 Ctrl 默认关闭")
+            try expectEqual(settings.quickSearchScanDepth, 1, "Finder 深扫默认一级")
+        }
+
+        suite.test("scan depth is clamped to one through three") {
+            let defaults = UserDefaults(suiteName: "QuickSearchDepth-\(UUID().uuidString)")!
+            let settings = AppSettings(defaults: defaults)
+            settings.quickSearchScanDepth = 0
+            try expectEqual(settings.quickSearchScanDepth, 1, "下限 1")
+            settings.quickSearchScanDepth = 9
+            try expectEqual(settings.quickSearchScanDepth, 3, "上限 3")
+            settings.quickSearchHotkey = .commandShiftSpace
+            try expectEqual(settings.quickSearchHotkey, .commandShiftSpace, "热键持久化")
+        }
+
+        suite.test("sync state clears the panel on hide and show") {
+            var state = PanelSearchSyncState()
+            try expectEqual(state.plan(for: "doc"), "doc", "输入写入面板")
+            state.markWritten("doc")
+            try expectNil(state.plan(for: "doc"), "相同关键字不重复写")
+            try expectEqual(state.plan(for: ""), "", "清空关键字写空串")
+            try expectEqual(state.planForHide(), "", "浮层关闭必须清空面板搜索框")
+            try expectEqual(state.planForShow(), "", "重新打开前也要清空，避免残留过滤")
+        }
+    }
+}

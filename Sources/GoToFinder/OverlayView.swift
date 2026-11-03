@@ -1,0 +1,809 @@
+import SwiftUI
+import GoToFinderKit
+
+/// 行矩形上报。坐标空间名固定：SwiftUI 与 AppKit 层都用“左上原点、y 向下”。
+struct OverlayRowRectsKey: PreferenceKey {
+    static let coordinateSpace = "overlay-rows"
+    static let defaultValue: [OverlayRowRect] = []
+
+    static func reduce(value: inout [OverlayRowRect], nextValue: () -> [OverlayRowRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/// 齿轮按钮的命中矩形。AppKit 点击入口先测齿轮，再测行，避免齿轮误触发跳转。
+struct OverlayGearRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+/// 3 秒撤销按钮的命中矩形（非 key 浮层里 SwiftUI Button 收不到点击，必须走 AppKit 命中）。
+struct OverlayUndoRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+@MainActor
+public final class OverlayModel: ObservableObject {
+    @Published public var items: [FolderSuggestion] = []
+    @Published public var panel: PanelInfo?
+    @Published public var selectedID: Int64?
+    /// 非失败的一次性状态（例如“已跳转”）。
+    @Published public var status: String?
+    /// status 是否是“进行中”（用箭头图标），避免靠文案前缀判断而破坏本地化。
+    @Published public var statusProgress = false
+    /// 面板刚出现、候选还没查完。
+    @Published public var isLoading = false
+    /// 上一次跳转失败（面板目录没变）。失败没被解决前不会被“有候选”覆盖。
+    @Published public var failure: JumpFailureInfo?
+    /// 浮层内过滤词。
+    @Published public var query = ""
+    @Published public var clickMode: OverlayClickMode = .defaultValue
+    /// 只有用户真的在浮层里选过行（方向键/点击/输入过滤）之后，Return 才归浮层消费。
+    @Published public var selectionUserDriven = false
+    /// 有面板 → 跳转面板；无面板 → 用 Finder 打开。
+    @Published public var sessionMode: OverlaySessionMode = .panel
+    /// 无面板时 THIS APP 分组所属的前台 App 名称。
+    @Published public var globalAppName: String?
+
+    public var onJump: ((FolderSuggestion) -> Void)?
+    /// 无面板浮层的执行动作：在 Finder 中打开该目录。
+    public var onOpenInFinder: ((FolderSuggestion) -> Void)?
+    /// 齿轮按钮 / 右键 Settings…：打开设置窗口（不关闭浮层）。
+    public var onOpenSettings: (() -> Void)?
+    public var onCopyPath: ((String) -> Void)?
+    public var onReveal: ((String) -> Void)?
+    public var onToggleFavorite: ((FolderSuggestion) -> Void)?
+    public var onRemoveFromRecent: ((FolderSuggestion) -> Void)?
+    /// 自动跳转后的 3 秒撤销入口；nil 表示没有可撤销的跳转。
+    @Published public var undo: AutoJumpUndo?
+    /// Retry：真的重跑一次跳转。
+    public var onRetry: ((String) -> Void)?
+    /// 撤销自动跳转：把面板跳回原目录。
+    public var onUndoAutoJump: ((String) -> Void)?
+    /// 过滤词变化：用于把关键字同步到面板自身的搜索框。
+    public var onQueryChanged: ((String) -> Void)?
+    /// 输入事件日志（点击命中 / 被合并 / 选中 / 请求跳转）。
+    public var onInputEvent: ((String) -> Void)?
+
+    /// 单击跳转模式下合并双击的第二下。
+    private var clickCoalescer = JumpClickCoalescer()
+
+    public init() {}
+
+    public var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 底部一行小字：无面板时明确写出“在 Finder 中打开该目录”。
+    public var footerHint: String {
+        OverlayHint.footer(mode: sessionMode, clickMode: clickMode, language: L10n.currentLanguage())
+    }
+
+    public var selectedItem: FolderSuggestion? {
+        visibleItems.first { $0.id == selectedID }
+    }
+
+    /// 界面分组后的可见顺序（收藏 → 当前 App → 最近），键盘选择必须与之一致。
+    public var orderedItems: [FolderSuggestion] {
+        SuggestionGrouping.ordered(items)
+    }
+
+    /// 过滤后的可见顺序：
+    /// - 无过滤词：按分组（收藏 → APP → 最近）；
+    /// - 有过滤词：按 `FolderSearch` 的相关度拉平展示（名称前缀优先）。
+    public var visibleItems: [FolderSuggestion] {
+        isSearching ? SuggestionRanking.deduped(FolderSearch.filter(items, query: query))
+                    : SuggestionGrouping.ordered(items)
+    }
+
+    public var sections: SuggestionGrouping.Sections {
+        if isSearching {
+            return SuggestionGrouping.Sections(favorites: visibleItems, app: [], recent: [])
+        }
+        return SuggestionGrouping.sections(items)
+    }
+
+    public var state: OverlayState {
+        OverlayStateMachine.state(isLoading: isLoading, itemCount: visibleItems.count, failure: failure)
+    }
+
+    public func setLoading(_ loading: Bool) {
+        isLoading = loading
+    }
+
+    /// 候选读取完成：结束 loading，并保证选中项仍然可见。
+    public func setItems(_ newItems: [FolderSuggestion]) {
+        if items != newItems { items = newItems }
+        isLoading = false
+        syncSelection()
+    }
+
+    public func setQuery(_ newQuery: String) {
+        guard newQuery != query else { return }
+        query = newQuery
+        status = nil
+        statusProgress = false
+        failure = nil
+        undo = nil
+        isLoading = false
+        syncSelection()
+        if isSearching { selectionUserDriven = !visibleItems.isEmpty }
+        onInputEvent?("query: \"\(newQuery)\" visible=\(visibleItems.count)")
+        onQueryChanged?(newQuery)
+    }
+
+    public func appendQuery(_ text: String) {
+        setQuery(query + text)
+    }
+
+    public func deleteBackward() {
+        guard !query.isEmpty else { return }
+        setQuery(String(query.dropLast()))
+    }
+
+    public func clearQuery() {
+        setQuery("")
+    }
+
+    private func syncSelection() {
+        let visible = visibleItems
+        if let selectedID, visible.contains(where: { $0.id == selectedID }) { return }
+        selectedID = visible.first?.id
+        if visible.isEmpty { selectionUserDriven = false }
+    }
+
+    /// 失败态：红色“未生效” + Retry + 复制路径的数据来源。
+    public func showFailure(_ info: JumpFailureInfo) {
+        isLoading = false
+        failure = info
+        status = nil
+        statusProgress = false
+        undo = nil
+    }
+
+    /// 自动跳转成功后的 3 秒撤销提示：只在读得到原目录时才调用。
+    public func showUndo(_ undo: AutoJumpUndo, message: String) {
+        isLoading = false
+        failure = nil
+        status = message
+        statusProgress = false
+        self.undo = undo
+    }
+
+    public func clearUndo() {
+        undo = nil
+    }
+
+    /// 撤销按钮：过期或已被覆盖时不执行。
+    public func requestUndo(now: Date = Date()) {
+        guard let undo, undo.canUndo(at: now) else {
+            self.undo = nil
+            return
+        }
+        let path = undo.previousPath
+        self.undo = nil
+        status = L10n.t(.overlayUndoInProgress)
+        statusProgress = true
+        failure = nil
+        onInputEvent?("undo: path=\(path)")
+        onUndoAutoJump?(path)
+    }
+
+    /// Retry 必须真的重跑：先回到 loading 并清掉失败，再交给 `onRetry`。
+    public func retry() {
+        guard let failure, let path = OverlayStateMachine.retryPath(for: failure) else {
+            onInputEvent?("retry: refused (no path)")
+            return
+        }
+        self.failure = nil
+        status = nil
+        statusProgress = false
+        undo = nil
+        isLoading = true
+        onInputEvent?("retry: path=\(path)")
+        onRetry?(path)
+    }
+
+    public func select(_ item: FolderSuggestion) {
+        selectedID = item.id
+        selectionUserDriven = true
+        status = nil
+        statusProgress = false
+        failure = nil
+        undo = nil
+        onInputEvent?("select: item=\(item.id) path=\(item.path)")
+    }
+
+    /// 单击模式入口：同一时间窗内的第二下（双击）不再触发跳转。
+    public func jumpFromClick(_ item: FolderSuggestion,
+                              now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard clickCoalescer.accept(at: now) else {
+            onInputEvent?("click: ignored (double-click coalesced) item=\(item.id) path=\(item.path)")
+            return
+        }
+        onInputEvent?("click: hit row item=\(item.id) path=\(item.path)")
+        jump(item)
+    }
+
+    public func resetClickCoalescer() {
+        clickCoalescer.reset()
+    }
+
+    /// AppKit 点击命中用：SwiftUI 上报的行矩形（左上原点、y 向下）。
+    /// 故意不用 @Published，避免“布局 → 上报 → 再布局”的循环。
+    public private(set) var rowRects: [OverlayRowRect] = []
+
+    public func setRowRects(_ rects: [OverlayRowRect]) {
+        if rowRects != rects { rowRects = rects }
+    }
+
+    /// 齿轮按钮的命中矩形；AppKit 层优先用它，命中即打开设置，不落到行上。
+    public private(set) var gearRect: CGRect = .zero
+
+    public func setGearRect(_ rect: CGRect) {
+        if gearRect != rect { gearRect = rect }
+    }
+
+    /// 3 秒撤销按钮的命中矩形；nil/zero 表示当前没有撤销入口。
+    public private(set) var undoRect: CGRect = .zero
+
+    public func setUndoRect(_ rect: CGRect) {
+        if undoRect != rect { undoRect = rect }
+    }
+
+    /// AppKit 层唯一的点击入口。语义与 SwiftUI 手势时代一致，统一由 `OverlayClickSemantics` 决定。
+    public func handleClick(_ item: FolderSuggestion, mode: OverlayClickMode, clickCount: Int) {
+        switch OverlayClickSemantics.intent(mode: mode, clickCount: clickCount) {
+        case .jump:
+            if mode == .singleJump {
+                jumpFromClick(item)
+            } else {
+                jump(item)
+            }
+        case .select:
+            select(item)
+        case .none:
+            break
+        }
+    }
+
+    public func jump(_ item: FolderSuggestion) {
+        selectedID = item.id
+        selectionUserDriven = true
+        failure = nil
+        status = nil
+        statusProgress = false
+        undo = nil
+        if sessionMode == .global {
+            onInputEvent?("open: finder item=\(item.id) path=\(item.path)")
+            onOpenInFinder?(item)
+            return
+        }
+        onInputEvent?("jump: request item=\(item.id) path=\(item.path)")
+        onJump?(item)
+    }
+
+    public func showUnavailable(_ item: FolderSuggestion) {
+        selectedID = item.id
+        selectionUserDriven = true
+        showFailure(JumpFailureInfo(message: L10n.format(.overlayUnavailableFormat, item.displayName),
+                                    path: item.path, isRetryable: false))
+    }
+}
+
+public struct OverlayView: View {
+    @ObservedObject var model: OverlayModel
+    @State private var hoveredID: Int64?
+    @GestureState private var pressedID: Int64?
+    @State private var languageTick = 0
+
+    private func t(_ key: L10nKey) -> String {
+        _ = languageTick
+        return L10n.t(key, language: L10n.currentLanguage())
+    }
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
+    public init(model: OverlayModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            divider
+            stateContent
+            divider
+            footer
+        }
+        .frame(width: 320, height: 348)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+        )
+        .shadow(color: Color.black.opacity(0.16), radius: 10, y: 4)
+        .coordinateSpace(name: OverlayRowRectsKey.coordinateSpace)
+        .onPreferenceChange(OverlayRowRectsKey.self) { model.setRowRects($0) }
+        .onPreferenceChange(OverlayGearRectKey.self) { rect in
+            model.setGearRect(rect)
+            if rect.width > 0, rect.height > 0 {
+                Diagnostics.shared.log("overlay gear rect=\(rect)")
+            }
+        }
+        .onPreferenceChange(OverlayUndoRectKey.self) { rect in
+            model.setUndoRect(rect)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
+            languageTick += 1
+        }
+    }
+
+    /// 四种状态各自有独立视觉：loading 有进度、empty 有说明、ready 是列表、failure 顶部有红色横幅。
+    @ViewBuilder
+    private var stateContent: some View {
+        let sections = model.sections
+        switch model.state {
+        case .loading:
+            loadingState
+        case .empty:
+            emptyState
+        case .ready:
+            listView(sections)
+        case .failure(let info):
+            VStack(alignment: .leading, spacing: 0) {
+                failureBanner(info)
+                if sections.all.isEmpty {
+                    emptyState
+                } else {
+                    listView(sections)
+                }
+            }
+        }
+    }
+
+    private func listView(_ sections: SuggestionGrouping.Sections) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if model.isSearching {
+                        section("RESULTS", items: sections.favorites)
+                    } else {
+                        section("FAVORITES", items: sections.favorites)
+                        section("THIS APP", items: sections.app)
+                        section("RECENT", items: sections.recent)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 9)
+            }
+            .onChange(of: model.selectedID) { _, newValue in
+                guard let newValue else { return }
+                withAnimation(.easeOut(duration: 0.12)) {
+                    proxy.scrollTo(newValue, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(headerTitle)
+                .font(.system(size: 12.5, weight: .semibold))
+                .lineLimit(1)
+            Text("\(model.visibleItems.count)")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            Spacer()
+            if model.isSearching {
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 9))
+                    Text(model.query)
+                        .font(.system(size: 10, design: .monospaced))
+                        .lineLimit(1)
+                    Button {
+                        model.clearQuery()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 9))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.07), in: Capsule())
+                .foregroundStyle(.secondary)
+            }
+            if let kind = model.panel?.kind {
+                Text(kind.displayName)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .tracking(0.6)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .foregroundStyle(Color.accentColor)
+            }
+            gearButton
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+    }
+
+    private var headerTitle: String {
+        if let name = model.panel?.appName { return name }
+        if model.sessionMode == .global { return model.globalAppName ?? "GoToFinder" }
+        return "GoToFinder"
+    }
+
+    /// 右上角齿轮：打开设置窗口。点击命中由 AppKit 层优先识别，不会落到行上。
+    private var gearButton: some View {
+        Button {
+            model.onOpenSettings?()
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(t(.menuSettings))
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: OverlayGearRectKey.self,
+                    value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                )
+            }
+        )
+    }
+
+    private var loadingState: some View {
+        VStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text(t(.overlayLoading))
+                .font(.system(size: 12, weight: .medium))
+            Text(t(.overlayLoadingSubtitle))
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Image(systemName: model.isSearching ? "magnifyingglass" : "folder.badge.questionmark")
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text(model.isSearching
+                 ? L10n.format(.overlayEmptySearchFormat, model.query)
+                 : t(.overlayEmptyNoApp))
+                .font(.system(size: 12, weight: .medium))
+                .multilineTextAlignment(.center)
+            Text(model.isSearching ? t(.overlayEmptyHintSearch) : t(.overlayEmptyHintNoHistory))
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if model.isSearching {
+                Button(t(.overlayClearFilter)) { model.clearQuery() }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func failureBanner(_ info: JumpFailureInfo) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t(.overlayIneffective))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.red)
+                Text(info.message)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                if let path = info.path {
+                    Text(path)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 4) {
+                if OverlayStateMachine.retryPath(for: info) != nil {
+                    Button(t(.overlayRetry)) { model.retry() }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                if let path = info.path {
+                    Button(t(.overlayCopyPath)) { model.onCopyPath?(path) }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 10))
+                }
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.5)
+        )
+        .padding(.horizontal, 9)
+        .padding(.top, 7)
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, items: [FolderSuggestion]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 9, weight: .semibold))
+                        .tracking(1.1)
+                        .foregroundStyle(.secondary)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 0.5)
+                    Text("\(items.count)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+                ForEach(items) { item in
+                    row(item)
+                        .id(item.id)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: OverlayRowRectsKey.self,
+                                    value: [OverlayRowRect(
+                                        id: item.id,
+                                        rect: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                                    )]
+                                )
+                            }
+                        )
+                }
+            }
+        }
+    }
+
+    private func row(_ item: FolderSuggestion) -> some View {
+        let selected = item.id == model.selectedID
+        let hovered = item.id == hoveredID
+        let pressed = item.id == pressedID
+        let source = SuggestionRanking.source(for: item)
+
+        let content = HStack(spacing: 8) {
+            folderIcon(item)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(item.displayName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .foregroundStyle(item.isMissing ? AnyShapeStyle(.secondary)
+                                          : AnyShapeStyle(.primary))
+                    badge(source.badge, color: sourceColor(source))
+                    if item.isMissing {
+                        badge("MISSING", color: .red)
+                    }
+                }
+                Text(item.isMissing ? t(.overlayMissingFolder) : abbreviated(item.path))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(item.isMissing ? AnyShapeStyle(.tertiary)
+                                      : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            if !item.isMissing {
+                Text(relative(item.lastVisited))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(rowBackground(selected: selected, hovered: hovered, pressed: pressed))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor.opacity(0.35) : Color.clear,
+                              lineWidth: 0.75)
+        )
+        .overlay(alignment: .leading) {
+            if selected {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Color.accentColor)
+                    .frame(width: 2.5, height: 18)
+                    .padding(.leading, 1)
+            }
+        }
+        .opacity(item.isMissing ? 0.55 : 1)
+        .scaleEffect(pressed ? 0.988 : 1)
+        .animation(.easeOut(duration: 0.08), value: selected)
+        .contentShape(Rectangle())
+        .onHover { hovering in hoveredID = hovering ? item.id : nil }
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.02, maximumDistance: 80)
+                .updating($pressedID) { isPressed, state, _ in
+                    if isPressed { state = item.id }
+                }
+        )
+        .contextMenu {
+            ForEach(OverlayContextMenu.actions(for: item), id: \.rawValue) { action in
+                Button(action.title(language: L10n.currentLanguage())) { perform(action, on: item) }
+            }
+        }
+        .help(item.path)
+        // 点击不在这里绑定：非 key 的 NSPanel 里 SwiftUI 手势收不到点击，
+        // 由 OverlayController 在 AppKit 层用行矩形命中后调用 `model.handleClick`。
+        return content
+    }
+
+    /// 右键菜单的唯一入口：菜单项由 `OverlayContextMenu` 推导，动作全部落到真实存储/系统操作。
+    private func perform(_ action: OverlayContextAction, on item: FolderSuggestion) {
+        switch action {
+        case .pin, .unpin:
+            model.onToggleFavorite?(item)
+        case .removeFromRecent:
+            model.onRemoveFromRecent?(item)
+        case .copyPath:
+            model.onCopyPath?(item.path)
+        case .revealInFinder:
+            model.onReveal?(item.path)
+        case .settings:
+            model.onOpenSettings?()
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let status = model.status {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: statusIcon(status))
+                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 11))
+                    Text(status)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    if model.undo != nil {
+                        Text(L10n.t(.overlayUndoAutoJump))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: OverlayUndoRectKey.self,
+                                        value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                                    )
+                                }
+                            )
+                            .contentShape(Rectangle())
+                            .help(L10n.t(.overlayUndoAutoJump))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+            } else if model.failure == nil, let item = model.selectedItem {
+                if !item.isMissing {
+                    Text(item.path)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Text(hint)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            } else {
+                Text(hint)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var hint: String {
+        model.footerHint
+    }
+
+    private func statusIcon(_ status: String) -> String {
+        model.statusProgress ? "arrow.right.circle.fill" : "checkmark.circle.fill"
+    }
+
+    private func rowBackground(selected: Bool, hovered: Bool, pressed: Bool) -> Color {
+        if selected {
+            return Color.accentColor.opacity(pressed ? 0.24 : 0.14)
+        }
+        if pressed { return Color.primary.opacity(0.10) }
+        if hovered { return Color.primary.opacity(0.05) }
+        return Color.clear
+    }
+
+    private func sourceColor(_ source: SuggestionSource) -> Color {
+        switch source {
+        case .favorite: return .orange
+        case .app: return .accentColor
+        case .recent: return Color(nsColor: .secondaryLabelColor)
+        }
+    }
+
+    private func folderIcon(_ item: FolderSuggestion) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 16, height: 16)
+            if item.isFavorite {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 6.5, weight: .bold))
+                    .foregroundStyle(.orange)
+                    .padding(1.5)
+                    .background(.thinMaterial, in: Circle())
+                    .offset(x: 3, y: 2)
+            }
+        }
+        .frame(width: 18, height: 18, alignment: .center)
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 8, weight: .semibold))
+            .tracking(0.5)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 3))
+            .foregroundStyle(color)
+    }
+
+    private func abbreviated(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+
+    private func relative(_ date: Date?) -> String {
+        guard let date else { return "" }
+        return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}

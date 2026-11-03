@@ -1,0 +1,25 @@
+# AX dump of own NSOpenPanel
+pid=16649
+- role=AXApplication subrole= title=axdump.swift value= desc= id=
+  children=2
+  - role=AXWindow subrole=AXStandardWindow title=Open value= desc= id=open-panel
+    children=9
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+    - role=? subrole= title= value= desc= id=
+  - role=AXMenuBar subrole= title= value= desc= id=
+    children=2
+    - role=AXMenuBarItem subrole= title=Apple value= desc= id=
+      children=0
+    - role=AXMenuBarItem subrole= title=swift-frontend value= desc= id=
+      children=1
+      - role=AXMenu subrole= title= value= desc= id=
+        children=0
+
+## System-wide focused element: unavailable (permission or none)
