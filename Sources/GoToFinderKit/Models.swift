@@ -123,6 +123,8 @@ public enum JumpFailure: Error, LocalizedError, Sendable {
     case postEventNotTrusted
     case panelGone
     case secureInput
+    /// 新请求已作废本次请求：不显示失败横幅，也不得再发 Return。
+    case cancelled
     case shortcutPostFailed
     case goToFolderFormNotFound(field: String)
     case returnKeyFailed
@@ -141,6 +143,8 @@ public enum JumpFailure: Error, LocalizedError, Sendable {
             return L10n.t(.errorPanelGone)
         case .secureInput:
             return L10n.t(.errorSecureInput)
+        case .cancelled:
+            return L10n.t(.errorSuperseded)
         case .shortcutPostFailed:
             return L10n.t(.errorShortcut)
         case .goToFolderFormNotFound:
@@ -163,6 +167,8 @@ public enum JumpFailure: Error, LocalizedError, Sendable {
             return "fallbackTypingFailed; \(detail)"
         case .jumpNotConfirmed(let detail):
             return "jumpNotConfirmed; \(detail)"
+        case .cancelled:
+            return "cancelled; superseded by a newer jump request"
         default:
             return errorDescription ?? "unknown"
         }

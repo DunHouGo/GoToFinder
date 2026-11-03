@@ -98,6 +98,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayStatusJumpingFormat, overlayStatusJumpedFormat
     case overlayAutoJumpedFormat, overlayUndoAutoJump, overlayUndoInProgress, overlayUndoneFormat
     case overlaySecureInputSkip
+    case overlayPermissionLostFormat, overlayPermissionRestored
     case overlayFooterPanelSingle, overlayFooterPanelDouble
     case overlayFooterGlobalSingle, overlayFooterGlobalDouble
     // 快速搜索
@@ -114,7 +115,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     // 跳转错误
     case errorAccessibility, errorPostEvent, errorPanelGone, errorShortcut
     case errorForm, errorReturn, errorTyping, errorNotConfirmedFormat
-    case errorSecureInput
+    case errorSecureInput, errorSuperseded
 }
 
 public enum L10n {
@@ -318,6 +319,8 @@ public enum L10n {
         case .overlayUndoInProgress: return "正在撤销自动跳转…"
         case .overlayUndoneFormat: return "已撤销，回到 %@"
         case .overlaySecureInputSkip: return "安全输入已开启，已跳过自动跳转"
+        case .overlayPermissionLostFormat: return "跳转已暂停：%@（浮层只读）"
+        case .overlayPermissionRestored: return "权限已恢复，可以继续跳转"
         case .overlayFooterPanelSingle: return "单击跳转 · ↑↓ 选择 · Return 打开 · 输入即过滤 · Esc 清空/关闭"
         case .overlayFooterPanelDouble: return "单击选中 · 双击跳转 · ↑↓ 选择 · 输入即过滤 · Esc 清空/关闭"
         case .overlayFooterGlobalSingle: return "单击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
@@ -357,6 +360,7 @@ public enum L10n {
         case .errorTyping: return "Unicode 键入回退失败"
         case .errorNotConfirmedFormat: return "跳转未生效（%@）"
         case .errorSecureInput: return "安全输入已开启，已跳过跳转"
+        case .errorSuperseded: return "已被新的跳转请求取代"
         }
     }
 
@@ -509,6 +513,8 @@ public enum L10n {
         case .overlayUndoInProgress: return "Undoing auto-jump…"
         case .overlayUndoneFormat: return "Undone, back to %@"
         case .overlaySecureInputSkip: return "Secure Input is on; auto-jump skipped"
+        case .overlayPermissionLostFormat: return "Jumping paused: %@ (overlay is read-only)"
+        case .overlayPermissionRestored: return "Permission restored; jumping is available again"
         case .overlayFooterPanelSingle: return "Click to jump · ↑↓ select · Return open · type to filter · Esc clear/close"
         case .overlayFooterPanelDouble: return "Click to select · double-click to jump · ↑↓ select · type to filter · Esc clear/close"
         case .overlayFooterGlobalSingle: return "Click to open this folder in Finder · ↑↓ select · Return open · Esc close"
@@ -548,6 +554,7 @@ public enum L10n {
         case .errorTyping: return "Unicode typing fallback failed"
         case .errorNotConfirmedFormat: return "Jump did not take effect (%@)"
         case .errorSecureInput: return "Secure Input is on; jump skipped"
+        case .errorSuperseded: return "Superseded by a newer jump request"
         }
     }
 }

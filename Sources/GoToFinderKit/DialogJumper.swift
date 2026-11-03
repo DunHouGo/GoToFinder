@@ -129,6 +129,7 @@ public protocol JumpEventPoster {
     func pressCommandShiftG() -> Bool
     func pressReturn() -> Bool
     func pressSelectAll() -> Bool
+    func pressEsc() -> Bool
     func typeUnicode(_ text: String) -> Bool
 }
 
@@ -225,6 +226,8 @@ public final class DialogJumper {
     private let formPresent: (PanelInfo) -> Bool
     /// 安全输入开启时，合成按键会被系统丢弃，必须在发任何键之前跳过。
     private let secureInputActive: () -> Bool
+    /// 新请求到来后旧请求立即作废：在发 Return 前停下，避免两次跳转交错。
+    private let shouldAbort: @Sendable () -> Bool
     private let wait: @Sendable (TimeInterval) async -> Void
     private let settings: AppSettings
     private let trace: (@Sendable (String) -> Void)?
@@ -257,6 +260,7 @@ public final class DialogJumper {
                     GoToFolderForm.isPresent(in: $0)
                 },
                 secureInputActive: @escaping () -> Bool = { SecureInput.isEnabled },
+                shouldAbort: @escaping @Sendable () -> Bool = { false },
                 wait: @escaping @Sendable (TimeInterval) async -> Void = { seconds in
                     try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 },
@@ -269,13 +273,16 @@ public final class DialogJumper {
         self.panelDirectoryLabel = panelDirectoryLabel
         self.formPresent = formPresent
         self.secureInputActive = secureInputActive
+        self.shouldAbort = shouldAbort
         self.wait = wait
         self.settings = settings
         self.trace = trace
         self.started = CFAbsoluteTimeGetCurrent()
     }
 
-    public func jump(to path: String, panel: PanelInfo) async -> Result<Void, JumpFailure> {
+    public func jump(to path: String, panel: PanelInfo,
+                     shouldAbort once: (@Sendable () -> Bool)? = nil) async -> Result<Void, JumpFailure> {
+        let isAborted = once ?? shouldAbort
         started = CFAbsoluteTimeGetCurrent()
         guard ax.isTrusted else { return .failure(.accessibilityNotTrusted) }
         guard events.isTrusted else { return .failure(.postEventNotTrusted) }
@@ -287,6 +294,7 @@ public final class DialogJumper {
             trace?("secure input enabled; skip jump")
             return .failure(.secureInput)
         }
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
 
         // 1. 等用户松开物理修饰键，避免与合成事件叠加
         var tries = 0
@@ -294,6 +302,7 @@ public final class DialogJumper {
             await wait(0.05)
             tries += 1
         }
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
 
         // 2. 标准位置先走侧边栏零表单（完全不弹地址栏）；其它目录才用 ⌘⇧G 表单。
         if !settings.jumpShowsAddressBar, SidebarSelector.isCandidate(path) {
@@ -320,6 +329,7 @@ public final class DialogJumper {
         guard events.pressCommandShiftG() else { return .failure(.shortcutPostFailed) }
         let keyAge = OverlayInputClock.shared.keyToNowMs().map { " key→shortcut=+\($0)ms" } ?? ""
         log("⌘⇧G issued\(keyAge) baseline=\(baseline?.summary ?? "<no focused text field>")")
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
 
         // “跳转前目录 / Save 的 where 标签”单次读取实测 300ms+，且只用于日志与失败诊断。
         // 它的取值在按 Return 前已经固定，这里省略这次读取，把表单可见时间压到最短。
@@ -334,6 +344,7 @@ public final class DialogJumper {
 
         for poll in 0..<Self.formPollCount {
             await wait(Self.formPollInterval)
+            if let aborted = abortIfSuperseded(isAborted) { return aborted }
             guard let field = ax.focusedField() else {
                 lastSignature = nil
                 stableCount = 0
@@ -375,6 +386,7 @@ public final class DialogJumper {
             return .failure(.goToFolderFormNotFound(field: detail))
         }
         log("form ready field=[\(target.summary)]")
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
         if target.focused != true {
             // 只写 value 但焦点不在字段上时，Return 会落到面板的默认按钮，表单不会关。
             let code = ax.focus(target.token)
@@ -396,10 +408,11 @@ public final class DialogJumper {
                 // 值已回读确认落进控件，只留很小的编辑事件处理窗口再回车
                 // （120ms 会把表单可见时间拉长近一倍；实测 40ms 足够，见 README 时序）。
                 await wait(0.04)
+                if let aborted = abortIfSuperseded(isAborted) { return aborted }
                 guard events.pressReturn() else { return .failure(.returnKeyFailed) }
                 log("Return issued (after AX value)")
                 return await confirmNavigation(path: path, panel: panel, field: target,
-                                               directoryBefore: directoryBefore)
+                                               directoryBefore: directoryBefore, isAborted: isAborted)
             }
             if code == 0 {
                 log("AXSetValue reported success but readback mismatch -> treat as FAIL, use typing fallback")
@@ -410,14 +423,16 @@ public final class DialogJumper {
 
         // 5. Unicode 键入回退（同样先校验回读，再回车）
         let fallback = await fallbackTyping(path: path, panel: panel, target: target,
-                                            axWrite: axWrite, directoryBefore: directoryBefore)
+                                            axWrite: axWrite, directoryBefore: directoryBefore,
+                                            isAborted: isAborted)
         return fallback
     }
 
     /// Return 之后以“面板真实目录”为准判定成败，并给表单残留补一次终止动作。
     /// 只有「panelDir == target 且表单已关闭」才算成功；表单残留一律判失败，避免假成功。
     private func confirmNavigation(path: String, panel: PanelInfo, field: AXFieldSnapshot,
-                                   directoryBefore: String?) async -> Result<Void, JumpFailure> {
+                                   directoryBefore: String?,
+                                   isAborted: @Sendable () -> Bool) async -> Result<Void, JumpFailure> {
         let targetBase = (path as NSString).lastPathComponent
         let afterReturn = panelDirectory(panel)
         let labelAfterReturn = panelDirectoryLabel(panel)
@@ -429,6 +444,7 @@ public final class DialogJumper {
         var lastForm = false
         for poll in 0..<Self.settlePollCount {
             await wait(Self.settlePollInterval)
+            if let aborted = abortIfSuperseded(isAborted) { return aborted }
             let directory = panelDirectory(panel)
             let label = panelDirectoryLabel(panel)
             let form = formPresent(panel)
@@ -493,7 +509,9 @@ public final class DialogJumper {
 
     private func fallbackTyping(path: String, panel: PanelInfo, target: AXFieldSnapshot,
                                 axWrite: (code: Int32, observed: String?)?,
-                                directoryBefore: String?) async -> Result<Void, JumpFailure> {
+                                directoryBefore: String?,
+                                isAborted: @Sendable () -> Bool) async -> Result<Void, JumpFailure> {
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
         let focusCode = ax.focus(target.token)
         if focusCode != 0 {
             log("AXFocused set -> \(focusCode) \(AXErrorNames.name(focusCode))（继续尝试键入）")
@@ -514,10 +532,11 @@ public final class DialogJumper {
                     + axWriteDetail(axWrite, target)))
         }
         await wait(0.04)
+        if let aborted = abortIfSuperseded(isAborted) { return aborted }
         guard events.pressReturn() else { return .failure(.returnKeyFailed) }
         log("Return issued (after Unicode typing)")
         return await confirmNavigation(path: path, panel: panel, field: target,
-                                       directoryBefore: directoryBefore)
+                                       directoryBefore: directoryBefore, isAborted: isAborted)
     }
 
     /// 轮询回读，直到值等于期望值（或超时）。
@@ -535,6 +554,13 @@ public final class DialogJumper {
                                _ target: AXFieldSnapshot) -> String {
         guard let axWrite else { return "未尝试 AX 写值（字段不可写）；元素 [\(target.summary)]" }
         return "AXSetValue=\(axWrite.code) \(AXErrorNames.name(axWrite.code))；元素 [\(target.summary)]"
+    }
+
+    /// 新请求已取代本次请求：停在这里，绝不按 Return（避免两个请求交错改面板）。
+    private func abortIfSuperseded(_ isAborted: @Sendable () -> Bool) -> Result<Void, JumpFailure>? {
+        guard isAborted() else { return nil }
+        log("jump aborted: superseded by a newer request")
+        return .failure(.cancelled)
     }
 
     private func log(_ message: String) {

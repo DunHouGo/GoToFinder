@@ -54,6 +54,9 @@ public final class OverlayModel: ObservableObject {
     /// 无面板时 THIS APP 分组所属的前台 App 名称。
     @Published public var globalAppName: String?
 
+    /// 权限在运行中被撤销：浮层降级为只读，明确提示且不再发任何合成键。
+    @Published public var readOnlyMessage: String?
+
     public var onJump: ((FolderSuggestion) -> Void)?
     /// 无面板浮层的执行动作：在 Finder 中打开该目录。
     public var onOpenInFinder: ((FolderSuggestion) -> Void)?
@@ -288,6 +291,10 @@ public final class OverlayModel: ObservableObject {
             onOpenInFinder?(item)
             return
         }
+        if let readOnlyMessage {
+            onInputEvent?("jump: blocked by read-only overlay (\(readOnlyMessage)) item=\(item.id)")
+            return
+        }
         onInputEvent?("jump: request item=\(item.id) path=\(item.path)")
         onJump?(item)
     }
@@ -325,6 +332,10 @@ public struct OverlayView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             divider
+            if let notice = model.readOnlyMessage {
+                readOnlyBanner(notice)
+                divider
+            }
             stateContent
             divider
             footer
@@ -517,6 +528,23 @@ public struct OverlayView: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func readOnlyBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.12))
     }
 
     private func failureBanner(_ info: JumpFailureInfo) -> some View {

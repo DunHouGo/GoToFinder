@@ -23,9 +23,26 @@ final class AppCoordinator {
 
     /// 单浮层不变量：同一时间只有一个当前面板，切换面板时先销毁旧浮层。
     private var tracker = ActivePanelTracker()
-    private var autoJumped: Set<String> = []
+    /// 自动跳转的“只尝试一次”记录：面板关闭/目录变化/fingerprint 变化时重算。
+    private var autoJumpGate = AutoJumpGate()
+    /// 跳转代际：新请求作废旧请求，旧结果不再回写 UI。
+    private let jumpGate = JumpRequestGate()
+    /// 串行执行手动跳转；排队中被取代的请求不会发任何键。
+    private var jumpChain: Task<Void, Never>?
+    /// 运行时权限检测（AX / PostEvent 被撤销后不重启也能降级）。
+    private var permissionWatchTask: Task<Void, Never>?
     /// 基准模式（--bench-panels）不触发自动跳转，避免污染测量与用户数据。
     private let isBenchmark = CommandLine.arguments.contains("--bench-panels")
+    private lazy var permissionMonitor = PermissionMonitor(
+        read: {
+            RuntimePermissions(accessibility: Permissions.accessibilityTrusted,
+                               postEvent: Permissions.postEventTrusted)
+        },
+        onChange: { [weak self] transition, state in
+            Task { @MainActor in
+                self?.handlePermissionChange(transition, state)
+            }
+        })
 
     init(store: SQLiteStore) {
         self.store = store
@@ -88,6 +105,9 @@ final class AppCoordinator {
         }
         monitor.onClose = { [weak self] pid in
             guard let self, self.tracker.closed(pid: pid) else { return }
+            // 面板关了就重新允许“同位置重开”的自动跳转；在途跳转全部作废。
+            self.autoJumpGate.panelClosed(pid: pid)
+            self.jumpGate.invalidateAll()
             // 只结束面板会话：面板关闭绝不能顺手把无面板浮层也关掉。
             guard self.session.end(.panel) else {
                 Diagnostics.shared.log("panel closed pid=\(pid) ignored: session="
@@ -112,6 +132,8 @@ final class AppCoordinator {
             self?.finderDirectoryChanged(update)
         }
         finderTracker.start()
+        permissionMonitor.pollNow()
+        startPermissionWatch()
         if !Permissions.accessibilityTrusted {
             pollPermission()
         }
@@ -121,6 +143,8 @@ final class AppCoordinator {
     func stop() {
         monitor.stop()
         finderTracker.stop()
+        permissionWatchTask?.cancel()
+        permissionWatchTask = nil
         hotKey.unregister()
         globalOverlayHotKey.unregister()
         if let hotKeyObserver { NotificationCenter.default.removeObserver(hotKeyObserver) }
@@ -178,6 +202,47 @@ final class AppCoordinator {
         }
     }
 
+    /// 2 秒一轮的运行时权限采样：撤销后立即降级，恢复后自动解除只读。
+    private func startPermissionWatch() {
+        permissionWatchTask?.cancel()
+        permissionWatchTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                self.permissionMonitor.pollNow()
+            }
+        }
+    }
+
+    private var currentPermissions: RuntimePermissions {
+        permissionMonitor.current
+            ?? RuntimePermissions(accessibility: Permissions.accessibilityTrusted,
+                                  postEvent: Permissions.postEventTrusted)
+    }
+
+    private func permissionReadOnlyMessage(_ permissions: RuntimePermissions) -> String {
+        L10n.format(.overlayPermissionLostFormat,
+                    permissions.unavailableMessage ?? L10n.t(.errorAccessibility))
+    }
+
+    private func handlePermissionChange(_ transition: PermissionTransition,
+                                        _ state: RuntimePermissions) {
+        switch transition {
+        case .revoked(let permissions):
+            let message = permissionReadOnlyMessage(permissions)
+            Diagnostics.shared.error("permissions revoked while running: "
+                + "ax=\(permissions.accessibility) postEvent=\(permissions.postEvent)")
+            overlay.setReadOnly(message: message)
+        case .restored:
+            Diagnostics.shared.log("permissions restored: jumping re-enabled "
+                + "ax=\(state.accessibility) postEvent=\(state.postEvent)")
+            overlay.setReadOnly(message: nil)
+            overlay.showStatus(L10n.t(.overlayPermissionRestored), isError: false)
+        case .baseline, .unchanged:
+            break
+        }
+    }
+
     /// 用户在系统设置里授权后，无需重启 App 即可开始监听（AX 允许这样做时）。
     private func pollPermission() {
         Task { @MainActor [weak self] in
@@ -209,7 +274,8 @@ final class AppCoordinator {
             overlay.updatePosition(for: panel)
             return
         case .replace:
-            // 面板切换：旧浮层立即销毁，避免残留。
+            // 面板切换：旧浮层立即销毁，避免残留；旧面板的在途跳转一并作废。
+            jumpGate.invalidateAll()
             overlay.hide(reason: "replaced by panel pid=\(panel.pid) kind=\(panel.kind.rawValue)")
         case .show:
             break
@@ -315,7 +381,13 @@ final class AppCoordinator {
             reportLatency(latency)
             return
         }
-        guard !autoJumped.contains(panel.fingerprint) else {
+        // 权限在运行中被撤销：立即降级为只读浮层，不读目录、不发键。
+        let permissions = currentPermissions
+        guard permissions.canJump else {
+            let message = permissionReadOnlyMessage(permissions)
+            Diagnostics.shared.log("auto jump skipped: permissions missing "
+                + "ax=\(permissions.accessibility) postEvent=\(permissions.postEvent) pid=\(panel.pid)")
+            overlay.setReadOnly(message: message)
             reportLatency(latency)
             return
         }
@@ -331,11 +403,20 @@ final class AppCoordinator {
         let finder = try? store.finderDirectory()
         let appMemory = try? store.appMemory(for: panel.bundleID)
         let panelDirectoryPath = PanelPathReader.currentDirectory(for: panel)?.path
+        let panelDirectoryLabel = PanelPathReader.directoryLabel(for: panel)
         // 读不到面板自身目录就不自动跳，避免把面板“跳到它本来就在的目录”。
         // NSSavePanel 的当前目录只暴露显示名（where popup），允许继续，但在跳转前做同名比对。
         guard panelDirectoryPath != nil || panel.kind == .save else {
             Diagnostics.shared.log("auto jump skipped: panel directory unreadable pid=\(panel.pid) "
                 + "（避免跳到面板已经在的目录）")
+            reportLatency(latency)
+            return
+        }
+        // 同一面板 + 同一目录只自动跳一次；关闭/重开、目录变化、fingerprint 变化都会重算。
+        let panelKeyDirectory = panelDirectoryPath ?? panelDirectoryLabel
+        guard autoJumpGate.shouldAttempt(panel: panel, panelDirectory: panelKeyDirectory) else {
+            Diagnostics.shared.log("auto jump skipped: already attempted pid=\(panel.pid) "
+                + "dir=\(panelKeyDirectory ?? "-")")
             reportLatency(latency)
             return
         }
@@ -362,14 +443,16 @@ final class AppCoordinator {
         // 保存面板读不到完整目录：用“位置”下拉的显示名做同名比对，同名就当作已在目标目录，
         // 避免一次无意义的目录闪跳。
         if panelDirectoryPath == nil, panel.kind == .save,
-           let label = PanelPathReader.directoryLabel(for: panel),
+           let label = panelDirectoryLabel,
            label == (target as NSString).lastPathComponent {
             Diagnostics.shared.log("auto jump skipped: save panel already at \(label) "
                 + "（where popup 与目标同名）")
             return
         }
-        autoJumped.insert(panel.fingerprint)
+        autoJumpGate.markAttempt(panel: panel, panelDirectory: panelKeyDirectory)
         let fingerprint = panel.fingerprint
+        let token = jumpGate.begin()
+        let gate = jumpGate
 
         Task { [weak self] in
             guard let self else { return }
@@ -378,7 +461,16 @@ final class AppCoordinator {
                 Diagnostics.shared.log("auto jump aborted: panel changed before jump")
                 return
             }
-            let result = await self.jumper.jump(to: target, panel: live)
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("auto jump aborted: superseded before start")
+                return
+            }
+            let result = await self.jumper.jump(to: target, panel: live,
+                                                shouldAbort: { !gate.isLatest(token) })
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("auto jump result discarded: superseded target=\(target) result=\(result)")
+                return
+            }
             switch result {
             case .success:
                 do {
@@ -421,33 +513,61 @@ final class AppCoordinator {
             overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: item.path, retryable: false)
             return
         }
+        let permissions = currentPermissions
+        guard permissions.canJump else {
+            let message = permissionReadOnlyMessage(permissions)
+            Diagnostics.shared.log("jump blocked: permissions missing "
+                + "ax=\(permissions.accessibility) postEvent=\(permissions.postEvent) path=\(item.path)")
+            overlay.setReadOnly(message: message)
+            return
+        }
+        // 新请求立即作废所有在途请求；旧请求的失败不会再弹给用户。
+        let token = jumpGate.begin()
+        let gate = jumpGate
         overlay.showStatus(L10n.format(.overlayStatusJumpingFormat, item.displayName),
                            isError: false, progress: true)
-        Task { [weak self] in
+        let previous = jumpChain
+        let task = Task { [weak self] in
+            await previous?.value
             guard let self else { return }
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("jump request superseded before start path=\(item.path)")
+                return
+            }
+            guard let live = self.tracker.current, live.fingerprint == panel.fingerprint else {
+                Diagnostics.shared.log("jump aborted: panel changed path=\(item.path)")
+                return
+            }
             // 注意：不要在这里先读 PanelPathReader。AX 读取实测要 300ms+，
             // 会排在 ⌘⇧G 之前，用户会感到“按了没反应”；jumper 自己会记录 before。
-            let result = await self.jumper.jump(to: item.path, panel: panel)
+            let result = await self.jumper.jump(to: item.path, panel: live,
+                                                shouldAbort: { !gate.isLatest(token) })
+            // 结果回来时又出现了更新的请求：丢弃，不写成功/失败 UI。
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("jump result discarded (superseded) path=\(item.path) "
+                    + "result=\(result)")
+                return
+            }
             switch result {
             case .success:
                 do {
-                    _ = try self.store.record(JumpRecord(path: item.path, bundleID: panel.bundleID,
-                                                        appName: panel.appName, source: .dialogJump))
+                    _ = try self.store.record(JumpRecord(path: item.path, bundleID: live.bundleID,
+                                                        appName: live.appName, source: .dialogJump))
                     Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_jump "
-                        + "app=\(panel.bundleID) path=\(item.path)")
+                        + "app=\(live.bundleID) path=\(item.path)")
                 } catch {
                     Diagnostics.shared.error("memory: manual jump write failed path=\(item.path): \(error.localizedDescription)")
                 }
-                self.refreshItems(for: panel)
-                let after = PanelPathReader.currentDirectory(for: panel)?.path
+                self.refreshItems(for: live)
+                let after = PanelPathReader.currentDirectory(for: live)?.path
                 self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, item.displayName),
                                         isError: false)
-                Diagnostics.shared.log("jump verified \(panel.bundleID) -> \(item.path) "
+                Diagnostics.shared.log("jump verified \(live.bundleID) -> \(item.path) "
                     + "panelDir after=\(after ?? "<unreadable>")")
             case .failure(let error):
                 // 只有面板目录真的没变时才走这里：状态与日志都以实际目录为准。
-                let after = PanelPathReader.currentDirectory(for: panel)?.path
-                Diagnostics.shared.error("jump failed \(panel.bundleID) -> \(item.path) "
+                let after = PanelPathReader.currentDirectory(for: live)?.path
+                Diagnostics.shared.error("jump failed \(live.bundleID) -> \(item.path) "
                     + "panelDir after=\(after ?? "<unreadable>")")
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.path, forType: .string)
@@ -457,6 +577,7 @@ final class AppCoordinator {
                                           path: item.path, retryable: retryable)
             }
         }
+        jumpChain = task
     }
 
     /// 撤销自动跳转：跳回原目录，不写新历史；过期/面板已换时由 overlay 先拦截。
@@ -465,6 +586,13 @@ final class AppCoordinator {
             overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: previous, retryable: false)
             return
         }
+        let permissions = currentPermissions
+        guard permissions.canJump else {
+            overlay.setReadOnly(message: permissionReadOnlyMessage(permissions))
+            return
+        }
+        let token = jumpGate.begin()
+        let gate = jumpGate
         let fingerprint = panel.fingerprint
         Task { [weak self] in
             guard let self else { return }
@@ -472,7 +600,16 @@ final class AppCoordinator {
                 Diagnostics.shared.log("auto jump undo aborted: panel changed")
                 return
             }
-            let result = await self.jumper.jump(to: previous, panel: live)
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("auto jump undo aborted: superseded before start")
+                return
+            }
+            let result = await self.jumper.jump(to: previous, panel: live,
+                                                shouldAbort: { !gate.isLatest(token) })
+            guard gate.isLatest(token) else {
+                Diagnostics.shared.log("auto jump undo discarded: superseded previous=\(previous)")
+                return
+            }
             switch result {
             case .success:
                 self.refreshItems(for: live)

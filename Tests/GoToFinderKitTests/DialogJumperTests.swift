@@ -69,12 +69,19 @@ private final class FakePoster: JumpEventPoster {
     var commandShiftGResult = true
     var returnResult = true
     var onTypeUnicode: ((String) -> Void)?
+    var onCommandShiftG: (() -> Void)?
     var calls: [String] = []
     var typed: [String] = []
 
     func pressCommandShiftG() -> Bool {
         calls.append("commandShiftG")
+        onCommandShiftG?()
         return commandShiftGResult
+    }
+
+    func pressEsc() -> Bool {
+        calls.append("esc")
+        return true
     }
 
     func pressReturn() -> Bool {
@@ -109,12 +116,14 @@ enum DialogJumperTests {
                                    panelDirectoryLabel: ((PanelInfo) -> String?)? = nil,
                                    formPresent: ((PanelInfo) -> Bool)? = nil,
                                    secureInput: Bool = false,
+                                   shouldAbort: @escaping @Sendable () -> Bool = { false },
                                    trace: ((String) -> Void)? = nil) -> DialogJumper {
         DialogJumper(ax: ax, events: poster, frontmostPID: { frontmost },
                      panelDirectory: panelDirectory ?? { _ in ax.currentValue },
                      panelDirectoryLabel: panelDirectoryLabel ?? { _ in nil },
                      formPresent: formPresent ?? { _ in false },
                      secureInputActive: { secureInput },
+                     shouldAbort: shouldAbort,
                      wait: { _ in }, trace: trace)
     }
 
@@ -131,6 +140,55 @@ enum DialogJumperTests {
             try expect(ax.setValueCalls.isEmpty, "no AX write")
             try expectEqual(ax.focusCalls, 0, "no focus")
         }
+        suite.test("stale request posts no keys at all") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            let result = await makeJumper(ax, poster, shouldAbort: { true })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .failure(.cancelled) = result else {
+                throw failure("expected cancelled, got \(result)")
+            }
+            try expect(poster.calls.isEmpty, "no keys for a stale request, got \(poster.calls)")
+            try expect(ax.setValueCalls.isEmpty, "no AX write for a stale request")
+        }
+
+        suite.test("request superseded after the form appears never presses Return") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            var stale = false
+            var lines: [String] = []
+            poster.onCommandShiftG = { stale = true }
+            let result = await makeJumper(ax, poster, shouldAbort: { stale },
+                                          trace: { lines.append($0) })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .failure(.cancelled) = result else {
+                throw failure("expected cancelled, got \(result)")
+            }
+            try expect(!poster.calls.contains("return"),
+                       "superseded request must not confirm navigation: \(poster.calls)")
+            try expect(lines.contains { $0.contains("superseded") },
+                       "abort must be logged: \(lines)")
+        }
+
+        suite.test("request superseded while typing never presses Return") {
+            let ax = FakeAXBridge()
+            ax.setValueResult = -25208
+            ax.appliesSetValue = false
+            let poster = FakePoster()
+            var stale = false
+            poster.onTypeUnicode = { value in
+                ax.currentValue = value
+                stale = true
+            }
+            let result = await makeJumper(ax, poster, shouldAbort: { stale })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .failure(.cancelled) = result else {
+                throw failure("expected cancelled, got \(result)")
+            }
+            try expect(!poster.calls.contains("return"),
+                       "no confirmation after supersession: \(poster.calls)")
+        }
+
         suite.test("happy path writes value, verifies readback, presses return") {
             let ax = FakeAXBridge()
             let poster = FakePoster()

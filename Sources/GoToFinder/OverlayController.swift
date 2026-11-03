@@ -232,6 +232,13 @@ final class OverlayController {
         window.level = lowered ? .normal : .floating
     }
 
+    /// 权限运行中被撤销：浮层降级为只读。`nil` 表示恢复可跳。
+    func setReadOnly(message: String?) {
+        guard model.readOnlyMessage != message else { return }
+        model.readOnlyMessage = message
+        Diagnostics.shared.log("overlay read-only=\(message ?? "off")")
+    }
+
     func showStatus(_ message: String, isError: Bool, progress: Bool = false) {
         if isError {
             // 旧的错误入口统一收敛到失败态（红色横幅 + Retry 由状态机决定）。
@@ -349,6 +356,11 @@ final class OverlayController {
             note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
             return true
         case .jump:
+            // 只读浮层不接管 Return：不查焦点、不发键，让按键继续落到面板。
+            if model.sessionMode == .panel, let notice = model.readOnlyMessage {
+                note("key: Return not consumed (read-only overlay: \(notice))")
+                return false
+            }
             // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
             OverlayInputClock.shared.markKey()
             // 只有“浮层确实要接管 Return”时才查 AX 焦点；否则查询本身也会拖慢跳转。
@@ -486,6 +498,10 @@ final class OverlayController {
         guard case .row(let id) = hit,
               let item = model.items.first(where: { $0.id == id }) else {
             note("mouse: click point=\(point) clickCount=\(clickCount) hitRow=nil rows=\(rows.count)")
+            return
+        }
+        if model.sessionMode == .panel, let notice = model.readOnlyMessage {
+            note("mouse: click ignored (read-only overlay: \(notice)) item=\(item.id)")
             return
         }
         note("mouse: click point=\(point) clickCount=\(clickCount) hitRow=\(item.id) "
