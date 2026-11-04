@@ -69,6 +69,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case hotkeyQuickLabel, hotkeyOverlayLabel, hotkeyStatusFormat
     case hotkeyRegistered, hotkeyRegisterFailedFormat
     case hotkeyFailedAdvice, hotkeyQuickAdvice
+    case hotkeyFallbackStatus
     case memoryFavoritesFormat, memoryNone, memoryManageFavorites
     case memoryFavoritesLabel, memoryRecentLabel, memoryAppLabel
     case memoryRecentFormat, memoryAppFormat, memoryFinderLabel
@@ -254,7 +255,8 @@ public enum L10n {
         case .hotkeyRegistered: return "已注册"
         case .hotkeyRegisterFailedFormat: return "register=%d"
         case .hotkeyFailedAdvice: return "注册失败，建议改用 %@。"
-        case .hotkeyQuickAdvice: return "该组合可能被其他 App 占用，请换一个预设。"
+        case .hotkeyQuickAdvice: return "该组合可能被其他 App 占用（如 Raycast、Alfred 的事件监听），请换一个预设。"
+        case .hotkeyFallbackStatus: return "已启用兼容监听兜底"
         case .memoryFavoritesFormat: return "%d 个收藏"
         case .memoryNone: return "暂无"
         case .memoryManageFavorites: return "管理收藏…"
@@ -481,7 +483,8 @@ public enum L10n {
         case .hotkeyRegistered: return "Registered"
         case .hotkeyRegisterFailedFormat: return "register=%d"
         case .hotkeyFailedAdvice: return "Registration failed; try %@."
-        case .hotkeyQuickAdvice: return "This shortcut may be taken; choose another preset."
+        case .hotkeyQuickAdvice: return "This shortcut may be taken by another app's event monitor (Raycast, Alfred…); choose another preset."
+        case .hotkeyFallbackStatus: return "fallback event monitor active"
         case .memoryFavoritesFormat: return "%d favorites"
         case .memoryNone: return "None"
         case .memoryManageFavorites: return "Manage favorites…"

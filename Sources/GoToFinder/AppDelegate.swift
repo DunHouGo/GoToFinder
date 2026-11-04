@@ -13,6 +13,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var testPanel: NSOpenPanel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 双实例：第二个实例注册热键必然失败，且用户感知是“热键全都不灵”。
+        // CLI/探针模式（带 --flag）不拦，避免自己挡住诊断入口。
+        let isCLIMode = CommandLine.arguments.contains { $0.hasPrefix("--") }
+        if !isCLIMode, let bundleID = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != getpid() }
+                .filter { !CLIMarker.isCLI(pid: $0.processIdentifier) }
+            if SingleInstancePolicy.shouldTerminateSecondInstance(
+                ownBundleID: bundleID,
+                otherRunningBundleIDs: others.compactMap { $0.bundleIdentifier }) {
+                Diagnostics.shared.log("duplicate instance rejected pid=\(getpid()) "
+                    + "existing=\(others.map { Int($0.processIdentifier) })")
+                presentAlert(title: "GoToFinder 已在运行",
+                             message: "请使用菜单栏图标或 ⌥G；本实例不会注册热键，将自动退出。")
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
         applyActivationPolicy(for: AppSettings().showInDock)
         installCrashHandler()
 
@@ -166,6 +185,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 menuItem.isEnabled = false
                 menu.addItem(menuItem)
             }
+        }
+        // 热键真实状态：失败/兜底时在菜单里可见，不再是静默无反应。
+        if let text = coordinator?.hotkeyMenuStatusText() {
+            let statusEntry = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            statusEntry.isEnabled = false
+            menu.addItem(statusEntry)
         }
         menu.addItem(.separator())
         let testItem = NSMenuItem(title: L10n.t(.menuTestDialog),

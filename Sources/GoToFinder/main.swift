@@ -8,7 +8,16 @@ private func argumentValue(for flag: String, in args: [String]) -> String? {
 
 let arguments = CommandLine.arguments
 
-if arguments.contains("--probe-overlay") {
+// CLI/探针模式打标记，双实例保护据此忽略它们。
+if arguments.contains(where: { $0.hasPrefix("--") }) {
+    CLIMarker.markForCurrentProcess()
+}
+
+if arguments.contains("--probe-hotkeys") {
+    MainActor.assumeIsolated { HotkeyProbe.run() }
+} else if arguments.contains("--post-hotkeys") {
+    MainActor.assumeIsolated { HotkeyProbe.postOnly() }
+} else if arguments.contains("--probe-overlay") {
     if arguments.contains("--auto") {
         MainActor.assumeIsolated { OverlayProbe.runAuto() }
     } else {

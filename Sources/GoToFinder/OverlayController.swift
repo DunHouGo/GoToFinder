@@ -62,6 +62,9 @@ final class OverlayController {
     var onQuickSearch: (() -> Void)?
     /// 撤销自动跳转：AppCoordinator 把面板跳回原目录。
     var onUndoAutoJump: ((String) -> Void)?
+    /// 浮层收起后的回调：AppCoordinator 用它结束对应会话。
+    /// 否则「点外部关闭」只收窗口不收会话，下一次 ⌥G 会被残留会话吞掉。
+    var onHide: ((OverlaySessionMode) -> Void)?
     /// 设置窗口成为 key window 时置 true：键盘交给设置页，浮层不再吞键。
     var passthroughKeys = false
     /// 无面板浮层的“点击外部关闭”监听。
@@ -219,11 +222,13 @@ final class OverlayController {
         }
         let wasVisible = window?.isVisible ?? false
         let pid = model.panel?.pid
+        let mode = model.sessionMode
         removeOutsideClickMonitor()
         window?.orderOut(nil)
         model.panel = nil
         Diagnostics.shared.log("overlay hide reason=\(reason) pid=\(pid.map(String.init) ?? "-") "
             + "wasVisible=\(wasVisible) nowVisible=\(isVisible)")
+        if wasVisible { onHide?(mode) }
     }
 
     /// 设置窗口打开时把浮层降到普通层级：仍然保持打开，但不盖住设置页。

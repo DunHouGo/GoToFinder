@@ -38,6 +38,7 @@ PanelSearchSyncTests.register(suite("PanelSearchSync"))
 QuickSearchTests.register(suite("QuickSearch"))
 QuickSearchSettingsTests.register(suite("QuickSearchSettings"))
 GlobalOverlayTests.register(suite("GlobalOverlay"))
+HotkeyRegistrationTests.register(suite("HotkeyRegistration"))
 LocalizationTests.register(suite("Localization"))
 
 await runAllSuites()

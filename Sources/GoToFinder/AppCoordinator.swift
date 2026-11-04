@@ -124,6 +124,15 @@ final class AppCoordinator {
             guard let self, self.settings.quickSearchDoubleControl else { return }
             self.quickSearch.toggle()
         }
+        // 浮层无论因为什么原因收起（Esc / 点外面 / 跳转后关闭），都必须结束对应会话；
+        // 否则残留的 .global 会话会让 ⌥G 再也没有反应，直到重启 App。
+        overlay.onHide = { [weak self] mode in
+            guard let self else { return }
+            switch mode {
+            case .global: self.session.end(.global)
+            case .panel: self.session.end(.panel)
+            }
+        }
         applyHotKey()
         hotKeyObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
@@ -159,13 +168,16 @@ final class AppCoordinator {
 
     private func applyHotKey() {
         let quickPreset = settings.quickSearchHotkey
-        if hotKey.registered != quickPreset {
+        if HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
+                                                     desiredPreset: quickPreset.rawValue) {
             hotKey.register(quickPreset) { [weak self] in
                 self?.quickSearch.toggle()
             }
         }
         let overlayPreset = settings.globalOverlayHotkey
-        if globalOverlayHotKey.registeredOverlay != overlayPreset {
+        if HotkeyRegistrationPolicy.shouldReRegister(
+            currentPreset: globalOverlayHotKey.registeredOverlay?.rawValue,
+            desiredPreset: overlayPreset.rawValue) {
             globalOverlayHotKey.register(overlayPreset) { [weak self] in
                 self?.toggleGlobalOverlay()
             }
@@ -177,6 +189,7 @@ final class AppCoordinator {
         hotKeyStatusText(label: L10n.t(.hotkeyQuickLabel),
                          preset: settings.quickSearchHotkey.displayName,
                          status: hotKey.status,
+                         mechanism: hotKey.mechanism,
                          advice: L10n.t(.hotkeyQuickAdvice))
     }
 
@@ -184,15 +197,50 @@ final class AppCoordinator {
         hotKeyStatusText(label: L10n.t(.hotkeyOverlayLabel),
                          preset: settings.globalOverlayHotkey.displayName,
                          status: globalOverlayHotKey.status,
+                         mechanism: globalOverlayHotKey.mechanism,
                          advice: L10n.format(.hotkeyFailedAdvice,
                                              settings.globalOverlayHotkey.alternative.displayName))
     }
 
+    /// 菜单栏用的一行真实状态；两个热键都正常时返回 nil，不占菜单空间。
+    func hotkeyMenuStatusText() -> String? {
+        let quick = hotKey.mechanism
+        let overlay = globalOverlayHotKey.mechanism
+        guard quick != .carbon || overlay != .carbon else { return nil }
+        var parts: [String] = []
+        if quick != .carbon {
+            parts.append("\(settings.quickSearchHotkey.displayName) "
+                + "\(hotKey.status.summary) \(mechanismLabel(quick))")
+        }
+        if overlay != .carbon {
+            parts.append("\(settings.globalOverlayHotkey.displayName) "
+                + "\(globalOverlayHotKey.status.summary) \(mechanismLabel(overlay))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func mechanismLabel(_ mechanism: HotkeyMechanism) -> String {
+        switch mechanism {
+        case .carbon: return "carbon"
+        case .eventMonitor: return "fallback=monitor"
+        case .none: return "inactive"
+        }
+    }
+
     private func hotKeyStatusText(label: String, preset: String,
-                                  status: HotKeyRegistrationStatus, advice: String) -> String {
+                                  status: HotKeyRegistrationStatus,
+                                  mechanism: HotkeyMechanism, advice: String) -> String {
+        if mechanism == .eventMonitor {
+            let failedStatus = status.registerStatus != 0 ? status.registerStatus : status.handlerStatus
+            let head = L10n.format(.hotkeyStatusFormat, label, preset,
+                                   "\(status.summary) "
+                                       + HotkeyRegistrationPolicy.osStatusReason(failedStatus))
+            return "\(head) · \(L10n.t(.hotkeyFallbackStatus))"
+        }
         guard status.isRegistered else {
-            let failed = L10n.format(.hotkeyRegisterFailedFormat, Int(status.registerStatus))
-            let head = L10n.format(.hotkeyStatusFormat, label, preset, failed)
+            let head = L10n.format(.hotkeyStatusFormat, label, preset,
+                                   "\(status.summary) "
+                                       + HotkeyRegistrationPolicy.osStatusReason(status.registerStatus))
             return "\(head) · \(advice)"
         }
         return L10n.format(.hotkeyStatusFormat, label, preset, L10n.t(.hotkeyRegistered))
@@ -295,16 +343,22 @@ final class AppCoordinator {
     // MARK: - 无面板全局浮层
 
     func toggleGlobalOverlay() {
-        if overlay.isGlobalSession {
+        let mode: OverlaySessionMode? = overlay.isVisible ? overlay.model.sessionMode : nil
+        switch GlobalOverlayToggle.decide(isOverlayVisible: overlay.isVisible,
+                                          overlayMode: mode, sessionActive: session.active) {
+        case .close:
             session.end(.global)
             overlay.hide(reason: "global overlay toggled off")
             return
-        }
-        guard !overlay.isVisible else {
-            // 面板浮层正在显示：互斥，直接忽略（面板自己的关闭逻辑不受影响）。
-            Diagnostics.shared.log("global overlay ignored: panel overlay visible")
+        case .ignored:
+            Diagnostics.shared.log("global overlay ignored: overlay visible mode=\(mode?.rawValue ?? "-") "
+                + "session=\(session.active?.rawValue ?? "-")")
             return
+        case .open:
+            break
         }
+        // 会话残留（例如点外面关闭后没清）：先清掉，保证一次按键就能重新打开。
+        if session.isGlobal { session.end(.global) }
         guard session.beginGlobal() else {
             Diagnostics.shared.log("global overlay ignored: session="
                 + "\(session.active?.rawValue ?? "-")")

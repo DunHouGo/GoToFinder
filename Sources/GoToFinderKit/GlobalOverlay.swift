@@ -14,13 +14,16 @@ public enum GlobalOverlayHotkey: String, CaseIterable, Identifiable, Sendable {
 
     public var keyCode: UInt32 { 5 }
 
-    public var carbonModifiers: UInt32 {
+    /// 事件监听兜底与 Carbon 共用同一套修饰键。
+    public var requiredModifiers: HotkeyModifierSet {
         switch self {
-        case .optionG: return 2048          // optionKey
-        case .controlG: return 4096         // controlKey
-        case .optionShiftG: return 2560     // optionKey + shiftKey
+        case .optionG: return .option
+        case .controlG: return .control
+        case .optionShiftG: return [.option, .shift]
         }
     }
+
+    public var carbonModifiers: UInt32 { requiredModifiers.carbonValue }
 
     public var displayName: String {
         switch self {

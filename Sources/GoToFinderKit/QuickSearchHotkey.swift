@@ -13,13 +13,16 @@ public enum QuickSearchHotkey: String, CaseIterable, Identifiable, Sendable {
     /// 键位固定为空格：三套预设只换修饰键，避免用户把普通字母占成全局热键。
     public var keyCode: UInt32 { 49 }
 
-    public var carbonModifiers: UInt32 {
+    /// 事件监听兜底与 Carbon 共用同一套修饰键。
+    public var requiredModifiers: HotkeyModifierSet {
         switch self {
-        case .optionSpace: return 2048          // optionKey
-        case .controlSpace: return 4096         // controlKey
-        case .commandShiftSpace: return 768     // cmdKey(256) + shiftKey(512)
+        case .optionSpace: return .option
+        case .controlSpace: return .control
+        case .commandShiftSpace: return [.command, .shift]
         }
     }
+
+    public var carbonModifiers: UInt32 { requiredModifiers.carbonValue }
 
     public var displayName: String {
         switch self {
