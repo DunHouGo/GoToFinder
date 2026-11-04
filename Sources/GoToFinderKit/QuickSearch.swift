@@ -5,6 +5,7 @@ public enum QuickSource: String, CaseIterable, Sendable {
     case app
     case recent
     case finder
+    case application
 
     /// 行内标记保持英文原词（与悬浮层一致）。
     public var badge: String {
@@ -13,6 +14,7 @@ public enum QuickSource: String, CaseIterable, Sendable {
         case .app: return "APP"
         case .recent: return "RECENT"
         case .finder: return "FINDER"
+        case .application: return "LAUNCH"
         }
     }
 
@@ -22,27 +24,122 @@ public enum QuickSource: String, CaseIterable, Sendable {
         case .app: return 1
         case .recent: return 2
         case .finder: return 3
+        case .application: return 4
         }
     }
+}
+
+public enum QuickResultKind: Equatable, Sendable {
+    case folder
+    case application
+}
+
+public enum QuickSearchMode: String, CaseIterable, Equatable, Identifiable, Sendable {
+    case folders
+    case applications
+
+    public var id: String { rawValue }
 }
 
 public struct QuickResult: Identifiable, Equatable, Sendable {
     public let path: String
     public let displayName: String
     public let source: QuickSource
+    public let kind: QuickResultKind
 
     public var id: String { path }
 
-    public init(path: String, displayName: String? = nil, source: QuickSource) {
+    public init(path: String, displayName: String? = nil, source: QuickSource,
+                kind: QuickResultKind = .folder) {
         let standardized = (path as NSString).standardizingPath
         self.path = standardized
         self.displayName = displayName ?? (standardized as NSString).lastPathComponent
         self.source = source
+        self.kind = kind
+    }
+
+    public static func == (lhs: QuickResult, rhs: QuickResult) -> Bool {
+        lhs.path == rhs.path && lhs.displayName == rhs.displayName
+            && lhs.source == rhs.source && lhs.kind == rhs.kind
+    }
+}
+
+public enum QuickSearchActivation: Equatable, Sendable {
+    case jumpToPanel(path: String)
+    case openInFinder(path: String)
+    case launchApplication(path: String)
+
+    public static func action(for result: QuickResult, panelVisible: Bool) -> Self {
+        if result.kind == .application { return .launchApplication(path: result.path) }
+        return panelVisible ? .jumpToPanel(path: result.path) : .openInFinder(path: result.path)
+    }
+}
+
+public enum QuickApplicationCatalog {
+    private static let installedApplications: [QuickResult] = scan(roots: applicationRoots())
+
+    public static func scan(limit: Int = 1000) -> [QuickResult] {
+        Array(installedApplications.prefix(max(0, limit)))
+    }
+
+    public static func scan(roots: [URL], limit: Int = 1000) -> [QuickResult] {
+        guard limit > 0 else { return [] }
+        let manager = FileManager.default
+        var applications: [String: QuickResult] = [:]
+
+        for root in roots {
+            guard root.isFileURL, applications.count < limit else { break }
+            guard let enumerator = manager.enumerator(at: root,
+                                                     includingPropertiesForKeys: [.isDirectoryKey],
+                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
+                continue
+            }
+            while let url = enumerator.nextObject() as? URL {
+                guard url.pathExtension.caseInsensitiveCompare("app") == .orderedSame else { continue }
+                enumerator.skipDescendants()
+                let path = PathKey.standardized(url.path)
+                guard applications[path] == nil else { continue }
+                applications[path] = QuickResult(path: path, displayName: displayName(at: url),
+                                                 source: .application, kind: .application)
+                if applications.count >= limit { break }
+            }
+        }
+
+        return applications.values.sorted {
+            let order = $0.displayName.localizedStandardCompare($1.displayName)
+            if order != .orderedSame { return order == .orderedAscending }
+            return $0.path.localizedStandardCompare($1.path) == .orderedAscending
+        }
+    }
+
+    private static func applicationRoots() -> [URL] {
+        let manager = FileManager.default
+        return [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
+            manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
+        ]
+    }
+
+    private static func displayName(at url: URL) -> String {
+        let infoURL = url.appendingPathComponent("Contents/Info.plist")
+        if let data = try? Data(contentsOf: infoURL),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+           let info = plist as? [String: Any] {
+            for key in ["CFBundleDisplayName", "CFBundleName"] {
+                if let name = info[key] as? String, !name.isEmpty { return name }
+            }
+        }
+        return url.deletingPathExtension().lastPathComponent
     }
 }
 
 /// 全局快速搜索的匹配与合并逻辑（不读磁盘，磁盘扫描在 DirectoryScan）。
 public enum QuickSearch {
+    private static let wordSeparators = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "-_./"))
+
     /// 0 名称前缀 → 1 词前缀 → 2 名称子串 → 3 全拼 → 4 拼音首字母 → 5 路径。
     public static func rank(name: String, path: String, query rawQuery: String) -> Int? {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -90,6 +187,9 @@ public enum QuickSearch {
     }
 
     public static func latin(_ value: String) -> String {
+        if value.unicodeScalars.allSatisfy(\.isASCII) {
+            return value.lowercased().replacingOccurrences(of: " ", with: "")
+        }
         let transformed = value.applyingTransform(.toLatin, reverse: false) ?? value
         return transformed
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
@@ -98,12 +198,11 @@ public enum QuickSearch {
     }
 
     public static func initials(_ value: String) -> String {
-        let folded = value
-            .applyingTransform(.toLatin, reverse: false) ?? value
-        let separators = CharacterSet.whitespacesAndNewlines
-            .union(CharacterSet(charactersIn: "-_./"))
+        let folded = value.unicodeScalars.allSatisfy(\.isASCII)
+            ? value
+            : (value.applyingTransform(.toLatin, reverse: false) ?? value)
         return folded
-            .components(separatedBy: separators)
+            .components(separatedBy: wordSeparators)
             .compactMap { $0.first }
             .map(String.init)
             .joined()
@@ -112,8 +211,7 @@ public enum QuickSearch {
 
     private static func words(_ value: String) -> [String] {
         value.lowercased()
-            .components(separatedBy: CharacterSet.whitespacesAndNewlines
-                .union(CharacterSet(charactersIn: "-_./")))
+            .components(separatedBy: wordSeparators)
             .filter { !$0.isEmpty }
     }
 }
@@ -127,6 +225,8 @@ public struct QuickSearchSession: Sendable {
 
     private var base: [QuickResult]
     private var scanned: [QuickResult] = []
+    private var pendingScanCount = 0
+    private var mode: QuickSearchMode = .folders
 
     public init(base: [QuickResult] = []) {
         self.base = base
@@ -141,6 +241,8 @@ public struct QuickSearchSession: Sendable {
     public mutating func setBase(_ newBase: [QuickResult], exclusions: ExclusionRules = ExclusionRules()) {
         base = newBase
         scanned = []
+        pendingScanCount = 0
+        isIndexing = false
         recompute(exclusions: exclusions)
     }
 
@@ -149,15 +251,28 @@ public struct QuickSearchSession: Sendable {
         recompute(exclusions: exclusions)
     }
 
+    public mutating func setMode(_ mode: QuickSearchMode, exclusions: ExclusionRules) {
+        self.mode = mode
+        recompute(exclusions: exclusions)
+    }
+
     /// 目录扫描开始：已有结果继续显示，输入与导航不受影响。
     /// 空查询也会显示 indexing…（打开面板时扫描就开始了）。
     public mutating func beginScan() {
+        pendingScanCount += 1
         isIndexing = true
     }
 
     public mutating func finishScan(_ extra: [QuickResult], exclusions: ExclusionRules) {
-        scanned = extra
-        isIndexing = false
+        var byPath = Dictionary(uniqueKeysWithValues: scanned.map { ($0.path, $0) })
+        for result in extra {
+            byPath[result.path] = result
+        }
+        scanned = Array(byPath.values)
+        if pendingScanCount > 0 {
+            pendingScanCount -= 1
+        }
+        isIndexing = pendingScanCount > 0
         recompute(exclusions: exclusions)
     }
 
@@ -174,7 +289,14 @@ public struct QuickSearchSession: Sendable {
     private mutating func recompute(exclusions: ExclusionRules) {
         let previousPath = selected?.path
         var best: [String: (result: QuickResult, rank: Int)] = [:]
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         for result in base + scanned {
+            switch mode {
+            case .folders:
+                guard result.kind == .folder else { continue }
+            case .applications:
+                guard result.kind == .application, searching else { continue }
+            }
             guard !exclusions.isExcluded(path: result.path, isDirectory: true) else { continue }
             guard let rank = QuickSearch.rank(name: result.displayName, path: result.path, query: query) else {
                 continue

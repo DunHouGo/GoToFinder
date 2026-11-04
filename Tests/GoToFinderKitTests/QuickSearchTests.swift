@@ -35,6 +35,45 @@ enum QuickSearchTests {
             try expectEqual(results.map(\.path), ["/Users/x/proj/src"], "排除目录不进全局搜索")
         }
 
+        suite.test("application results remain distinguishable after search filtering") {
+            let application = QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
+                                          source: .application, kind: .application)
+            var session = QuickSearchSession(base: [application])
+            try expect(session.results.isEmpty, "installed apps should not crowd the empty search view")
+            session.update(query: "edit", exclusions: ExclusionRules(folderEntries: []))
+            try expect(session.results.isEmpty, "folder mode should not return launch targets")
+            session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
+            try expectEqual(session.results.map(\.kind), [.application], "app result keeps launch kind")
+        }
+
+        suite.test("quick search kind filter switches between folders and launchable apps") {
+            var session = QuickSearchSession(base: [
+                QuickResult(path: "/Users/x/Editor", displayName: "Editor", source: .favorite),
+                QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
+                            source: .application, kind: .application),
+            ])
+            session.update(query: "edit", exclusions: ExclusionRules(folderEntries: []))
+            try expectEqual(session.results.map(\.kind), [.folder], "folder mode only shows folders")
+            session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
+            try expectEqual(session.results.map(\.kind), [.application], "app mode only shows launch targets")
+        }
+
+        suite.test("application activation launches regardless of a visible file panel") {
+            let application = QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
+                                          source: .application, kind: .application)
+            try expectEqual(QuickSearchActivation.action(for: application, panelVisible: true),
+                            .launchApplication(path: application.path),
+                            "an app result launches instead of navigating the panel")
+        }
+
+        suite.test("folder activation keeps panel and Finder destinations") {
+            let folder = QuickResult(path: "/Users/x/Projects", source: .favorite)
+            try expectEqual(QuickSearchActivation.action(for: folder, panelVisible: true),
+                            .jumpToPanel(path: folder.path), "visible panel destination")
+            try expectEqual(QuickSearchActivation.action(for: folder, panelVisible: false),
+                            .openInFinder(path: folder.path), "no-panel destination")
+        }
+
         suite.test("indexing indicator can start before any query") {
             var session = QuickSearchSession()
             session.beginScan()
@@ -59,6 +98,28 @@ enum QuickSearchTests {
                                exclusions: ExclusionRules(folderEntries: []))
             try expect(!session.isIndexing, "扫描结束")
             try expect(session.results.contains { $0.path == "/Users/x/dev/doc" }, "扫描结果合入")
+        }
+
+        suite.test("parallel directory and app scans merge and keep indexing until both finish") {
+            var session = QuickSearchSession()
+            session.update(query: "tool", exclusions: ExclusionRules(folderEntries: []))
+            session.beginScan()
+            session.beginScan()
+
+            session.finishScan([QuickResult(path: "/Users/x/Tools", displayName: "Toolbox",
+                                            source: .finder)],
+                               exclusions: ExclusionRules(folderEntries: []))
+            try expect(session.isIndexing, "one completed scan must not finish the other scan")
+
+            session.finishScan([QuickResult(path: "/Applications/Toolbox.app", displayName: "Toolbox",
+                                            source: .application, kind: .application)],
+                               exclusions: ExclusionRules(folderEntries: []))
+            try expect(!session.isIndexing, "all completed scans clear the indexing state")
+            try expectEqual(session.results.map(\.path), ["/Users/x/Tools"],
+                            "folder results remain visible in folder mode")
+            session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
+            try expectEqual(session.results.map(\.path), ["/Applications/Toolbox.app"],
+                            "parallel app scan remains available after switching mode")
         }
 
         suite.test("query stays under 30ms for 3000 in-memory entries") {

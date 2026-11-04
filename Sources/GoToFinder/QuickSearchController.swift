@@ -15,6 +15,7 @@ final class QuickSearchModel: ObservableObject {
     @Published private(set) var results: [QuickResult] = []
     @Published private(set) var isIndexing = false
     @Published private(set) var selectedIndex: Int?
+    @Published private(set) var mode: QuickSearchMode = .folders
     @Published var focusToken = 0
 
     private var session = QuickSearchSession()
@@ -28,6 +29,7 @@ final class QuickSearchModel: ObservableObject {
         self.exclusions = exclusions
         self.onActivate = onActivate
         session = QuickSearchSession(base: base)
+        mode = .folders
         query = ""
         publish()
         focusToken += 1
@@ -40,6 +42,12 @@ final class QuickSearchModel: ObservableObject {
 
     func finishScan(_ extra: [QuickResult]) {
         session.finishScan(extra, exclusions: exclusions)
+        publish()
+    }
+
+    func setMode(_ mode: QuickSearchMode) {
+        self.mode = mode
+        session.setMode(mode, exclusions: exclusions)
         publish()
     }
 
@@ -85,10 +93,24 @@ struct QuickSearchView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.secondary)
-                TextField(t(.quickPlaceholder), text: $model.query)
+                TextField(model.mode == .applications
+                          ? t(.quickSearchAppsPlaceholder) : t(.quickSearchFoldersPlaceholder),
+                          text: $model.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15, weight: .medium))
                     .focused($focused)
+                    .onChange(of: model.query) { _, query in
+                        if (query.hasPrefix("/") || query.hasPrefix("~")) && model.mode == .applications {
+                            model.setMode(.folders)
+                        }
+                    }
+                Picker("", selection: Binding(get: { model.mode }, set: model.setMode)) {
+                    Text(t(.quickFoldersMode)).tag(QuickSearchMode.folders)
+                    Text(t(.quickApplicationsMode)).tag(QuickSearchMode.applications)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
                 if model.isIndexing {
                     Text(t(.quickIndexing))
                         .font(.system(size: 10, design: .monospaced))
@@ -103,12 +125,10 @@ struct QuickSearchView: View {
             Group {
                 if model.results.isEmpty {
                     VStack(spacing: 5) {
-                        Image(systemName: "folder.badge.questionmark")
+                        Image(systemName: model.mode == .applications ? "app" : "folder.badge.questionmark")
                             .font(.system(size: 20))
                             .foregroundStyle(.tertiary)
-                        Text(model.query.isEmpty
-                             ? t(.quickEmptyNoResults)
-                             : L10n.format(.quickEmptySearchFormat, model.query))
+                        Text(emptyResultsText)
                             .font(.system(size: 12, weight: .medium))
                         Text(t(.quickScope))
                             .font(.system(size: 10.5))
@@ -163,7 +183,7 @@ struct QuickSearchView: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: result.path))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 16, height: 16)
+                .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(result.displayName)
                     .font(.system(size: 12.5, weight: .semibold))
@@ -175,7 +195,7 @@ struct QuickSearchView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            Text(result.source.badge)
+            Text(result.kind == .application ? t(.quickLaunchBadge) : result.source.badge)
                 .font(.system(size: 8, weight: .semibold))
                 .tracking(0.5)
                 .padding(.horizontal, 4)
@@ -198,7 +218,19 @@ struct QuickSearchView: View {
         case .app: return .accentColor
         case .recent: return Color(nsColor: .secondaryLabelColor)
         case .finder: return .blue
+        case .application: return .green
         }
+    }
+
+    private var emptyResultsText: String {
+        if model.mode == .applications {
+            return model.query.isEmpty
+                ? t(.quickApplicationsEmpty)
+                : L10n.format(.quickApplicationsEmptySearchFormat, model.query)
+        }
+        return model.query.isEmpty
+            ? t(.quickEmptyNoResults)
+            : L10n.format(.quickEmptySearchFormat, model.query)
     }
 }
 
@@ -209,6 +241,7 @@ final class QuickSearchController {
     private var keyMonitor: Any?
     private var resignObserver: NSObjectProtocol?
     private var scanTask: Task<Void, Never>?
+    private var applicationScanTask: Task<Void, Never>?
     private var previousApp: NSRunningApplication?
     private(set) var isVisible = false
 
@@ -251,6 +284,7 @@ final class QuickSearchController {
         if let finderPath = finder?.path {
             scheduleScan(root: finderPath, depth: settings.quickSearchScanDepth, exclusions: exclusions)
         }
+        scheduleApplicationScan()
         let elapsed = (Date().timeIntervalSinceReferenceDate - started) * 1000
         Diagnostics.shared.log(String(format: "quick search show base=%d finder=%@ elapsed=%.1fms",
                                        base.count, finder?.path ?? "-", elapsed))
@@ -269,6 +303,8 @@ final class QuickSearchController {
         guard isVisible else { return }
         scanTask?.cancel()
         scanTask = nil
+        applicationScanTask?.cancel()
+        applicationScanTask = nil
         removeKeyMonitor()
         if let resignObserver {
             NotificationCenter.default.removeObserver(resignObserver)
@@ -321,13 +357,35 @@ final class QuickSearchController {
         }
     }
 
+    private func scheduleApplicationScan() {
+        applicationScanTask?.cancel()
+        model.beginScan()
+        applicationScanTask = Task { [weak self] in
+            let applications = await Task.detached(priority: .utility) {
+                QuickApplicationCatalog.scan()
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.model.finishScan(applications)
+            Diagnostics.shared.log("quick search application catalog count=\(applications.count)")
+        }
+    }
+
     private func activate(_ result: QuickResult) {
         hide()
-        if coordinator?.currentPanel != nil {
-            coordinator?.activate(path: result.path)
+        switch QuickSearchActivation.action(for: result, panelVisible: coordinator?.currentPanel != nil) {
+        case .launchApplication(let path):
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if let error {
+                    Diagnostics.shared.error("quick search launch app failed path=\(path): \(error.localizedDescription)")
+                }
+            }
+            Diagnostics.shared.log("quick search launch app path=\(path)")
+        case .jumpToPanel(let path):
+            coordinator?.activate(path: path)
             Diagnostics.shared.log("quick search jump path=\(result.path) source=\(result.source.badge)")
-        } else {
-            NSWorkspace.shared.open(URL(fileURLWithPath: result.path))
+        case .openInFinder(let path):
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
             Diagnostics.shared.log("quick search open Finder path=\(result.path) source=\(result.source.badge)")
         }
     }

@@ -45,5 +45,15 @@ enum QuickSearchSettingsTests {
             try expectEqual(state.planForHide(), "", "浮层关闭必须清空面板搜索框")
             try expectEqual(state.planForShow(), "", "重新打开前也要清空，避免残留过滤")
         }
+
+        suite.test("Finder sidebar import stays available when favorites are empty") {
+            let empty = FavoriteManagementActions.available(favoriteCount: 0)
+            try expect(empty.contains(.importFinderSidebar), "first Finder import must be reachable")
+            try expect(!empty.contains(.clearFavorites), "empty favorites have nothing to clear")
+
+            let populated = FavoriteManagementActions.available(favoriteCount: 2)
+            try expect(populated.contains(.importFinderSidebar), "additional Finder paths remain importable")
+            try expect(populated.contains(.clearFavorites), "clear is available with saved favorites")
+        }
     }
 }

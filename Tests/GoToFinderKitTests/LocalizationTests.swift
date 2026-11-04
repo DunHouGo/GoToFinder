@@ -50,5 +50,13 @@ enum LocalizationTests {
             try expect(L10n.t(.overlayLoading, language: .en).contains("Reading"), "英文加载态")
             try expect(L10n.t(.errorAccessibility, language: .zhHans).contains("辅助功能"), "中文错误")
         }
+
+        suite.test("quick search labels distinguish folder navigation from app launch") {
+            try expectEqual(L10n.t(.quickFoldersMode, language: .zhHans), "目录", "中文目录模式")
+            try expectEqual(L10n.t(.quickApplicationsMode, language: .zhHans), "App", "中文应用模式")
+            try expectEqual(L10n.t(.quickApplicationsMode, language: .en), "Apps", "英文应用模式")
+            try expectEqual(L10n.t(.quickLaunchBadge, language: .zhHans), "启动", "中文启动标记")
+            try expectEqual(L10n.t(.quickApplicationsEmpty, language: .en), "No matching apps", "英文空结果")
+        }
     }
 }

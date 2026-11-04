@@ -125,7 +125,9 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayBarPinCurrent, overlayBarCopyPath, overlayBarCloseOverlay
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
-    case quickPlaceholder
+    case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
+    case quickFoldersMode, quickApplicationsMode, quickLaunchBadge
+    case quickApplicationsEmpty, quickApplicationsEmptySearchFormat
     // 引导
     case onboardingTagline, onboardingIntro, onboardingAccessibilityDetail
     case onboardingInputDetail, onboardingPath, onboardingLocationChanged
@@ -384,8 +386,6 @@ public enum L10n {
         case .overlayFooterPanelDouble: return "单击选中 · 双击跳转 · ↑↓ 选择 · 输入即过滤 · Esc 清空/关闭"
         case .overlayFooterGlobalSingle: return "单击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
         case .overlayFooterGlobalDouble: return "单击选中 · 双击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
-        case .quickEmptyNoResults: return "没有匹配的目录"
-        case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
         case .overlayPlacement: return "浮层位置"
         case .overlayPlacementHelp: return "自动：优先贴到对话框下方；下方空间不足时贴到上方；上下都不够时回到侧栏。"
         case .placementAuto: return "自动"
@@ -398,10 +398,18 @@ public enum L10n {
         case .overlayBarPinCurrent: return "固定当前目录"
         case .overlayBarCopyPath: return "复制路径"
         case .overlayBarCloseOverlay: return "关闭浮层"
-        case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录。"
-        case .quickFooter: return "↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .quickEmptyNoResults: return "没有匹配的目录"
+        case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
+        case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
+        case .quickFooter: return "↑↓ 选择 · Return 打开或启动 · Esc 关闭"
         case .quickIndexing: return "索引中…"
-        case .quickPlaceholder: return "搜索目录…"
+        case .quickSearchFoldersPlaceholder: return "搜索目录…"
+        case .quickSearchAppsPlaceholder: return "搜索 App…"
+        case .quickFoldersMode: return "目录"
+        case .quickApplicationsMode: return "App"
+        case .quickLaunchBadge: return "启动"
+        case .quickApplicationsEmpty: return "没有匹配的 App"
+        case .quickApplicationsEmptySearchFormat: return "没有匹配“%@”的 App"
         case .onboardingTagline: return "让文件对话框记住你要去的地方"
         case .onboardingIntro: return "GoToFinder 需要两项系统权限。它不联网、不上传任何目录数据。"
         case .onboardingAccessibilityDetail: return "读取文件对话框，并把目录跳转过去。"
@@ -627,14 +635,6 @@ public enum L10n {
         case .overlayFooterPanelDouble: return "Click to select · double-click to jump · ↑↓ select · type to filter · Esc clear/close"
         case .overlayFooterGlobalSingle: return "Click to open this folder in Finder · ↑↓ select · Return open · Esc close"
         case .overlayFooterGlobalDouble: return "Click to select · double-click to open in Finder · ↑↓ select · Return open · Esc close"
-        case .quickEmptyNoResults: return "No matching folders"
-        case .quickEmptySearchFormat: return "No folders match “%@”"
-        case .quickScope: return "Scope: favorites / recent / app memory / Finder folder."
-        case .quickFooter: return "↑↓ select · Return open · Esc close"
-        case .quickIndexing: return "indexing…"
-        case .quickPlaceholder: return "Type to search folders…"
-        case .onboardingTagline: return "Make file dialogs remember where you want to go"
-        case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
         case .overlayPlacement: return "Overlay position"
         case .overlayPlacementHelp: return "Automatic: below the dialog when it fits; above when the bottom is blocked; the sidebar when neither fits."
         case .placementAuto: return "Automatic"
@@ -647,6 +647,20 @@ public enum L10n {
         case .overlayBarPinCurrent: return "Pin current folder"
         case .overlayBarCopyPath: return "Copy path"
         case .overlayBarCloseOverlay: return "Close overlay"
+        case .quickEmptyNoResults: return "No matching folders"
+        case .quickEmptySearchFormat: return "No folders match “%@”"
+        case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."
+        case .quickFooter: return "↑↓ select · Return open or launch · Esc close"
+        case .quickIndexing: return "indexing…"
+        case .quickSearchFoldersPlaceholder: return "Search folders…"
+        case .quickSearchAppsPlaceholder: return "Search apps…"
+        case .quickFoldersMode: return "Folders"
+        case .quickApplicationsMode: return "Apps"
+        case .quickLaunchBadge: return "LAUNCH"
+        case .quickApplicationsEmpty: return "No matching apps"
+        case .quickApplicationsEmptySearchFormat: return "No apps match “%@”"
+        case .onboardingTagline: return "Make file dialogs remember where you want to go"
+        case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
         case .onboardingAccessibilityDetail: return "Reads file dialogs and jumps them to a folder."
         case .onboardingInputDetail: return "Synthesizes ⌘⇧G and keystrokes."
         case .onboardingPath: return "System Settings → Privacy & Security → Accessibility / Input Monitoring."
