@@ -541,6 +541,15 @@ open -n --stdout /tmp/gtf-probe.out /Users/dunhou/dev/GoToFinder/dist/GoToFinder
 （实测 Hidden Bar 折叠时本项窗口在 `x=-4417`）；展开隐藏区或把 GoToFinder 加入其常显列表即可。
 图标本身有三级兜底：SF Symbol → 打包 `AppIcon`（18pt template）→ 文字 `GF`。
 
+菜单栏槽位由系统与菜单栏管理工具决定，应用无法强制位置。若不想改 Hidden Bar/Bartender 配置，
+可在 设置 → 通用 → **在 Dock 中显示** 打开 Dock 入口（默认关闭）：立即切换
+`activationPolicy` 为 `.regular`，⌘Tab 可切，Dock 图标点击会打开设置页；关闭即恢复 `.accessory`。
+该开关持久化在 `showInDock`；也可命令行设置：
+
+```bash
+defaults write com.gotofinder.app showInDock -bool true
+```
+
 ### 端到端耗时基准（`--bench-panels`）
 
 ```bash

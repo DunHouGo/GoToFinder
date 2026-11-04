@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage("quickSearchScanDepth") private var quickSearchScanDepth = 1
     @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
+    @AppStorage("showInDock") private var showInDock = false
     @AppStorage("diagnosticsEnabled") private var diagnosticsEnabled = true
     @AppStorage("historyRetentionDays") private var retentionDays = 30
 
@@ -54,6 +55,7 @@ struct SettingsView: View {
     var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
     var loadGlobalOverlayHotKeyStatus: () -> String
+    var onSetShowInDock: (Bool) -> Void
     var initialTab: SettingsTab = .general
     var initialBehaviorTab: Int = 0
 
@@ -176,6 +178,9 @@ struct SettingsView: View {
                     }
                 }
 
+                Toggle(t(.showInDock), isOn: dockBinding)
+                    .help(t(.showInDockHelp))
+
                 LabeledContent(t(.versionLabel), value: appVersion)
             }
         }
@@ -192,6 +197,17 @@ struct SettingsView: View {
                 languageRaw = newValue
                 // 让菜单栏与浮层立即重建；onChange 也会补发一次，重复通知无副作用。
                 NotificationCenter.default.post(name: L10n.didChangeNotification, object: nil)
+            }
+        )
+    }
+
+    /// 菜单栏图标可能被 Hidden Bar/Bartender 折叠；Dock 是可立即生效的可靠入口。
+    private var dockBinding: Binding<Bool> {
+        Binding(
+            get: { showInDock },
+            set: { enabled in
+                showInDock = enabled
+                onSetShowInDock(enabled)
             }
         )
     }

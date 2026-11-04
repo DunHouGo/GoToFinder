@@ -52,6 +52,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case behaviorJump, behaviorSearch
     case language, languageHelp, followSystem, chinese, english
     case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled, loginFailed
+    case showInDock, showInDockHelp
     case openLoginItems, loginStatusFormat, versionLabel
     case autoJump, autoJumpHelp, targetPriority, freshnessFormat
     case clickMode, addressBar, addressBarHelp
@@ -210,6 +211,8 @@ public enum L10n {
         case .english: return "English"
         case .launchAtLogin: return "登录时启动"
         case .launchAtLoginHelp: return "使用 SMAppService，需要 App 位于 /Applications。"
+        case .showInDock: return "在 Dock 中显示"
+        case .showInDockHelp: return "菜单栏图标被 Hidden Bar/Bartender 折叠时，可从 Dock 或 ⌘Tab 进入；立即生效。"
         case .loginEnabled: return "已启用"
         case .loginDisabled: return "未启用"
         case .loginFailed: return "注册失败"
@@ -435,6 +438,8 @@ public enum L10n {
         case .english: return "English"
         case .launchAtLogin: return "Launch at login"
         case .launchAtLoginHelp: return "Uses SMAppService; the app must live in /Applications."
+        case .showInDock: return "Show in Dock"
+        case .showInDockHelp: return "Use the Dock or ⌘Tab when a menu bar tool folds the icon away. Applies immediately."
         case .loginEnabled: return "Enabled"
         case .loginDisabled: return "Disabled"
         case .loginFailed: return "Registration failed"

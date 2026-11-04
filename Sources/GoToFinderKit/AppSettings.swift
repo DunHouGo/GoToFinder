@@ -100,6 +100,13 @@ public struct AppSettings {
         nonmutating set { defaults.set(min(max(newValue, 1), 3), forKey: "quickSearchScanDepth") }
     }
 
+    /// 是否常驻 Dock。默认关闭；开启后 activationPolicy 变为 `.regular`，
+    /// 菜单栏图标被第三方工具折叠时仍可从 Dock / Cmd+Tab 进入。
+    public var showInDock: Bool {
+        get { defaults.object(forKey: "showInDock") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "showInDock") }
+    }
+
     /// 诊断日志开关。默认开启；关闭后不再写 `~/Library/Logs/GoToFinder`。
     public var diagnosticsEnabled: Bool {
         get { defaults.object(forKey: "diagnosticsEnabled") as? Bool ?? true }

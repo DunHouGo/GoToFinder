@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var testPanel: NSOpenPanel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        applyActivationPolicy(for: AppSettings().showInDock)
         installCrashHandler()
 
         // 截图/自动化入口：--language=zhHans|en 固定界面语言；
@@ -101,6 +101,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.stop()
+    }
+
+    /// Dock 入口：菜单栏图标被第三方工具折叠时的可靠替代。
+    /// 默认 `.accessory`（只在菜单栏）；开启 Show in Dock 后变 `.regular`，Cmd+Tab 可切。
+    private func applyActivationPolicy(for showInDock: Bool) {
+        let activation = DockVisibilityPolicy.activation(for: showInDock)
+        switch activation {
+        case .regular: NSApp.setActivationPolicy(.regular)
+        case .accessory: NSApp.setActivationPolicy(.accessory)
+        }
+        if showInDock { NSApp.activate(ignoringOtherApps: true) }
+        Diagnostics.shared.log("activation policy=\(activation.rawValue) showInDock=\(showInDock)")
+    }
+
+    /// Dock 图标被点击且没有窗口时，打开设置页，保证 Dock 入口可落地。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { openSettings() }
+        return true
     }
 
     private func installStatusItem() {
@@ -399,6 +417,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             },
             loadGlobalOverlayHotKeyStatus: { [weak self] in
                 self?.coordinator?.globalOverlayHotKeyStatusText() ?? ""
+            },
+            onSetShowInDock: { [weak self] enabled in
+                self?.applyActivationPolicy(for: enabled)
             },
             initialTab: initialSettingsTab,
             initialBehaviorTab: CommandLine.arguments.contains("--behavior-tab=search") ? 1 : 0

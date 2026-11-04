@@ -96,6 +96,19 @@ enum SettingsDefaultsTests {
             try expectEqual(settings.diagnosticsEnabled, false, "logging toggle persists")
         }
 
+        // 菜单栏图标可能被 Hidden Bar/Bartender 折叠到屏幕外，Dock 是用户可选的可靠入口。
+        suite.test("show in dock defaults off, persists, and maps to the right activation policy") {
+            let defaults = UserDefaults(suiteName: "gtf-dock-\(UUID().uuidString)")!
+            let settings = AppSettings(defaults: defaults)
+            try expectEqual(settings.showInDock, false, "default off")
+            settings.showInDock = true
+            try expectEqual(settings.showInDock, true, "toggle persists")
+            try expectEqual(DockVisibilityPolicy.activation(for: settings.showInDock),
+                            .regular, "dock on → regular")
+            try expectEqual(DockVisibilityPolicy.activation(for: false),
+                            .accessory, "dock off → accessory")
+        }
+
         suite.test("history retention defaults to 30 days and clamps") {
             let defaults = UserDefaults(suiteName: "gtf-retention-\(UUID().uuidString)")!
             let settings = AppSettings(defaults: defaults)
