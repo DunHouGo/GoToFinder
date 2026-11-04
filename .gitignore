@@ -68,3 +68,4 @@ dist/
 *.zip
 *.log
 *.png
+.swiftpm/

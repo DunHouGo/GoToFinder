@@ -2,6 +2,8 @@
 
 Quickly jump between folders in macOS. 一个菜单栏工具：在任意 App 的 Open/Save 面板旁挂一条非激活浮层，默认**单击直接跳转**（可切换为“单击选中 · 双击跳转”，或关闭浮层），跳到收藏 / 最近 / 该 App 上次使用的目录。
 
+用户指南：[中文](readme-cn.md) · [English](readme-en.md)
+
 > 完整的产品规划、竞品拆解、权限矩阵与实测记录见
 > [2026-11-03/gotofinder-plan/outputs/GoToFinder-功能规划.md](2026-11-03/gotofinder-plan/outputs/GoToFinder-功能规划.md)。
 
@@ -68,6 +70,9 @@ swift build -c release --product GoToFinder     # release
 ./Scripts/build_app.sh                          # 组装 .app（含图标）+ 签名 + DMG + zip
 ./Scripts/build_app.sh --debug                  # 用 debug 产物组装
 ./Scripts/build_app.sh --skip-dmg               # 只要 .app 和 zip
+./Scripts/build_install.sh                      # Release 构建并替换 /Applications 安装版
+./Scripts/build_install.sh --debug --launch     # Debug 构建、安装并启动
+./Scripts/build_install.sh --dmg                # 同时生成 DMG
 ```
 
 如果机器上装了 Xcode，可以在 Finder 里双击 `Package.swift`，或在终端执行 `open Package.swift` 用 Xcode 打开；但构建与打包仍以这里的 SwiftPM 命令为准。
@@ -407,7 +412,8 @@ t=+2848ms jump confirmed target="/Users/dunhou/gtf-verify/B" panelDir="/Users/du
   （只有搜索框/滚动条等），写入后 `navigated=false`；面板窗口的 `AXDocument`/`AXURL` 不可写。所以必须走 ⌘⇧G。
 - **Return 曾被自己的浮层吞掉**：`--probe-key-tap` 输出 `tapSwallowsUnmarkedReturn=true passesMarkedReturn=true`。
   现在跳转引擎发出的按键都带 `CGEventPoster.syntheticMarker`，浮层的 CGEvent tap 识别后放行。
-- 表单可见时间：⌘⇧G → Return 约 200ms（写入回读确认后只等 40ms），比之前 120ms 等待更短。
+- 关闭“跳转时显示地址栏”时，表单出现后的前 6 次检测每次间隔 15ms；明确聚焦的 `PathTextField` 单次确认即可写入，回读成功后等待 20ms 即提交。若字段状态不明确，继续稳定性检测并保留原有超时兜底。
+- 显式开启“跳转时显示地址栏”时，保留 75ms 轮询、连续两次稳定确认和 40ms 提交缓冲。
 - Go to Folder 表单在 macOS 15.8 **不以独立 AXSheet 暴露**（但保存面板本身是 AXSheet），
   因此“表单是否还在”以“焦点是否落在 PathTextField”判断；保存面板的目录用 `where popup` 显示名确认。
 
