@@ -560,18 +560,30 @@ final class AppCoordinator {
     }
 
     private func jump(_ item: FolderSuggestion) {
-        guard let panel = tracker.current else {
+        let permissions = currentPermissions
+        let panel = tracker.current
+        switch JumpAdmissionPolicy.decide(isMissing: item.isMissing,
+                                          hasPanel: panel != nil,
+                                          canJump: permissions.canJump) {
+        case .noPanel:
             overlay.showFailure(message: L10n.t(.overlayFailureClosed), path: item.path, retryable: false)
             return
-        }
-        let permissions = currentPermissions
-        guard permissions.canJump else {
+        case .missing:
+            // 失效收藏（例如删除目录后按 ⌃1）不能先写路径再等超时；直接降级提示。
+            Diagnostics.shared.log("jump blocked: missing directory path=\(item.path)")
+            overlay.showFailure(message: L10n.format(.overlayUnavailableFormat, item.displayName),
+                                path: item.path, retryable: false)
+            return
+        case .readOnly:
             let message = permissionReadOnlyMessage(permissions)
             Diagnostics.shared.log("jump blocked: permissions missing "
                 + "ax=\(permissions.accessibility) postEvent=\(permissions.postEvent) path=\(item.path)")
             overlay.setReadOnly(message: message)
             return
+        case .allowed:
+            break
         }
+        guard let panel else { return }
         // 新请求立即作废所有在途请求；旧请求的失败不会再弹给用户。
         let token = jumpGate.begin()
         let gate = jumpGate
