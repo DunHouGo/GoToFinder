@@ -120,6 +120,14 @@ if arguments.contains("--probe-hotkeys") {
     exit(FinderProbe.run())
 } else if arguments.contains("--probe-finder-sidebar") {
     exit(FinderSidebarProbe.run())
+} else if arguments.contains("--probe-panel-sidebar") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await PanelSidebarProbe.run()
+        exit(code)
+    }
+    application.run()
 } else if arguments.contains("--dump-memory") {
     exit(MemoryDump.run())
 } else if arguments.contains("--dump-favorites") {

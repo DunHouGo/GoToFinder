@@ -57,18 +57,30 @@ public enum SidebarSelector {
 
     /// 在面板侧边栏里选中与名称匹配的行。
     /// 返回值只代表“选中动作已发出”，目录是否真的变了必须由调用方复核。
+    /// 传入 `target` 后先过 `ZeroFormCoverage`：同名多行（不同父目录）直接判不可用，
+    /// 避免先选错行再回退表单。
     public static func selectRow(matching names: [String],
-                                 panel: PanelInfo) -> (selected: Bool, label: String?) {
+                                 panel: PanelInfo,
+                                 target: String? = nil) -> (selected: Bool, label: String?) {
         guard let window = panelWindow(for: panel) else { return (false, nil) }
         guard let outline = findOutline(in: window, depth: 0, budget: 60) else { return (false, nil) }
+        var matches: [(element: AXUIElement, label: String)] = []
         for row in AXSupport.children(outline) {
             guard AXSupport.string(row, kAXRoleAttribute as String) == "AXRow",
                   let label = firstStaticTextValue(in: row), names.contains(label) else { continue }
-            let rc = AXUIElementSetAttributeValue(row, kAXSelectedAttribute as CFString,
-                                                  kCFBooleanTrue).rawValue
-            return (rc == 0, label)
+            matches.append((row, label))
         }
-        return (false, nil)
+        if let target {
+            let entries = matches.map { PanelSidebarEntry(name: $0.label, path: nil) }
+            guard ZeroFormCoverage.decide(entries: entries, target: target,
+                                          candidateNames: names).usesZeroForm else {
+                return (false, nil)
+            }
+        }
+        guard let match = matches.first else { return (false, nil) }
+        let rc = AXUIElementSetAttributeValue(match.element, kAXSelectedAttribute as CFString,
+                                              kCFBooleanTrue).rawValue
+        return (rc == 0, match.label)
     }
 
     private static func panelWindow(for panel: PanelInfo) -> AXUIElement? {

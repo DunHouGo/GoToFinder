@@ -309,7 +309,7 @@ public final class DialogJumper {
         //    Finder 侧边栏收藏即使不是标准位置也先试侧边栏：同名目录通常在面板侧边栏里。
         if !settings.jumpShowsAddressBar, preferSidebar || SidebarSelector.isCandidate(path) {
             let names = SidebarSelector.displayNames(for: path)
-            let selection = SidebarSelector.selectRow(matching: names, panel: panel)
+            let selection = SidebarSelector.selectRow(matching: names, panel: panel, target: path)
             if selection.selected {
                 log("sidebar select label=\"\(selection.label ?? "-")\" (zero-form names=\(names))")
                 await wait(0.15)

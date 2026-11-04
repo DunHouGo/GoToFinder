@@ -518,28 +518,52 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    /// 完全磁盘访问：只能去系统设置勾选，没有“请求”按钮；状态行给真实错误码。
+    /// “文件与文件夹访问（可选）”：三态 + 代价/收益，不把可选权限写成必选项。
     private var fdaPermissionRow: some View {
-        let text = fdaStatus.text(language: language)
-        return HStack(spacing: 10) {
-            Image(systemName: fdaStatus.isGranted ? "checkmark.circle.fill"
-                    : "exclamationmark.triangle.fill")
-                .foregroundStyle(fdaStatus.isGranted ? Color.green : Color.orange)
-            Text(t(.permissionsFullDiskAccess))
-            Text(text.detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+        let status = FilesAndFoldersStatus.detect(fdaStatus)
+        let text = status.text(language: language)
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: iconName(for: status))
+                .foregroundStyle(iconColor(for: status))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t(.permissionsFilesAndFolders))
+                Text(text.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                Text(text.note)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
             Spacer()
             Text(text.status)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Button(t(.permissionsSettingsButton)) {
-                if let url = URL(string: FinderSidebarPolicy.openSettingsURL) {
-                    NSWorkspace.shared.open(url)
+            if status.showsSettingsButton {
+                Button(t(.permissionsSettingsButton)) {
+                    if let url = URL(string: FinderSidebarPolicy.openSettingsURL) {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
+                .controlSize(.small)
             }
-            .controlSize(.small)
+        }
+    }
+
+    private func iconName(for status: FilesAndFoldersStatus) -> String {
+        switch status {
+        case .granted: return "checkmark.circle.fill"
+        case .notGranted: return "exclamationmark.triangle.fill"
+        case .unknown: return "questionmark.circle.fill"
+        }
+    }
+
+    private func iconColor(for status: FilesAndFoldersStatus) -> Color {
+        switch status {
+        case .granted: return .green
+        case .notGranted: return .orange
+        case .unknown: return .secondary
         }
     }
 
