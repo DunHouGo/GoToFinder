@@ -16,16 +16,45 @@ public enum SidebarAttemptPolicy {
 /// 零表单跳转：Open/Save 面板的侧边栏是 `AXOutline`，把目标位置对应的行设为
 /// `AXSelected=true` 就能直接切换面板目录（实测 rc=0 且目录随即改变），不需要 ⌘⇧G 表单。
 public enum SidebarSelector {
+    /// 同名多行时的候选：名称 + 已解析出的路径（可能为 nil）。
+    public struct Candidate: Equatable, Sendable {
+        public let label: String
+        public let path: String?
+
+        public init(label: String, path: String?) {
+            self.label = label
+            self.path = path
+        }
+    }
+
     public struct Selection: Equatable {
         public let selected: Bool
         public let label: String?
         public let reason: String
+        /// 同名多行时由调用方逐行试探；命中即停，全部失败才回退表单。
+        public let candidates: [Candidate]
 
-        public init(selected: Bool, label: String?, reason: String) {
+        public init(selected: Bool, label: String?, reason: String,
+                    candidates: [Candidate] = []) {
             self.selected = selected
             self.label = label
             self.reason = reason
+            self.candidates = candidates
         }
+    }
+
+    /// 只探查侧边栏是否就绪（不选行）：面板窗口/outline 未建好时返回 `.notReady`，
+    /// outline 存在但没有行时返回 `.noRows`。用于跳转前的短轮询，避免误回退表单。
+    public static func rowsProbe(panel: PanelInfo) -> SidebarProbe {
+        guard let window = panelWindow(for: panel) else { return .notReady }
+        guard let outline = findOutline(in: window, depth: 0, budget: 60) else { return .notReady }
+        let rows = rowElements(in: outline)
+        guard !rows.isEmpty else { return .noRows }
+        return .rows(rows.map { row in
+            PanelSidebarEntry(name: firstStaticTextValue(in: row) ?? "",
+                              path: nil,
+                              selectable: AXSupport.isSettable(kAXSelectedAttribute as String, row))
+        })
     }
 
     /// 目标在侧边栏可能显示的本地化名称（系统语言决定，例如 桌面 / 文稿 / 下载）。
@@ -66,7 +95,7 @@ public enum SidebarSelector {
         guard let outline = findOutline(in: window, depth: 0, budget: 60) else {
             return Selection(selected: false, label: nil, reason: "formFallback/noSidebar")
         }
-        let rows = AXSupport.children(outline).compactMap { row -> SidebarRow? in
+        let rows = rowElements(in: outline).compactMap { row -> SidebarRow? in
             guard AXSupport.string(row, kAXRoleAttribute as String) == "AXRow",
                   let label = firstStaticTextValue(in: row) else { return nil }
             return SidebarRow(element: row, label: label,
@@ -82,6 +111,10 @@ public enum SidebarSelector {
         let resolvedRows = nameMatches.map { row in
             (row: row, path: resolvePath(of: row.element))
         }
+        // 可逐行试探的候选：路径已知的排前面，名称匹配行全部纳入。
+        let candidates = resolvedRows.filter(\.row.selectable).map { hit in
+            Candidate(label: hit.row.label, path: hit.path)
+        }
 
         if let target {
             let entries = resolvedRows.map { hit in
@@ -93,11 +126,15 @@ public enum SidebarSelector {
                 if let hit = resolvedRows.first(where: { hit in
                     hit.row.selectable && (hit.path.map { PathCanonical.isSame($0, target) } ?? false)
                 }) {
-                    return select(hit.row, reason: decision.reasonText)
+                    return select(hit.row, reason: decision.reasonText, candidates: candidates)
                 }
                 // 只有名称可依据：选唯一的那个可写行，结果仍由调用方复核 panelDir。
                 if nameMatches.count == 1, let only = nameMatches.first, only.selectable {
-                    return select(only, reason: decision.reasonText)
+                    return select(only, reason: decision.reasonText, candidates: candidates)
+                }
+                // 同名多行：先选第一行，调用方按 candidates 逐行试探。
+                if let first = nameMatches.first(where: \.selectable) {
+                    return select(first, reason: decision.reasonText, candidates: candidates)
                 }
                 return Selection(selected: false, label: nil, reason: "formFallback/ambiguousName")
             }
@@ -106,7 +143,8 @@ public enum SidebarSelector {
                 guard row.selectable, let path = resolvePath(of: row.element) else { return false }
                 return PathCanonical.isSame(path, target)
             }) {
-                return select(hit, reason: "zeroForm/pathMatch(AXURL)")
+                return select(hit, reason: "zeroForm/pathMatch(AXURL)",
+                              candidates: [Candidate(label: hit.label, path: target)])
             }
             return Selection(selected: false, label: nil, reason: decision.reasonText)
         }
@@ -116,7 +154,39 @@ public enum SidebarSelector {
                              reason: nameMatches.isEmpty ? "formFallback/notListed"
                                  : "formFallback/ambiguousName")
         }
-        return select(only, reason: "zeroForm/uniqueNameUnverified")
+        return select(only, reason: "zeroForm/uniqueNameUnverified", candidates: candidates)
+    }
+
+    /// 按候选（名称 + 可选路径）重新定位并选中一行；用于同名多行逐行试探。
+    public static func selectCandidate(_ candidate: Candidate, panel: PanelInfo) -> Selection {
+        guard let window = panelWindow(for: panel) else {
+            return Selection(selected: false, label: nil, reason: "formFallback/noPanelWindow")
+        }
+        guard let outline = findOutline(in: window, depth: 0, budget: 60) else {
+            return Selection(selected: false, label: nil, reason: "formFallback/noSidebar")
+        }
+        let rows = rowElements(in: outline).compactMap { row -> SidebarRow? in
+            guard AXSupport.string(row, kAXRoleAttribute as String) == "AXRow",
+                  let label = firstStaticTextValue(in: row),
+                  label.lowercased() == candidate.label.lowercased() else { return nil }
+            return SidebarRow(element: row, label: label,
+                              selectable: AXSupport.isSettable(kAXSelectedAttribute as String, row))
+        }
+        let matches = candidate.path.map { path in
+            rows.filter { row in
+                row.selectable && (resolvePath(of: row.element).map { PathCanonical.isSame($0, path) } ?? false)
+            }
+        } ?? rows
+        guard let chosen = matches.first(where: \.selectable) else {
+            return Selection(selected: false, label: candidate.label, reason: "formFallback/notSelectable")
+        }
+        return select(chosen, reason: "zeroForm/uniqueNameUnverified", candidates: [candidate])
+    }
+
+    private static func rowElements(in outline: AXUIElement) -> [AXUIElement] {
+        AXSupport.children(outline).filter {
+            AXSupport.string($0, kAXRoleAttribute as String) == "AXRow"
+        }
     }
 
     private struct SidebarRow {
@@ -125,13 +195,15 @@ public enum SidebarSelector {
         let selectable: Bool
     }
 
-    private static func select(_ row: SidebarRow, reason: String) -> Selection {
+    private static func select(_ row: SidebarRow, reason: String,
+                               candidates: [Candidate] = []) -> Selection {
         guard row.selectable else {
             return Selection(selected: false, label: row.label, reason: "formFallback/notSelectable")
         }
         let rc = AXUIElementSetAttributeValue(row.element, kAXSelectedAttribute as CFString,
                                               kCFBooleanTrue).rawValue
-        return Selection(selected: rc == 0, label: row.label, reason: reason)
+        return Selection(selected: rc == 0, label: row.label, reason: reason,
+                         candidates: candidates)
     }
 
 

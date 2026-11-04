@@ -172,6 +172,10 @@ public struct CGEventPoster: JumpEventPoster {
         post(31, flags: [.maskCommand])
     }
 
+    public func pressCommandS() -> Bool {
+        post(1, flags: [.maskCommand])
+    }
+
     public func pressReturn() -> Bool {
         post(36, flags: [])
     }
@@ -312,15 +316,85 @@ public final class DialogJumper {
         //    白名单已移除：用户自己加进 Finder 侧边栏的目录也必须能被识别。
         if SidebarAttemptPolicy.shouldTrySidebar(jumpShowsAddressBar: settings.jumpShowsAddressBar) {
             let names = SidebarSelector.displayNames(for: path)
+            let appKey = panel.bundleID.isEmpty ? panel.appName : panel.bundleID
+
+            /// 侧边栏选中后目录变化是异步的：轮询到命中或超时，避免“刚好慢一点”就误回退表单。
+            func waitForPanelDir(maxWaitMs: Int = 400) async -> (hit: Bool, dir: String?) {
+                var waited = 0
+                var last: String?
+                while waited <= maxWaitMs {
+                    await wait(0.05)
+                    waited += 50
+                    if let directory = panelDirectory(panel) {
+                        last = directory
+                        if PathCanonical.isSame(directory, path) { return (true, directory) }
+                    }
+                }
+                return (false, last)
+            }
+
+            // 先查学习缓存：曾经验证过的 label → 目录，同 App 同 label 直接走零表单。
+            let learnedLabel = names.first { name in
+                guard let learned = SidebarLabelCacheStore.shared.lookup(app: appKey, label: name)
+                else { return false }
+                return PathCanonical.isSame(learned, path)
+            }
+            if let learnedLabel {
+                let learnedSelection = SidebarSelector.selectRow(matching: [learnedLabel],
+                                                                 panel: panel, target: path)
+                if learnedSelection.selected {
+                    log("sidebar select label=\"\(learnedLabel)\" reason=zeroForm/learned")
+                    let reached = await waitForPanelDir()
+                    if reached.hit {
+                        SidebarLabelCacheStore.shared.learn(app: appKey, label: learnedLabel,
+                                                            path: path)
+                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(reached.dir ?? "-")\" learned=true")
+                        return .success(())
+                    }
+                    log("sidebar learned label did not reach target readback=\"\(reached.dir ?? "-")\" -> normal path")
+                }
+            }
+
+            // AX 树可能还没建好：短轮询到行出现（≤400ms），就绪后的失败才回退表单。
+            let readiness = await SidebarReadiness.waitForRows(
+                read: { SidebarSelector.rowsProbe(panel: panel) },
+                sleep: { ms in await wait(Double(ms) / 1000) },
+                nowMs: { Int(CFAbsoluteTimeGetCurrent() * 1000) })
+            log("sidebar ready wait=\(readiness.waitedMs)ms hit=\(readiness.rowsAvailable)")
+
             let selection = SidebarSelector.selectRow(matching: names, panel: panel, target: path)
             if selection.selected {
-                log("sidebar select label=\"\(selection.label ?? "-")\" reason=\(selection.reason) names=\(names)")
-                await wait(0.15)
-                if let directory = panelDirectory(panel),
-                   PathCanonical.isSame(directory, path) {
-                    log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(directory)\"")
-                    return .success(())
+                let candidates = selection.candidates.isEmpty
+                    ? [SidebarSelector.Candidate(label: selection.label ?? "", path: nil)]
+                    : selection.candidates
+                var reachedTarget = false
+                for (index, candidate) in candidates.prefix(SidebarCandidateTrial.maxRows).enumerated() {
+                    let attempt: SidebarSelector.Selection
+                    if index == 0 {
+                        attempt = selection
+                        log("sidebar select label=\"\(selection.label ?? "-")\" reason=\(selection.reason) names=\(names)")
+                    } else {
+                        attempt = SidebarSelector.selectCandidate(candidate, panel: panel)
+                        guard attempt.selected else {
+                            log("sidebar candidate \(index + 1) not selectable label=\"\(candidate.label)\"")
+                            continue
+                        }
+                        log("sidebar candidate \(index + 1)/\(candidates.count) label=\"\(candidate.label)\" reason=\(attempt.reason)")
+                    }
+                    guard attempt.selected else { continue }
+                    let reached = await waitForPanelDir()
+                    if reached.hit {
+                        if !candidate.label.isEmpty {
+                            SidebarLabelCacheStore.shared.learn(app: appKey, label: candidate.label,
+                                                                path: path)
+                        }
+                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(reached.dir ?? "-")\"")
+                        reachedTarget = true
+                        break
+                    }
+                    log("sidebar candidate \(index + 1) did not reach target readback=\"\(reached.dir ?? "-")\"")
                 }
+                if reachedTarget { return .success(()) }
                 log("sidebar select did not reach target -> fallback to ⌘⇧G")
             } else {
                 log("sidebar skip reason=\(selection.reason) target=\"\(path)\" names=\(names) -> fallback to ⌘⇧G")
