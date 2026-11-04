@@ -398,6 +398,7 @@ public struct OverlayView: View {
                     if model.isSearching {
                         section("RESULTS", items: sections.favorites)
                     } else {
+                        section("FINDER SIDEBAR", items: sections.finderSidebar)
                         section("FAVORITES", items: sections.favorites)
                         section("THIS APP", items: sections.app)
                         section("RECENT", items: sections.recent)
@@ -802,6 +803,7 @@ public struct OverlayView: View {
         case .favorite: return .orange
         case .app: return .accentColor
         case .recent: return Color(nsColor: .secondaryLabelColor)
+        case .finderSidebar: return .blue
         }
     }
 

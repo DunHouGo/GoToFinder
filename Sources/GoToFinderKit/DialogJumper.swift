@@ -281,6 +281,7 @@ public final class DialogJumper {
     }
 
     public func jump(to path: String, panel: PanelInfo,
+                     preferSidebar: Bool = false,
                      shouldAbort once: (@Sendable () -> Bool)? = nil) async -> Result<Void, JumpFailure> {
         let isAborted = once ?? shouldAbort
         started = CFAbsoluteTimeGetCurrent()
@@ -305,7 +306,8 @@ public final class DialogJumper {
         if let aborted = abortIfSuperseded(isAborted) { return aborted }
 
         // 2. 标准位置先走侧边栏零表单（完全不弹地址栏）；其它目录才用 ⌘⇧G 表单。
-        if !settings.jumpShowsAddressBar, SidebarSelector.isCandidate(path) {
+        //    Finder 侧边栏收藏即使不是标准位置也先试侧边栏：同名目录通常在面板侧边栏里。
+        if !settings.jumpShowsAddressBar, preferSidebar || SidebarSelector.isCandidate(path) {
             let names = SidebarSelector.displayNames(for: path)
             let selection = SidebarSelector.selectRow(matching: names, panel: panel)
             if selection.selected {

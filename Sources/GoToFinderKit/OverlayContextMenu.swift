@@ -37,9 +37,10 @@ public enum OverlayContextMenu {
     public static func actions(for item: FolderSuggestion) -> [OverlayContextAction] {
         var actions: [OverlayContextAction] = [
             item.isFavorite ? .unpin : .pin,
-            .removeFromRecent,
-            .copyPath,
         ]
+        // Finder 侧边栏条目不是“最近访问”记录，删它只会是空操作。
+        if !item.isFinderSidebar { actions.append(.removeFromRecent) }
+        actions.append(.copyPath)
         if !item.isMissing { actions.append(.revealInFinder) }
         actions.append(.settings)
         return actions

@@ -107,6 +107,12 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue, forKey: "showInDock") }
     }
 
+    /// 浮层里是否显示 FINDER SIDEBAR 分组（Finder 侧边栏收藏）。默认开。
+    public var showFinderSidebar: Bool {
+        get { defaults.object(forKey: "showFinderSidebar") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "showFinderSidebar") }
+    }
+
     /// 诊断日志开关。默认开启；关闭后不再写 `~/Library/Logs/GoToFinder`。
     public var diagnosticsEnabled: Bool {
         get { defaults.object(forKey: "diagnosticsEnabled") as? Bool ?? true }

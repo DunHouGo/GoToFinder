@@ -17,6 +17,7 @@ struct SettingsView: View {
     @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
+    @AppStorage("showFinderSidebar") private var showFinderSidebar = true
     @AppStorage("diagnosticsEnabled") private var diagnosticsEnabled = true
     @AppStorage("historyRetentionDays") private var retentionDays = 30
 
@@ -25,6 +26,7 @@ struct SettingsView: View {
     @State private var axTrusted = Permissions.accessibilityTrusted
     @State private var postEventTrusted = Permissions.postEventTrusted
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var fdaStatus: FDAStatus = .unknown
     @State private var quickHotKeyStatus = ""
     @State private var overlayHotKeyStatus = ""
     @State private var note: String?
@@ -55,6 +57,8 @@ struct SettingsView: View {
     var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
     var loadGlobalOverlayHotKeyStatus: () -> String
+    /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
+    var loadFDAStatus: () -> FDAStatus = { .unknown }
     var onSetShowInDock: (Bool) -> Void
     var initialTab: SettingsTab = .general
     var initialBehaviorTab: Int = 0
@@ -101,6 +105,7 @@ struct SettingsView: View {
         .onReceive(ticker) { _ in
             axTrusted = Permissions.accessibilityTrusted
             postEventTrusted = Permissions.postEventTrusted
+            fdaStatus = loadFDAStatus()
             refreshLoginItem()
             refreshHotKeys()
         }
@@ -180,6 +185,9 @@ struct SettingsView: View {
 
                 Toggle(t(.showInDock), isOn: dockBinding)
                     .help(t(.showInDockHelp))
+
+                Toggle(t(.showFinderSidebar), isOn: $showFinderSidebar)
+                    .help(t(.showFinderSidebarHelp))
 
                 LabeledContent(t(.versionLabel), value: appVersion)
             }
@@ -504,9 +512,35 @@ struct SettingsView: View {
                               action: { _ = Permissions.requestPostEventPrompt() },
                               openSettings: { Permissions.openInputMonitoringSettings() })
                     .help(t(.permissionsHelp))
+                fdaPermissionRow
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// 完全磁盘访问：只能去系统设置勾选，没有“请求”按钮；状态行给真实错误码。
+    private var fdaPermissionRow: some View {
+        let text = fdaStatus.text(language: language)
+        return HStack(spacing: 10) {
+            Image(systemName: fdaStatus.isGranted ? "checkmark.circle.fill"
+                    : "exclamationmark.triangle.fill")
+                .foregroundStyle(fdaStatus.isGranted ? Color.green : Color.orange)
+            Text(t(.permissionsFullDiskAccess))
+            Text(text.detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer()
+            Text(text.status)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button(t(.permissionsSettingsButton)) {
+                if let url = URL(string: FinderSidebarPolicy.openSettingsURL) {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .controlSize(.small)
+        }
     }
 
     private func permissionRow(title: String, detail: String, granted: Bool,

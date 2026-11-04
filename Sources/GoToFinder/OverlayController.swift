@@ -430,7 +430,8 @@ final class OverlayController {
         let sections = model.sections
         var starts: [Int] = []
         var offset = 0
-        for group in [sections.favorites, sections.app, sections.recent] where !group.isEmpty {
+        for group in [sections.finderSidebar, sections.favorites, sections.app, sections.recent]
+        where !group.isEmpty {
             starts.append(offset)
             offset += group.count
         }

@@ -118,6 +118,8 @@ if arguments.contains("--probe-hotkeys") {
     exit(WatchFinder.run(duration: duration))
 } else if arguments.contains("--probe-finder") {
     exit(FinderProbe.run())
+} else if arguments.contains("--probe-finder-sidebar") {
+    exit(FinderSidebarProbe.run())
 } else if arguments.contains("--dump-memory") {
     exit(MemoryDump.run())
 } else if arguments.contains("--dump-favorites") {

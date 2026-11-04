@@ -71,10 +71,13 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
     public let isMissing: Bool
     /// 该 App 自己的访问次数：frecency 同分时用它做第二排序键。
     public let appVisitCount: Int
+    /// 来自 Finder 侧边栏收藏（不是 GoToFinder 自己的收藏）。
+    public let isFinderSidebar: Bool
 
     public init(id: Int64, path: String, displayName: String, score: Double,
                 visitCount: Int, lastVisited: Date?, isFavorite: Bool,
-                isAppMemory: Bool, isMissing: Bool, appVisitCount: Int = 0) {
+                isAppMemory: Bool, isMissing: Bool, appVisitCount: Int = 0,
+                isFinderSidebar: Bool = false) {
         self.id = id
         self.path = path
         self.displayName = displayName
@@ -85,6 +88,7 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
         self.isAppMemory = isAppMemory
         self.isMissing = isMissing
         self.appVisitCount = appVisitCount
+        self.isFinderSidebar = isFinderSidebar
     }
 
     /// 目录存在性检查发生在排序截断之后，这里用于把结果写回展示项。
@@ -92,7 +96,7 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
         FolderSuggestion(id: id, path: path, displayName: displayName, score: score,
                          visitCount: visitCount, lastVisited: lastVisited,
                          isFavorite: isFavorite, isAppMemory: isAppMemory, isMissing: missing,
-                         appVisitCount: appVisitCount)
+                         appVisitCount: appVisitCount, isFinderSidebar: isFinderSidebar)
     }
 }
 

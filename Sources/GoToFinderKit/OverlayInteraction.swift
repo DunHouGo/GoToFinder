@@ -241,9 +241,12 @@ public enum SuggestionSource: String, CaseIterable, Sendable {
     case favorite
     case app
     case recent
+    /// 来自 Finder 侧边栏（与 GoToFinder 自己的收藏分开标注）。
+    case finderSidebar
 
     public var priority: Int {
         switch self {
+        case .finderSidebar: return 4
         case .favorite: return 3
         case .app: return 2
         case .recent: return 1
@@ -255,6 +258,7 @@ public enum SuggestionSource: String, CaseIterable, Sendable {
         case .favorite: return "PINNED"
         case .app: return "APP"
         case .recent: return "RECENT"
+        case .finderSidebar: return "FINDER"
         }
     }
 
@@ -268,7 +272,8 @@ public enum SuggestionSource: String, CaseIterable, Sendable {
 /// 列表排序与去重：frecency 优先，同分按该 App 的访问次数，再按最近时间，最后按路径。
 public enum SuggestionRanking {
     public static func source(for item: FolderSuggestion) -> SuggestionSource {
-        SuggestionSource.strongest(isFavorite: item.isFavorite, isAppMemory: item.isAppMemory)
+        if item.isFinderSidebar { return .finderSidebar }
+        return SuggestionSource.strongest(isFavorite: item.isFavorite, isAppMemory: item.isAppMemory)
     }
 
     /// 同一规范化路径只保留一条，并保留“更强来源”的那条记录。
@@ -309,15 +314,18 @@ public enum SuggestionRanking {
     }
 }
 
-/// 浮层里的分组顺序：收藏 → 当前 App → 最近。键盘选择与界面必须用同一顺序。
+/// 浮层里的分组顺序：Finder 侧边栏 → 收藏 → 当前 App → 最近。键盘选择与界面必须用同一顺序。
 public enum SuggestionGrouping {
     public struct Sections: Sendable {
+        public let finderSidebar: [FolderSuggestion]
         public let favorites: [FolderSuggestion]
         public let app: [FolderSuggestion]
         public let recent: [FolderSuggestion]
-        public var all: [FolderSuggestion] { favorites + app + recent }
+        public var all: [FolderSuggestion] { finderSidebar + favorites + app + recent }
 
-        public init(favorites: [FolderSuggestion], app: [FolderSuggestion], recent: [FolderSuggestion]) {
+        public init(favorites: [FolderSuggestion], app: [FolderSuggestion],
+                    recent: [FolderSuggestion], finderSidebar: [FolderSuggestion] = []) {
+            self.finderSidebar = finderSidebar
             self.favorites = favorites
             self.app = app
             self.recent = recent
@@ -326,9 +334,12 @@ public enum SuggestionGrouping {
 
     public static func sections(_ items: [FolderSuggestion]) -> Sections {
         let ranked = SuggestionRanking.ordered(items)
-        return Sections(favorites: ranked.filter(\.isFavorite),
-                        app: ranked.filter { $0.isAppMemory && !$0.isFavorite },
-                        recent: ranked.filter { !$0.isFavorite && !$0.isAppMemory })
+        return Sections(favorites: ranked.filter { $0.isFavorite && !$0.isFinderSidebar },
+                        app: ranked.filter { $0.isAppMemory && !$0.isFavorite && !$0.isFinderSidebar },
+                        recent: ranked.filter {
+                            !$0.isFavorite && !$0.isAppMemory && !$0.isFinderSidebar
+                        },
+                        finderSidebar: ranked.filter(\.isFinderSidebar))
     }
 
     public static func ordered(_ items: [FolderSuggestion]) -> [FolderSuggestion] {

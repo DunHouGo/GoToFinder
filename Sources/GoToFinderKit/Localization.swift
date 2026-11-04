@@ -53,6 +53,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case language, languageHelp, followSystem, chinese, english
     case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled, loginFailed
     case showInDock, showInDockHelp
+    case showFinderSidebar, showFinderSidebarHelp
+    case permissionsFullDiskAccess
     case openLoginItems, loginStatusFormat, versionLabel
     case autoJump, autoJumpHelp, targetPriority, freshnessFormat
     case clickMode, addressBar, addressBarHelp
@@ -214,6 +216,9 @@ public enum L10n {
         case .launchAtLoginHelp: return "使用 SMAppService，需要 App 位于 /Applications。"
         case .showInDock: return "在 Dock 中显示"
         case .showInDockHelp: return "菜单栏图标被 Hidden Bar/Bartender 折叠时，可从 Dock 或 ⌘Tab 进入；立即生效。"
+        case .showFinderSidebar: return "显示 Finder 侧边栏收藏"
+        case .showFinderSidebarHelp: return "浮层的 FINDER SIDEBAR 分组，随 Finder 侧边栏变化自动同步；读取需要完全磁盘访问。"
+        case .permissionsFullDiskAccess: return "完全磁盘访问"
         case .loginEnabled: return "已启用"
         case .loginDisabled: return "未启用"
         case .loginFailed: return "注册失败"
@@ -442,6 +447,9 @@ public enum L10n {
         case .launchAtLoginHelp: return "Uses SMAppService; the app must live in /Applications."
         case .showInDock: return "Show in Dock"
         case .showInDockHelp: return "Use the Dock or ⌘Tab when a menu bar tool folds the icon away. Applies immediately."
+        case .showFinderSidebar: return "Show Finder sidebar favorites"
+        case .showFinderSidebarHelp: return "FINDER SIDEBAR group in the overlay, synced with Finder. Reading it needs Full Disk Access."
+        case .permissionsFullDiskAccess: return "Full Disk Access"
         case .loginEnabled: return "Enabled"
         case .loginDisabled: return "Disabled"
         case .loginFailed: return "Registration failed"

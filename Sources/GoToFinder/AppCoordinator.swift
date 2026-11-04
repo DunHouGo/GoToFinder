@@ -31,6 +31,11 @@ final class AppCoordinator {
     private var jumpChain: Task<Void, Never>?
     /// 运行时权限检测（AX / PostEvent 被撤销后不重启也能降级）。
     private var permissionWatchTask: Task<Void, Never>?
+    /// Finder 侧边栏收藏（sfl4）。读不到时为空 + 设置页给出 FDA 状态，分组静默隐藏。
+    private var finderSidebarEntries: [FinderSidebarEntry] = []
+    private var finderSidebarLoadedAt: Date?
+    private var finderSidebarDirty = true
+    private(set) var fdaStatus: FDAStatus = .unknown
     /// 基准模式（--bench-panels）不触发自动跳转，避免污染测量与用户数据。
     private let isBenchmark = CommandLine.arguments.contains("--bench-panels")
     private lazy var permissionMonitor = PermissionMonitor(
@@ -143,6 +148,7 @@ final class AppCoordinator {
             self?.finderDirectoryChanged(update)
         }
         finderTracker.start()
+        reloadFinderSidebarIfNeeded()
         if settings.historyRetentionDays > 0 {
             pruneHistory(keepingDays: settings.historyRetentionDays)
         }
@@ -253,6 +259,47 @@ final class AppCoordinator {
         } catch {
             Diagnostics.shared.error("memory: finder_state save failed path=\(update.path): \(error.localizedDescription)")
         }
+        // Finder 导航即视为侧边栏可能变化：标记脏，5 分钟节流内只读一次 sfl4。
+        finderSidebarDirty = true
+        reloadFinderSidebarIfNeeded()
+    }
+
+    /// 启动后必读；之后只在 Finder 有变化且满 5 分钟时重读。失败只写日志，不弹窗。
+    private func reloadFinderSidebarIfNeeded() {
+        guard FinderSidebarPolicy.shouldReload(lastLoaded: finderSidebarLoadedAt,
+                                               now: Date(), finderChanged: finderSidebarDirty)
+        else { return }
+        let result = FinderSidebarSource.read()
+        finderSidebarLoadedAt = Date()
+        finderSidebarDirty = false
+        fdaStatus = FDAStatus.detect(result)
+        switch result {
+        case .loaded(let entries):
+            finderSidebarEntries = entries
+            Diagnostics.shared.log("finder sidebar loaded entries=\(entries.count)")
+        case .failed(let failure):
+            finderSidebarEntries = []
+            Diagnostics.shared.log("finder sidebar unavailable \(failure.displayReason) "
+                + "(group hidden) fda=\(fdaStatus.isGranted)")
+        }
+    }
+
+    /// 把 Finder 侧边栏收藏合并进候选：与自家收藏同路径不重复，独立 group/标签。
+    private func withFinderSidebar(_ items: [FolderSuggestion]) -> [FolderSuggestion] {
+        let favorites = (try? store.favoritePaths()) ?? []
+        let entries = FinderSidebarPolicy.visibleEntries(sidebar: finderSidebarEntries,
+                                                         favorites: favorites,
+                                                         enabled: settings.showFinderSidebar)
+        guard !entries.isEmpty else { return items }
+        let extra = entries.enumerated().map { index, entry in
+            FolderSuggestion(id: -1000 - Int64(index), path: entry.path,
+                             displayName: entry.name,
+                             score: 0, visitCount: 0, lastVisited: nil,
+                             isFavorite: false, isAppMemory: false,
+                             isMissing: !DirectoryExistenceCache.isExistingDirectory(entry.path),
+                             isFinderSidebar: true)
+        }
+        return items + extra
     }
 
     /// 2 秒一轮的运行时权限采样：撤销后立即降级，恢复后自动解除只读。
@@ -420,9 +467,9 @@ final class AppCoordinator {
                          reason: "panel appeared pid=\(panel.pid) kind=\(panel.kind.rawValue)",
                          trace: latency)
         }
-        let items = (try? store.suggestions(for: panel.bundleID,
-                                            exclusions: ExclusionStore().rules,
-                                            trace: latency)) ?? []
+        let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
+                                                             exclusions: ExclusionStore().rules,
+                                                             trace: latency)) ?? [])
         if overlayEnabled {
             overlay.setItems(items)
             latency.mark("items")
@@ -658,6 +705,7 @@ final class AppCoordinator {
             // 注意：不要在这里先读 PanelPathReader。AX 读取实测要 300ms+，
             // 会排在 ⌘⇧G 之前，用户会感到“按了没反应”；jumper 自己会记录 before。
             let result = await self.jumper.jump(to: item.path, panel: live,
+                                                preferSidebar: item.isFinderSidebar,
                                                 shouldAbort: { !gate.isLatest(token) })
             // 结果回来时又出现了更新的请求：丢弃，不写成功/失败 UI。
             guard gate.isLatest(token) else {
@@ -775,8 +823,9 @@ final class AppCoordinator {
     }
 
     private func refreshItems(for panel: PanelInfo) {
-        let items = (try? store.suggestions(for: panel.bundleID,
-                                            exclusions: ExclusionStore().rules)) ?? []
+        reloadFinderSidebarIfNeeded()
+        let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
+                                                              exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)
     }
 

@@ -443,6 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             loadGlobalOverlayHotKeyStatus: { [weak self] in
                 self?.coordinator?.globalOverlayHotKeyStatusText() ?? ""
             },
+            loadFDAStatus: { [weak self] in self?.coordinator?.fdaStatus ?? .unknown },
             onSetShowInDock: { [weak self] enabled in
                 self?.applyActivationPolicy(for: enabled)
             },
