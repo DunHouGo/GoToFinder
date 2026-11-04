@@ -23,6 +23,13 @@ if arguments.contains("--probe-hotkeys") {
     } else {
         OverlayProbe.run()
     }
+} else if arguments.contains("--probe-overlay-bar") {
+    let raw = argumentValue(for: "--probe-overlay-bar", in: arguments) ?? "bottom"
+    guard let mode = OverlayPlacementMode(rawValue: raw) else {
+        print("usage: GoToFinder --probe-overlay-bar auto|bottom|top|side")
+        exit(2)
+    }
+    MainActor.assumeIsolated { OverlayBarProbe.run(mode: mode) }
 } else if arguments.contains("--probe-overlay-input") {
     let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15
     let auto = arguments.contains("--auto")

@@ -1,6 +1,31 @@
 import Foundation
 import CoreGraphics
 
+/// 浮层相对文件对话框的位置。`auto` 优先贴底，空间不足自动翻到上方，再不够退回旧侧栏。
+/// 持久化 rawValue；`defaultValue` 是未设置时的默认。
+public enum OverlayPlacementMode: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case bottom
+    case top
+    case side
+
+    public var id: String { rawValue }
+
+    public static let defaultValue: OverlayPlacementMode = .auto
+}
+
+/// 解析后的横栏几何：`frame` 已 clamp 到面板所在屏；`resolvedMode == .side` 时
+/// `frame` 是旧侧栏浮层的位置和尺寸，调用方按旧布局渲染。
+public struct OverlayBarPlacement: Equatable, Sendable {
+    public let frame: CGRect
+    public let resolvedMode: OverlayPlacementMode
+
+    public init(frame: CGRect, resolvedMode: OverlayPlacementMode) {
+        self.frame = frame
+        self.resolvedMode = resolvedMode
+    }
+}
+
 /// 一块屏幕的 AppKit 几何（全局左下原点）。
 public struct ScreenGeometry: Sendable {
     public let frame: CGRect
@@ -58,6 +83,64 @@ public enum OverlayPlacement {
                          into: visible).origin
         }
         return fallback.origin
+    }
+
+    // MARK: - 贴对话框横栏
+
+    /// 横栏固定高度（与截图里的 jump bar 一致）。
+    public static let barHeight: CGFloat = 44
+    /// 侧栏模式的旧浮层尺寸；横栏放不下时原样沿用。
+    public static let sideSize = CGSize(width: 320, height: 348)
+
+    /// 横栏几何规则：
+    /// - `.bottom` 顶边贴 panel 底边、`.top` 底边贴 panel 顶边，间距 0、宽 = panel 宽；
+    /// - `.auto` 下方够用就贴下，否则贴上；上下都不够退回 `.side`；
+    /// - 一律 clamp 到 panel 所在屏的 `visibleFrame`，过宽时收到屏宽内并以 panel 中线居中；
+    /// - 横栏与 panel 绝不重叠（显式 mode 放不下时翻到另一侧，再不行退回 side）。
+    public static func barFrame(mode: OverlayPlacementMode,
+                                axPanelFrame: CGRect,
+                                mainScreenHeight: CGFloat,
+                                screens: [ScreenGeometry]) -> OverlayBarPlacement {
+        let cocoa = cocoaFrame(fromAX: axPanelFrame, mainScreenHeight: mainScreenHeight)
+        let screen = screens.first { $0.frame.contains(CGPoint(x: cocoa.midX, y: cocoa.midY)) }
+            ?? screens.first { $0.visibleFrame.intersects(cocoa) }
+            ?? screens.first
+        guard let screen else {
+            return OverlayBarPlacement(frame: CGRect(origin: .zero, size: sideSize),
+                                       resolvedMode: .side)
+        }
+        let visible = screen.visibleFrame
+        let fitsBottom = cocoa.minY - barHeight >= visible.minY + margin
+        let fitsTop = cocoa.maxY + barHeight <= visible.maxY - margin
+
+        let resolved: OverlayPlacementMode
+        switch mode {
+        case .side:
+            resolved = .side
+        case .auto, .bottom:
+            if fitsBottom { resolved = .bottom }
+            else if fitsTop { resolved = .top }
+            else { resolved = .side }
+        case .top:
+            if fitsTop { resolved = .top }
+            else if fitsBottom { resolved = .bottom }
+            else { resolved = .side }
+        }
+
+        guard resolved != .side else {
+            let origin = origin(axPanelFrame: axPanelFrame, mainScreenHeight: mainScreenHeight,
+                                screens: screens, size: sideSize)
+            return OverlayBarPlacement(frame: CGRect(origin: origin, size: sideSize),
+                                       resolvedMode: .side)
+        }
+
+        // 过宽时限制到屏幕可见宽，再以 panel 中线居中并夹进可见区。
+        let width = min(cocoa.width, visible.width - margin * 2)
+        let x = max(visible.minX + margin,
+                    min(cocoa.midX - width / 2, visible.maxX - width - margin))
+        let y = resolved == .bottom ? cocoa.minY - barHeight : cocoa.maxY
+        return OverlayBarPlacement(frame: CGRect(x: x, y: y, width: width, height: barHeight),
+                                   resolvedMode: resolved)
     }
 
     /// 按优先级生成候选矩形（AppKit 坐标，尚未夹取）。

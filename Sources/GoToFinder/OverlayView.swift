@@ -21,6 +21,16 @@ struct OverlayGearRectKey: PreferenceKey {
     }
 }
 
+/// 横栏“…”按钮的命中矩形（同样走 AppKit 命中）。
+struct OverlayBarMenuRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
 /// 3 秒撤销按钮的命中矩形（非 key 浮层里 SwiftUI Button 收不到点击，必须走 AppKit 命中）。
 struct OverlayUndoRectKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
@@ -56,6 +66,40 @@ public final class OverlayModel: ObservableObject {
 
     /// 权限在运行中被撤销：浮层降级为只读，明确提示且不再发任何合成键。
     @Published public var readOnlyMessage: String?
+
+    /// 用户设置的浮层位置（`.auto` / `.bottom` / `.top` / `.side`）。
+    @Published public var placementMode: OverlayPlacementMode = .auto
+    /// 本次实际解析出的位置；`.side` 表示沿用旧侧栏布局。
+    @Published public var resolvedPlacement: OverlayPlacementMode = .side
+    /// 面板当前目录（来自 Finder 状态），横栏第一个 chip。
+    @Published public var currentFolderPath: String?
+
+    /// 横栏模式（bottom/top）与旧侧栏模式的渲染开关。
+    public var isBarMode: Bool {
+        resolvedPlacement == .bottom || resolvedPlacement == .top
+    }
+
+    /// 横栏 chips：当前目录 → 收藏 → FINDER SIDEBAR → 最近，按过滤词过滤。
+    public var barChips: [OverlayBarChip] {
+        // 用未拉平的分组，过滤交给 `chips`，这样搜索时 FINDER SIDEBAR 仍按原分组追加。
+        let sections = SuggestionGrouping.sections(items)
+        return OverlayBarLayout.chips(currentPath: currentFolderPath,
+                                      favorites: sections.favorites,
+                                      finderSidebar: sections.finderSidebar,
+                                      recent: sections.recent,
+                                      query: query)
+    }
+
+    /// 横栏点击命中：行 id → 可跳转条目（-2 是当前目录的合成 chip）。
+    public func jumpItem(forOverlayID id: Int64) -> FolderSuggestion? {
+        if id == -2, let path = currentFolderPath {
+            return FolderSuggestion(id: -2, path: path,
+                                    displayName: (path as NSString).lastPathComponent,
+                                    score: 0, visitCount: 0, lastVisited: nil,
+                                    isFavorite: false, isAppMemory: false, isMissing: false)
+        }
+        return items.first { $0.id == id }
+    }
 
     public var onJump: ((FolderSuggestion) -> Void)?
     /// 无面板浮层的执行动作：在 Finder 中打开该目录。
@@ -267,6 +311,13 @@ public final class OverlayModel: ObservableObject {
         if undoRect != rect { undoRect = rect }
     }
 
+    /// 横栏“…”溢出菜单的命中矩形。
+    public private(set) var barMenuRect: CGRect = .zero
+
+    public func setBarMenuRect(_ rect: CGRect) {
+        if barMenuRect != rect { barMenuRect = rect }
+    }
+
     /// AppKit 层唯一的点击入口。语义与 SwiftUI 手势时代一致，统一由 `OverlayClickSemantics` 决定。
     public func handleClick(_ item: FolderSuggestion, mode: OverlayClickMode, clickCount: Int) {
         switch OverlayClickSemantics.intent(mode: mode, clickCount: clickCount) {
@@ -333,6 +384,30 @@ public struct OverlayView: View {
     }
 
     public var body: some View {
+        Group {
+            if model.isBarMode { barLayout } else { sideLayout }
+        }
+        .coordinateSpace(name: OverlayRowRectsKey.coordinateSpace)
+        .onPreferenceChange(OverlayRowRectsKey.self) { model.setRowRects($0) }
+        .onPreferenceChange(OverlayGearRectKey.self) { rect in
+            model.setGearRect(rect)
+            if rect.width > 0, rect.height > 0 {
+                Diagnostics.shared.log("overlay gear rect=\(rect)")
+            }
+        }
+        .onPreferenceChange(OverlayUndoRectKey.self) { rect in
+            model.setUndoRect(rect)
+        }
+        .onPreferenceChange(OverlayBarMenuRectKey.self) { rect in
+            model.setBarMenuRect(rect)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
+            languageTick += 1
+        }
+    }
+
+    /// 旧侧栏布局：完整列表 + 页脚。
+    private var sideLayout: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             divider
@@ -352,20 +427,134 @@ public struct OverlayView: View {
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
         )
         .shadow(color: Color.black.opacity(0.16), radius: 10, y: 4)
-        .coordinateSpace(name: OverlayRowRectsKey.coordinateSpace)
-        .onPreferenceChange(OverlayRowRectsKey.self) { model.setRowRects($0) }
-        .onPreferenceChange(OverlayGearRectKey.self) { rect in
-            model.setGearRect(rect)
-            if rect.width > 0, rect.height > 0 {
-                Diagnostics.shared.log("overlay gear rect=\(rect)")
+    }
+
+    // MARK: - 横栏（贴对话框）
+
+    private var barCornerShape: UnevenRoundedRectangle {
+        // 贴着面板的那一侧不留圆角：bottom 横栏在面板下方（上直下圆），top 相反。
+        if model.resolvedPlacement == .bottom {
+            return UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 10,
+                                          bottomTrailingRadius: 10, topTrailingRadius: 0,
+                                          style: .continuous)
+        }
+        return UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0,
+                                      bottomTrailingRadius: 0, topTrailingRadius: 10,
+                                      style: .continuous)
+    }
+
+    private var barLayout: some View {
+        HStack(spacing: 9) {
+            barSearchField
+            barChipsRow
+            Spacer(minLength: 2)
+            if OverlayBarLayout.showsShortcutHint(mode: model.resolvedPlacement) {
+                Text(OverlayBarLayout.shortcutHint)
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                    .fixedSize()
             }
+            barMenuButton
         }
-        .onPreferenceChange(OverlayUndoRectKey.self) { rect in
-            model.setUndoRect(rect)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.ultraThinMaterial)
+        .clipShape(barCornerShape)
+        .overlay(barCornerShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
+    }
+
+    /// 非激活面板不能成为 key window，真正的输入走 `OverlayKeyTap`；
+    /// 这里只是同一份 `model.query` 的只读展示。
+    private var barSearchField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(model.query.isEmpty ? t(.overlayBarPlaceholder) : model.query)
+                .font(.system(size: 11.5))
+                .foregroundStyle(model.query.isEmpty ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
-            languageTick += 1
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .frame(width: 200, alignment: .leading)
+        .background(Color.primary.opacity(0.06), in: Capsule())
+    }
+
+    private var barChipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(model.barChips) { chip in
+                    barChipView(chip)
+                }
+            }
+            .padding(.vertical, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func barChipView(_ chip: OverlayBarChip) -> some View {
+        HStack(spacing: 4) {
+            if chip.isCurrent {
+                Text(t(.overlayBarCurrent))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+            } else {
+                Image(systemName: barChipIcon(chip.kind))
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+            Text(chip.title)
+                .font(.system(size: 10.5))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(chip.kind == .finderSidebar ? 0.10 : 0.07), in: Capsule())
+        .contentShape(Capsule())
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: OverlayRowRectsKey.self,
+                    value: [OverlayRowRect(id: chip.id,
+                                           rect: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace)))])
+            }
+        )
+        .help(chip.path)
+    }
+
+    private func barChipIcon(_ kind: OverlayBarChipKind) -> String {
+        switch kind {
+        case .current: return "folder"
+        case .favorite: return "star.fill"
+        case .finderSidebar: return "sidebar.left"
+        case .recent: return "clock"
+        }
+    }
+
+    private var barMenuButton: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+            .help(t(.overlayBarMore))
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: OverlayBarMenuRectKey.self,
+                        value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                    )
+                }
+            )
     }
 
     /// 四种状态各自有独立视觉：loading 有进度、empty 有说明、ready 是列表、failure 顶部有红色横幅。

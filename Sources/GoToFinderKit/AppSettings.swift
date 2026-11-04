@@ -43,6 +43,18 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayClickMode") }
     }
 
+    /// 浮层位置：默认 `.auto`（空间够就贴对话框下方，否则上方，再不够退回旧侧栏）。
+    public var overlayPlacementMode: OverlayPlacementMode {
+        get {
+            guard let raw = defaults.string(forKey: "overlayPlacementMode"),
+                  let value = OverlayPlacementMode(rawValue: raw) else {
+                return .defaultValue
+            }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayPlacementMode") }
+    }
+
     /// 跳转时是否显示 Go to Folder 地址栏（表单）。
     /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
     /// 因为 macOS 不允许把该表单真正隐藏（AX 位置被夹回、最小化返回 -25205），只能尽量缩短可见时间。

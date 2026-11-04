@@ -54,6 +54,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled, loginFailed
     case showInDock, showInDockHelp
     case showFinderSidebar, showFinderSidebarHelp
+    case overlayPlacement, overlayPlacementHelp
+    case placementAuto, placementBottom, placementTop, placementSide
     case permissionsFilesAndFolders
     case openLoginItems, loginStatusFormat, versionLabel
     case autoJump, autoJumpHelp, targetPriority, freshnessFormat
@@ -119,6 +121,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayPermissionLostFormat, overlayPermissionRestored
     case overlayFooterPanelSingle, overlayFooterPanelDouble
     case overlayFooterGlobalSingle, overlayFooterGlobalDouble
+    case overlayBarPlaceholder, overlayBarCurrent, overlayBarMore
+    case overlayBarPinCurrent, overlayBarCopyPath, overlayBarCloseOverlay
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
     case quickPlaceholder
@@ -382,6 +386,18 @@ public enum L10n {
         case .overlayFooterGlobalDouble: return "单击选中 · 双击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
         case .quickEmptyNoResults: return "没有匹配的目录"
         case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
+        case .overlayPlacement: return "浮层位置"
+        case .overlayPlacementHelp: return "自动：优先贴到对话框下方；下方空间不足时贴到上方；上下都不够时回到侧栏。"
+        case .placementAuto: return "自动"
+        case .placementBottom: return "贴对话框下方"
+        case .placementTop: return "贴对话框上方"
+        case .placementSide: return "侧栏"
+        case .overlayBarPlaceholder: return "找文件或文件夹…拼音也行"
+        case .overlayBarCurrent: return "当前"
+        case .overlayBarMore: return "更多操作"
+        case .overlayBarPinCurrent: return "固定当前目录"
+        case .overlayBarCopyPath: return "复制路径"
+        case .overlayBarCloseOverlay: return "关闭浮层"
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录。"
         case .quickFooter: return "↑↓ 选择 · Return 打开 · Esc 关闭"
         case .quickIndexing: return "索引中…"
@@ -619,6 +635,18 @@ public enum L10n {
         case .quickPlaceholder: return "Type to search folders…"
         case .onboardingTagline: return "Make file dialogs remember where you want to go"
         case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
+        case .overlayPlacement: return "Overlay position"
+        case .overlayPlacementHelp: return "Automatic: below the dialog when it fits; above when the bottom is blocked; the sidebar when neither fits."
+        case .placementAuto: return "Automatic"
+        case .placementBottom: return "Below dialog"
+        case .placementTop: return "Above dialog"
+        case .placementSide: return "Sidebar"
+        case .overlayBarPlaceholder: return "Find a file or folder… pinyin works"
+        case .overlayBarCurrent: return "Current"
+        case .overlayBarMore: return "More actions"
+        case .overlayBarPinCurrent: return "Pin current folder"
+        case .overlayBarCopyPath: return "Copy path"
+        case .overlayBarCloseOverlay: return "Close overlay"
         case .onboardingAccessibilityDetail: return "Reads file dialogs and jumps them to a folder."
         case .onboardingInputDetail: return "Synthesizes ⌘⇧G and keystrokes."
         case .onboardingPath: return "System Settings → Privacy & Security → Accessibility / Input Monitoring."

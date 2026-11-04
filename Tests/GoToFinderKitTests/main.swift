@@ -45,3 +45,6 @@ HotkeyRegistrationTests.register(suite("HotkeyRegistration"))
 LocalizationTests.register(suite("Localization"))
 
 await runAllSuites()
+OverlayBarLayoutTests.register(suite("OverlayBarLayout"))
+PlacementModeSettingsTests.register(suite("PlacementModeSettings"))
+FavoriteAdditiveTests.register(suite("FavoriteAdditive"))

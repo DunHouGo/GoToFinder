@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("autoJumpFreshnessMinutes") private var freshnessMinutes = 30
     @AppStorage("autoJumpPriority") private var priorityRaw = AutoJumpPriority.finderFirst.rawValue
     @AppStorage("overlayClickMode") private var clickModeRaw = OverlayClickMode.defaultValue.rawValue
+    @AppStorage("overlayPlacementMode") private var placementModeRaw = OverlayPlacementMode.defaultValue.rawValue
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
@@ -287,6 +288,12 @@ struct SettingsView: View {
                         Text(clickModeTitle(mode)).tag(mode.rawValue)
                     }
                 }
+                Picker(t(.overlayPlacement), selection: $placementModeRaw) {
+                    ForEach(OverlayPlacementMode.allCases) { mode in
+                        Text(placementModeTitle(mode)).tag(mode.rawValue)
+                    }
+                }
+                .help(t(.overlayPlacementHelp))
                 Toggle(t(.addressBar), isOn: $showAddressBar)
                     .help(t(.addressBarHelp))
                 Toggle(t(.typeToFilter), isOn: $typeToFilterPanel)
@@ -359,6 +366,15 @@ struct SettingsView: View {
         case .singleJump: return t(.clickSingleJump)
         case .doubleJump: return t(.clickDoubleJump)
         case .off: return t(.clickOff)
+        }
+    }
+
+    private func placementModeTitle(_ mode: OverlayPlacementMode) -> String {
+        switch mode {
+        case .auto: return t(.placementAuto)
+        case .bottom: return t(.placementBottom)
+        case .top: return t(.placementTop)
+        case .side: return t(.placementSide)
         }
     }
 

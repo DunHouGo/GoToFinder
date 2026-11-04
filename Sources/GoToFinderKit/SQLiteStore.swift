@@ -257,17 +257,20 @@ public final class SQLiteStore {
         return folderID
     }
 
-    /// 收藏不再要求目录之前被访问过：收藏本身会 upsert 目录，避免“点了收藏但没反应”。
+    /// 收藏是**追加**语义：只插 favorites 行，不重置 visits / app_memory / finder_state，
+    /// 也不改已有目录行的 created_at / updated_at。同路径已存在时 `INSERT OR IGNORE`
+    /// 保留原 sort_order，不重排其它收藏。删除收藏只删标记，目录历史仍在。
     public func setFavorite(path: String, favorite: Bool) throws {
         let normalized = PathKey.standardized(path)
-        let id: Int64?
         if favorite {
-            id = try upsertFolder(path: normalized, timestamp: Int64(Date().timeIntervalSince1970))
-        } else {
-            id = try folderID(forKey: PathKey.normalize(normalized))
-        }
-        guard let id else { return }
-        if favorite {
+            // 目录已存在就复用；只有从未出现过的路径才新建行（此时时间戳就是它的真实首次出现）。
+            let id: Int64
+            if let existing = try folderID(forKey: PathKey.normalize(normalized)) {
+                id = existing
+            } else {
+                id = try upsertFolder(path: normalized,
+                                      timestamp: Int64(Date().timeIntervalSince1970))
+            }
             let maxStmt = try prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM favorites;")
             var order: Int32 = 1
             if sqlite3_step(maxStmt) == SQLITE_ROW {
@@ -278,10 +281,23 @@ public final class SQLiteStore {
             sqlite3_bind_int(ins, 2, order)
             _ = sqlite3_step(ins)
         } else {
+            guard let id = try folderID(forKey: PathKey.normalize(normalized)) else { return }
             let del = try prepare("DELETE FROM favorites WHERE folder_id = ?;")
             sqlite3_bind_int64(del, 1, id)
             _ = sqlite3_step(del)
         }
+    }
+
+    /// 诊断/测试用：读取目录行的创建/更新时间，验证“加收藏不改时间戳”。
+    public func folderTimestamps(forPath path: String) throws -> (createdAt: Date, updatedAt: Date)? {
+        let stmt = try prepare("""
+        SELECT created_at, updated_at FROM folders WHERE path_key = ? ORDER BY id ASC LIMIT 1;
+        """)
+        bindText(stmt, 1, PathKey.normalize(path))
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return (Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0))),
+                Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1)))
+        )
     }
 
     /// 记录 Finder 当前激活目录。与 visits/folders 完全分表，语义是“Finder 状态”而不是“用户跳转”。

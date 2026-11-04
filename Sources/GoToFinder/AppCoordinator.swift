@@ -461,6 +461,8 @@ final class AppCoordinator {
 
         let clickMode = isBenchmark ? OverlayClickMode.singleJump : settings.overlayClickMode
         let overlayEnabled = clickMode != .off
+        // 横栏第一个 chip 是“面板当前目录”；Finder 状态就是面板的起始目录。
+        overlay.model.currentFolderPath = (try? store.finderDirectory())?.path
         // 先亮 loading 态，再读候选：空面板不会看起来像卡住。
         if overlayEnabled {
             overlay.show(panelInfo: panel, items: [], isLoading: true,
@@ -824,6 +826,7 @@ final class AppCoordinator {
 
     private func refreshItems(for panel: PanelInfo) {
         reloadFinderSidebarIfNeeded()
+        overlay.model.currentFolderPath = (try? store.finderDirectory())?.path
         let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
                                                               exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)

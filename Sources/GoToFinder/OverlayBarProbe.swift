@@ -1,0 +1,122 @@
+import AppKit
+import GoToFinderKit
+
+/// 截图探针：造一个“打开面板”形状的窗口 + 真实 OverlayController 横栏，
+/// 等 SwiftUI 出首帧后用 screencapture 截取两者，供人工核对 bottom/top 两种贴合形态。
+@MainActor
+enum OverlayBarProbe {
+    static func run(mode: OverlayPlacementMode) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+
+        let previous = AppSettings().overlayPlacementMode
+        AppSettings().overlayPlacementMode = mode
+
+        guard let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero })
+            ?? NSScreen.main else {
+            print("probe: no screen")
+            exit(2)
+        }
+        let visible = screen.visibleFrame
+        let dialogSize = CGSize(width: 640, height: 360)
+        let dialogOrigin = CGPoint(x: visible.midX - dialogSize.width / 2,
+                                   y: mode == .top
+                                       ? visible.minY + 120
+                                       : visible.midY - dialogSize.height / 2)
+        let dialogFrame = CGRect(origin: dialogOrigin, size: dialogSize)
+
+        let dialog = NSPanel(contentRect: dialogFrame,
+                             styleMask: [.titled, .closable],
+                             backing: .buffered, defer: false)
+        dialog.title = "Open — Preview"
+        dialog.isReleasedWhenClosed = false
+        // 探针进程不是前台 App，普通层级的窗口会被别的 App 盖住；提到 floating 才拍得到。
+        dialog.level = .floating
+        dialog.backgroundColor = .windowBackgroundColor
+        let content = NSView(frame: CGRect(origin: .zero, size: dialogSize))
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let label = NSTextField(labelWithString: "Open")
+        label.font = .systemFont(ofSize: 18, weight: .semibold)
+        label.frame = CGRect(x: 20, y: dialogSize.height - 44, width: 200, height: 24)
+        content.addSubview(label)
+        let field = NSTextField(labelWithString: "GoToFinder")
+        field.font = .systemFont(ofSize: 13)
+        field.textColor = .secondaryLabelColor
+        field.frame = CGRect(x: 20, y: dialogSize.height - 84, width: 400, height: 20)
+        content.addSubview(field)
+        dialog.contentView = content
+        // 先激活自己，再抬到浮动层，确保截图拍到的是本进程的“对话框”。
+        app.activate(ignoringOtherApps: true)
+        dialog.makeKeyAndOrderFront(nil)
+
+        // AX 坐标是主屏左上原点；OverlayPlacement 内部会翻回 Cocoa。
+        let mainHeight = screen.frame.height
+        let axFrame = CGRect(x: dialogFrame.minX,
+                             y: mainHeight - dialogFrame.maxY,
+                             width: dialogFrame.width,
+                             height: dialogFrame.height)
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let controller = OverlayController()
+        controller.model.currentFolderPath = home + "/dev/GoToFinder"
+        let panel = PanelInfo(pid: 0, bundleID: "com.apple.Preview", appName: "Preview",
+                              kind: .open, frame: axFrame, identifier: "probe",
+                              title: "Open")
+        let items = [
+            FolderSuggestion(id: 1, path: home + "/Documents", displayName: "Documents",
+                             score: 0, visitCount: 12, lastVisited: Date(),
+                             isFavorite: true, isAppMemory: false, isMissing: false),
+            FolderSuggestion(id: 2, path: home + "/dev/GoToFinder", displayName: "GoToFinder",
+                             score: 0, visitCount: 3, lastVisited: Date(),
+                             isFavorite: false, isAppMemory: false, isMissing: false,
+                             isFinderSidebar: true),
+            FolderSuggestion(id: 3, path: home + "/Downloads", displayName: "Downloads",
+                             score: 0, visitCount: 9, lastVisited: Date(),
+                             isFavorite: false, isAppMemory: false, isMissing: false)
+        ]
+        controller.show(panelInfo: panel, items: items, reason: "probe-overlay-bar")
+        controller.setItems(items)
+        // 探针所在桌面可能还有别的 App 的浮动层；把横栏提到 screenSaver 层，保证截图拍得到。
+        controller.overlayWindow?.level = .screenSaver
+        controller.overlayWindow?.orderFrontRegardless()
+        print("probe: screen=\(screen.frame) visible=\(visible) mainHeight=\(mainHeight)")
+
+        // 等 SwiftUI 首帧 + 材质渲染。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            defer { AppSettings().overlayPlacementMode = previous }
+            guard let bar = controller.currentFrame else {
+                print("probe: no overlay frame")
+                exit(3)
+            }
+            let union = dialogFrame.union(bar).insetBy(dx: -8, dy: -8)
+            // screencapture 的 -R 原点与 AppKit 屏幕坐标有 ~菜单栏/标题栏偏移；
+            // 统一向上多留 70pt，保证横栏一定落在截图内。
+            let region = CGRect(x: union.minX,
+                                y: mainHeight - union.maxY - 70,
+                                width: union.width,
+                                height: union.height + 70)
+            let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            let artifacts = root.appendingPathComponent("artifacts")
+            try? FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+            let png = artifacts.appendingPathComponent("overlay-bar-\(mode.rawValue).png")
+
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-R\(Int(region.minX)),\(Int(region.minY)),"
+                + "\(Int(region.width)),\(Int(region.height))", png.path]
+            do {
+                try capture.run()
+                capture.waitUntilExit()
+                print("probe: mode=\(mode.rawValue) resolved=\(controller.model.resolvedPlacement.rawValue) "
+                    + "bar=\(bar) dialog=\(dialogFrame) png=\(png.path) exit=\(capture.terminationStatus)")
+            } catch {
+                print("probe: screencapture failed: \(error.localizedDescription)")
+            }
+            controller.hide(reason: "probe done")
+            dialog.orderOut(nil)
+            exit(0)
+        }
+        app.run()
+    }
+}
