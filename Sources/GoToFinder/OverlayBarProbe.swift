@@ -6,7 +6,7 @@ import GoToFinderKit
 @MainActor
 enum OverlayBarProbe {
     static func run(mode: OverlayPlacementMode, gap: Int = 0, hoverChip: Int? = nil,
-                    extraRecents: Int = 0) {
+                    extraRecents: Int = 0, query: String? = nil, fileCount: Int = 0) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
@@ -92,6 +92,20 @@ enum OverlayBarProbe {
         }
         controller.show(panelInfo: panel, items: items, reason: "probe-overlay-bar")
         controller.setItems(items)
+        if let query {
+            controller.model.setQuery(query)
+            let baseNames = ["report.pdf", "notes.txt", "photo.png", "archive.zip", "tool"]
+            let fileItems: [SearchResultItem] = (0..<fileCount).map { index in
+                let base = baseNames[index % baseNames.count]
+                let name = index >= baseNames.count ? "\(base)-\(index)" : base
+                return SearchResultItem(name: name,
+                                        path: home + "/Documents/file-\(index)",
+                                        kind: .file, frecency: 0,
+                                        sizeBytes: Int64(1536 * (index + 1)),
+                                        modifiedAt: Date().addingTimeInterval(-Double(index) * 3600))
+            }
+            controller.model.setFileItems(fileItems)
+        }
         // 探针所在桌面可能还有别的 App 的浮动层；把横栏提到 screenSaver 层，保证截图拍得到。
         controller.overlayWindow?.level = .screenSaver
         controller.overlayWindow?.orderFrontRegardless()
@@ -115,7 +129,13 @@ enum OverlayBarProbe {
                 CGWarpMouseCursorPosition(screenPoint)
                 print("probe: hover chip=\(index) point=\(screenPoint)")
             }
-            let union = dialogFrame.union(bar).insetBy(dx: -8, dy: -8)
+            let expansion = controller.currentExpansionFrame
+            if let expansion {
+                controller.expansionWindow?.level = .screenSaver
+                controller.expansionWindow?.orderFrontRegardless()
+                print("probe: expansion frame=\(expansion)")
+            }
+            let union = dialogFrame.union(bar).union(expansion ?? .zero).insetBy(dx: -8, dy: -8)
             // screencapture 的 -R 原点与 AppKit 屏幕坐标有 ~菜单栏/标题栏偏移；
             // 统一向上多留 70pt，保证横栏一定落在截图内。
             let region = CGRect(x: union.minX,
@@ -127,6 +147,7 @@ enum OverlayBarProbe {
             try? FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
             let suffix = [hoverChip != nil ? "hover" : nil,
                           extraRecents > 0 ? "overflow" : nil,
+                          query != nil ? (fileCount > 0 ? "expand" : "empty") : nil,
                           gap > 0 ? "gap\(gap)" : nil].compactMap { $0 }.joined(separator: "-")
             let name = suffix.isEmpty ? "overlay-bar-\(mode.rawValue).png"
                                       : "overlay-bar-\(mode.rawValue)-\(suffix).png"

@@ -93,6 +93,56 @@ public final class OverlayModel: ObservableObject {
     /// 横栏当前可见的 chip 数量上限（随窗口宽度更新，供 `+N` 菜单复用）。
     @Published public var barChipLimit = 8
 
+    /// 当前目录一层扫描出的文件（只在有查询时展示，不做全盘索引）。
+    @Published public var fileItems: [SearchResultItem] = []
+    /// 二次弹出面板里键盘选中的行（与 chips 的 selectedID 独立）。
+    @Published public var expansionIndex = 0
+    /// 鼠标 hover 的行（非 key 窗口由 AppKit 跟踪区驱动）；与键盘选中分开，选中态优先。
+    @Published public var hoveredExpansionIndex: Int?
+
+    /// 二次弹出行在宿主视图坐标（左上原点）里的 frame，供非 key 窗口的 AppKit 点击命中。
+    public var expansionRowFrames: [CGRect] = []
+
+    /// 结果变化时通知控制器重排二次弹出面板（控制器注入，模型不碰窗口）。
+    public var onResultsChanged: (() -> Void)?
+    /// 文件行点击：跳到父目录后尝试写入文件名（由 App 层实现）。
+    public var onOpenFile: ((SearchResultItem) -> Void)?
+    /// 查询变化后由 App 层扫描当前目录一层，补文件结果。
+    public var onQueryChangedForFiles: ((String) -> Void)?
+
+    public var isExpansionVisible: Bool {
+        isBarMode && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Folders → Files，两个组都按查询过滤；空组省略。
+    public var expansionGroups: [BarResultGroup] {
+        BarResultGrouping.groups(folders: visibleItems, files: fileItems)
+    }
+
+    public var expansionRows: [BarResultRow] {
+        expansionGroups.flatMap(\.rows)
+    }
+
+    public var selectedExpansionRow: BarResultRow? {
+        let rows = expansionRows
+        guard !rows.isEmpty else { return nil }
+        return rows[min(max(0, expansionIndex), rows.count - 1)]
+    }
+
+    public func setFileItems(_ newItems: [SearchResultItem]) {
+        if fileItems != newItems { fileItems = newItems }
+        let rows = expansionRows
+        if expansionIndex >= rows.count { expansionIndex = max(0, rows.count - 1) }
+        onResultsChanged?()
+    }
+
+    /// ↑↓ 在二次面板内移动，首尾循环。
+    public func moveExpansion(by delta: Int) {
+        let count = expansionRows.count
+        guard count > 0 else { expansionIndex = 0; return }
+        expansionIndex = (expansionIndex + delta + count) % count
+    }
+
     /// 横栏 chips：当前目录 → FINDER SIDEBAR → 收藏 → 最近 → THIS APP。
     public var barChipSet: OverlayBarChipSet { barChipSet(limit: barChipLimit) }
 
@@ -244,6 +294,8 @@ public final class OverlayModel: ObservableObject {
         if items != newItems { items = newItems }
         isLoading = false
         syncSelection()
+        if expansionIndex >= expansionRows.count { expansionIndex = 0 }
+        onResultsChanged?()
     }
 
     public func setQuery(_ newQuery: String) {
@@ -255,9 +307,12 @@ public final class OverlayModel: ObservableObject {
         undo = nil
         isLoading = false
         syncSelection()
+        expansionIndex = 0
         if isSearching { selectionUserDriven = !visibleItems.isEmpty }
         onInputEvent?("query: \"\(newQuery)\" visible=\(visibleItems.count)")
         onQueryChanged?(newQuery)
+        onQueryChangedForFiles?(newQuery)
+        onResultsChanged?()
     }
 
     public func appendQuery(_ text: String) {
@@ -443,6 +498,8 @@ public struct OverlayView: View {
     @State private var hoveredChipID: Int64?
     @GestureState private var pressedID: Int64?
     @State private var languageTick = 0
+    /// 每次按键的短促强调：背景变亮 80ms，让输入有即时反馈。
+    @State private var queryPulse = false
 
     private func t(_ key: L10nKey) -> String {
         _ = languageTick
@@ -541,21 +598,47 @@ public struct OverlayView: View {
 
     /// 非激活面板不能成为 key window，真正的输入走 `OverlayKeyTap`；
     /// 这里只是同一份 `model.query` 的只读展示。
+    /// 视觉上必须明显是“输入区”：占位文字、闪烁插入符、focus ring、按键高亮。
     private var barSearchField: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(model.query.isEmpty ? t(.overlayBarPlaceholder) : model.query)
-                .font(.system(size: 11.5))
+                .font(.system(size: 11.5, weight: model.query.isEmpty ? .regular : .medium))
                 .foregroundStyle(model.query.isEmpty ? .secondary : .primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            Spacer(minLength: 2)
+            // 静态插入符也可见；闪烁只是额外的“活着”的提示。
+            TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
+                let elapsed = context.date.timeIntervalSince1970
+                RoundedRectangle(cornerRadius: 0.8)
+                    .fill(Color.accentColor)
+                    .frame(width: 1.4, height: 12)
+                    .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.18)
+            }
+            .frame(width: 2)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .frame(width: 132, alignment: .leading)
-        .background(Color.primary.opacity(0.06), in: Capsule())
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(width: 150, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(queryPulse ? 0.12 : (model.query.isEmpty ? 0.05 : 0.09)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(queryPulse ? 0.85 : 0.55), lineWidth: 1)
+        )
+        .shadow(color: Color.accentColor.opacity(0.10), radius: 4, y: 1)
+        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.query)
+        .onChange(of: model.query) { _ in
+            queryPulse = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + BarSearchFeedback.keyEmphasisDuration) {
+                queryPulse = false
+            }
+        }
     }
 
     /// 每个键一个独立圆角方块，间距固定 2–4pt；可用宽度不够时整体不压缩，由外层截断。

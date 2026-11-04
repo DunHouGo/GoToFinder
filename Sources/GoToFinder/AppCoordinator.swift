@@ -54,6 +54,10 @@ final class AppCoordinator {
     init(store: SQLiteStore) {
         self.store = store
         overlay.model.onJump = { [weak self] item in self?.jump(item) }
+        overlay.model.onOpenFile = { [weak self] item in self?.openFile(item) }
+        overlay.model.onQueryChangedForFiles = { [weak self] query in
+            self?.refreshFileItems(query: query)
+        }
         overlay.model.onOpenInFinder = { [weak self] item in self?.openInFinder(item) }
         overlay.model.onOpenSettings = { [weak self] in self?.onOpenSettings?() }
         overlay.model.onCopyPath = { path in
@@ -685,7 +689,7 @@ final class AppCoordinator {
                               isMissing: !DirectoryExistenceCache.isExistingDirectory(path)))
     }
 
-    private func jump(_ item: FolderSuggestion) {
+    private func jump(_ item: FolderSuggestion, then completion: ((PanelInfo) async -> String?)? = nil) {
         let permissions = currentPermissions
         let panel = tracker.current
         switch JumpAdmissionPolicy.decide(isMissing: item.isMissing,
@@ -750,8 +754,9 @@ final class AppCoordinator {
                     Diagnostics.shared.error("memory: manual jump write failed path=\(item.path): \(error.localizedDescription)")
                 }
                 self.refreshItems(for: live)
+                let completionStatus = await completion?(live)
                 let after = PanelPathReader.currentDirectory(for: live)?.path
-                self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, item.displayName),
+                self.overlay.showStatus(completionStatus ?? L10n.format(.overlayStatusJumpedFormat, item.displayName),
                                         isError: false)
                 Diagnostics.shared.log("jump verified \(live.bundleID) -> \(item.path) "
                     + "panelDir after=\(after ?? "<unreadable>")")
@@ -852,6 +857,53 @@ final class AppCoordinator {
         let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
                                                               exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)
+        overlay.model.setFileItems([])
+    }
+
+    private var fileSearchWork: DispatchWorkItem?
+
+    /// 文件只扫当前目录一层（不做全盘索引），防抖 120ms，沿用同一套后缀排除规则。
+    private func refreshFileItems(query: String) {
+        fileSearchWork?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard overlay.model.isBarMode, !trimmed.isEmpty,
+              let directory = overlay.model.currentFolderPath else {
+            overlay.model.setFileItems([])
+            return
+        }
+        let rules = ExclusionStore().rules
+        let work = DispatchWorkItem { [weak self] in
+            let items = FileSearch.list(directory: directory, query: trimmed,
+                                        exclusions: rules, limit: 40)
+            DispatchQueue.main.async {
+                guard let self, !self.overlay.model.query.isEmpty else { return }
+                self.overlay.model.setFileItems(items)
+                Diagnostics.shared.log("file search dir=\(directory) query=\"\(trimmed)\" results=\(items.count)")
+            }
+        }
+        fileSearchWork = work
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    /// 文件行：先跳到父目录（走既有链路并复核），再尝试把文件名写进面板输入框。
+    /// 写不进或读回不一致时停在父目录并明确提示，绝不报“已选中”。
+    private func openFile(_ item: SearchResultItem) {
+        let parent = (item.path as NSString).deletingLastPathComponent
+        guard !parent.isEmpty else { return }
+        let suggestion = FolderSuggestion(id: -3, path: parent,
+                                          displayName: (parent as NSString).lastPathComponent,
+                                          score: 0, visitCount: 0, lastVisited: nil,
+                                          isFavorite: false, isAppMemory: false, isMissing: false)
+        Diagnostics.shared.log("file click: name=\(item.name) parent=\(parent)")
+        jump(suggestion) { live in
+            let outcome = PanelFilenameWriter.write(item.name, panel: live)
+            Diagnostics.shared.log("file click: filenameWrite name=\(item.name) "
+                + "written=\(outcome.written) readback=\(outcome.readback ?? "-") "
+                + "selected=\(outcome.selected)")
+            return outcome.selected
+                ? L10n.format(.overlayFilenameSelectedFormat, item.name)
+                : L10n.t(.overlayJumpedParentFolder)
+        }
     }
 
     func clearData() {

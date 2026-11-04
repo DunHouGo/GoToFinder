@@ -75,6 +75,16 @@ final class OverlayController {
     private let panelSearch = PanelSearchBridge()
     private var panelSearchState = PanelSearchSyncState()
     private var panelSearchWork: DispatchWorkItem?
+    /// 查询非空时从横栏展开的二次结果面板（独立的非 key 窗口）。
+    /// 非 private：探针需要把面板提到 screenSaver 层拍截图。
+    var expansionWindow: NonActivatingPanel?
+    private var expansionHost: ExpansionClickHostView?
+
+    /// 探针/调试用：二次面板当前 frame。
+    var currentExpansionFrame: CGRect? {
+        guard let expansionWindow, expansionWindow.isVisible else { return nil }
+        return expansionWindow.frame
+    }
 
     init() {
         model.onQueryChanged = { [weak self] query in
@@ -82,6 +92,9 @@ final class OverlayController {
         }
         model.onUndoAutoJump = { [weak self] path in
             self?.onUndoAutoJump?(path)
+        }
+        model.onResultsChanged = { [weak self] in
+            self?.refreshExpansion()
         }
     }
 
@@ -126,6 +139,7 @@ final class OverlayController {
         model.resetClickCoalescer()
         returnGate.reset()
         clickGuardUntil = 0
+        hideExpansion(animated: false)
         if model.items != items {
             model.items = items
         }
@@ -176,6 +190,7 @@ final class OverlayController {
         model.resetClickCoalescer()
         returnGate.reset()
         clickGuardUntil = 0
+        hideExpansion(animated: false)
         if model.items != items {
             model.items = items
         }
@@ -209,6 +224,7 @@ final class OverlayController {
     func updatePosition(for panelInfo: PanelInfo) {
         guard let window else { return }
         position(window, beside: panelInfo.frame)
+        refreshExpansion()
     }
 
     func hide(reason: String) {
@@ -230,6 +246,8 @@ final class OverlayController {
         let pid = model.panel?.pid
         let mode = model.sessionMode
         removeOutsideClickMonitor()
+        hideExpansion(animated: false)
+        model.setFileItems([])
         window?.orderOut(nil)
         model.panel = nil
         Diagnostics.shared.log("overlay hide reason=\(reason) pid=\(pid.map(String.init) ?? "-") "
@@ -340,6 +358,11 @@ final class OverlayController {
         let hasItems = !items.isEmpty
         switch command {
         case .moveUp, .moveDown:
+            if model.isExpansionVisible {
+                model.moveExpansion(by: command == .moveUp ? -1 : 1)
+                note("key: \(command) expansion index=\(model.expansionIndex) rows=\(model.expansionRows.count)")
+                return true
+            }
             let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems)
             note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems)")
             guard consumed else { return false }
@@ -393,6 +416,12 @@ final class OverlayController {
             if model.sessionMode == .panel, let notice = model.readOnlyMessage {
                 note("key: Return not consumed (read-only overlay: \(notice))")
                 return false
+            }
+            // 查询非空：Return 执行二次面板里选中的行（文件夹跳转 / 文件跳父目录）。
+            if model.isExpansionVisible, let row = model.selectedExpansionRow {
+                note("key: Return expansion row=\(row.name) kind=\(row.kind.rawValue)")
+                activateExpansion(row)
+                return true
             }
             // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
             OverlayInputClock.shared.markKey()
@@ -511,6 +540,136 @@ final class OverlayController {
         panel.contentView = host
         window = panel
         return panel
+    }
+
+    // MARK: - 二次展开面板
+
+    /// 查询非空时把结果面板贴在横栏外侧；查询清空/浮层隐藏立即收起。
+    private func refreshExpansion() {
+        guard isVisible, model.isExpansionVisible, let bar = window else {
+            hideExpansion(animated: true)
+            return
+        }
+        let screen = NSScreen.screens.first {
+            $0.frame.contains(CGPoint(x: bar.frame.midX, y: bar.frame.midY))
+        } ?? NSScreen.main
+        guard let screen else { return }
+        let top = screen.frame.maxY
+        let barTL = CGRect(x: bar.frame.minX - screen.frame.minX,
+                           y: top - bar.frame.maxY,
+                           width: bar.frame.width, height: bar.frame.height)
+        let screenTL = CGRect(origin: .zero, size: screen.frame.size)
+        // AX 面板 frame 已经是“左上原点”的全局坐标；主屏下可直接当作屏内坐标。
+        let panelTL = model.panel.map { info in
+            CGRect(x: info.frame.minX - screen.frame.minX, y: info.frame.minY,
+                   width: info.frame.width, height: info.frame.height)
+        }
+        let layout = BarExpansionLayout.layout(barFrame: barTL, screenFrame: screenTL,
+                                               panelFrame: panelTL,
+                                               gap: CGFloat(AppSettings().overlayBarGap),
+                                               rowCount: model.expansionRows.count)
+        guard layout.frame.height > 1 else {
+            hideExpansion(animated: true)
+            return
+        }
+        let target = CGRect(x: screen.frame.minX + layout.frame.minX,
+                            y: top - layout.frame.maxY,
+                            width: layout.frame.width, height: layout.frame.height)
+        let expansion = ensureExpansionWindow()
+        if expansion.isVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = BarSearchFeedback.panelTransitionDuration
+                expansion.animator().setFrame(target, display: true)
+                expansion.animator().alphaValue = 1
+            }
+        } else {
+            expansion.setFrame(target, display: true)
+            expansion.alphaValue = 0
+            expansion.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = BarSearchFeedback.panelTransitionDuration
+                expansion.animator().alphaValue = 1
+            }
+        }
+        note("expansion show rows=\(model.expansionRows.count) "
+            + "direction=\(layout.direction) frame=\(target) visibleRows=\(layout.visibleRows)")
+    }
+
+    private func ensureExpansionWindow() -> NonActivatingPanel {
+        if let expansionWindow { return expansionWindow }
+        let panel = NonActivatingPanel(contentRect: .zero,
+                                      styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.worksWhenModal = true
+        panel.isMovable = false
+
+        let host = ExpansionClickHostView()
+        host.wantsLayer = true
+        host.layer?.cornerRadius = BarExpansionLayout.cornerRadius
+        host.layer?.masksToBounds = true
+        host.rowRectsProvider = { [weak self] in self?.model.expansionRowFrames ?? [] }
+        host.onRowClick = { [weak self] index in self?.activateExpansionRow(at: index) }
+        host.onRowHover = { [weak self] index in
+            if self?.model.hoveredExpansionIndex != index { self?.model.hoveredExpansionIndex = index }
+        }
+        panel.acceptsMouseMovedEvents = true
+        let hosting = NSHostingView(rootView: BarExpansionView(model: model))
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: host.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+        ])
+        panel.contentView = host
+        expansionWindow = panel
+        expansionHost = host
+        return panel
+    }
+
+    private func hideExpansion(animated: Bool) {
+        model.hoveredExpansionIndex = nil
+        guard let expansion = expansionWindow, expansion.isVisible else { return }
+        guard animated else {
+            expansion.orderOut(nil)
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = BarSearchFeedback.panelTransitionDuration
+            expansion.animator().alphaValue = 0
+        }, completionHandler: {
+            expansion.orderOut(nil)
+        })
+    }
+
+    private func activateExpansion(_ row: BarResultRow) {
+        switch row {
+        case .folder(let item):
+            if item.isMissing {
+                model.showUnavailable(item)
+            } else {
+                model.jump(item)
+            }
+        case .file(let item):
+            model.onOpenFile?(item)
+        }
+    }
+
+    private func activateExpansionRow(at index: Int) {
+        let rows = model.expansionRows
+        guard rows.indices.contains(index) else { return }
+        model.expansionIndex = index
+        note("mouse: expansion row=\(index) name=\(rows[index].name)")
+        activateExpansion(rows[index])
     }
 
     // MARK: - 鼠标

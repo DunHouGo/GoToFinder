@@ -32,8 +32,12 @@ if arguments.contains("--probe-hotkeys") {
     let gap = Int(argumentValue(for: "--gap", in: arguments) ?? "") ?? 0
     let hover = argumentValue(for: "--hover", in: arguments).flatMap(Int.init)
     let overflow = arguments.contains("--overflow") ? 4 : 0
+    let query = arguments.contains("--expand") ? "doc"
+        : (arguments.contains("--empty") ? "zzzz" : nil)
+    let fileCount = query != nil && !arguments.contains("--empty") ? 8 : 0
     MainActor.assumeIsolated {
-        OverlayBarProbe.run(mode: mode, gap: gap, hoverChip: hover, extraRecents: overflow)
+        OverlayBarProbe.run(mode: mode, gap: gap, hoverChip: hover, extraRecents: overflow,
+                            query: query, fileCount: fileCount)
     }
 } else if arguments.contains("--probe-overlay-input") {
     let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15
@@ -141,6 +145,28 @@ if arguments.contains("--probe-hotkeys") {
     application.setActivationPolicy(.accessory)
     Task { @MainActor in
         let code = await SidebarJumpProbe.run(path: path)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--probe-sidebar-jump-loop") {
+    guard let path = argumentValue(for: "--probe-sidebar-jump-loop", in: arguments),
+          path.hasPrefix("/") else {
+        print("usage: GoToFinder --probe-sidebar-jump-loop /绝对/目录 --iterations N")
+        exit(2)
+    }
+    let iterations = Int(argumentValue(for: "--iterations", in: arguments) ?? "") ?? 20
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await SidebarJumpProbe.runRepeat(path: path, iterations: iterations)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--probe-filename-write") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await SidebarJumpProbe.runFilenameWrite()
         exit(code)
     }
     application.run()
