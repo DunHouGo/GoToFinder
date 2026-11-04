@@ -57,7 +57,7 @@ public struct AppSettings {
 
     /// 跳转时是否显示 Go to Folder 地址栏（表单）。
     /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
-    /// 因为 macOS 不允许把该表单真正隐藏（AX 位置被夹回、最小化返回 -25205），只能尽量缩短可见时间。
+    /// 并快速检测焦点、尽快提交。实测 macOS 不允许可靠地最小化或移走该系统表单。
     public var jumpShowsAddressBar: Bool {
         get { defaults.object(forKey: "jumpShowsAddressBar") as? Bool ?? false }
         nonmutating set { defaults.set(newValue, forKey: "jumpShowsAddressBar") }

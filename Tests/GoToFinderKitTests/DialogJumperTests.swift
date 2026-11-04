@@ -24,6 +24,8 @@ private final class FakeAXBridge: DialogAXBridge {
     private var baselineDelivered = false
     private var polls = 0
 
+    var pollCount: Int { polls }
+
     func focusedField() -> AXFieldSnapshot? {
         if !baselineDelivered {
             baselineDelivered = true
@@ -59,6 +61,23 @@ private final class FakeAXBridge: DialogAXBridge {
         AXFieldSnapshot(token: fieldToken, role: role, subrole: nil, identifier: identifier,
                         title: title, value: currentValue, valueSettable: valueSettable,
                         focused: focusedState)
+    }
+}
+
+private final class WaitRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [TimeInterval] = []
+
+    func record(_ interval: TimeInterval) {
+        lock.lock()
+        storage.append(interval)
+        lock.unlock()
+    }
+
+    var intervals: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
     }
 }
 
@@ -116,6 +135,8 @@ enum DialogJumperTests {
                                    panelDirectoryLabel: ((PanelInfo) -> String?)? = nil,
                                    formPresent: ((PanelInfo) -> Bool)? = nil,
                                    secureInput: Bool = false,
+                                   settings: AppSettings = AppSettings(),
+                                   wait: @escaping @Sendable (TimeInterval) async -> Void = { _ in },
                                    shouldAbort: @escaping @Sendable () -> Bool = { false },
                                    trace: ((String) -> Void)? = nil) -> DialogJumper {
         DialogJumper(ax: ax, events: poster, frontmostPID: { frontmost },
@@ -124,7 +145,7 @@ enum DialogJumperTests {
                      formPresent: formPresent ?? { _ in false },
                      secureInputActive: { secureInput },
                      shouldAbort: shouldAbort,
-                     wait: { _ in }, trace: trace)
+                     wait: wait, settings: settings, trace: trace)
     }
 
     static func register(_ suite: TestSuite) {
@@ -200,6 +221,49 @@ enum DialogJumperTests {
             try expect(poster.typed.isEmpty, "no unicode fallback")
             try expectEqual(ax.setValueCalls.count, 1, "one AX write")
             try expectEqual(ax.currentValue, "/Users/Shared/Target", "value applied")
+        }
+
+        suite.test("focused path field is handled after one rapid observation") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            let waits = WaitRecorder()
+            let settings = AppSettings()
+            let previousAddressBarSetting = settings.jumpShowsAddressBar
+            defer { settings.jumpShowsAddressBar = previousAddressBarSetting }
+            settings.jumpShowsAddressBar = false
+            let result = await makeJumper(ax, poster, settings: settings,
+                                          wait: { waits.record($0) })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(ax.pollCount, 1, "a focused PathTextField needs one AX sample")
+            try expect(waits.intervals.first.map { $0 <= 0.03 } == true,
+                       "first form poll should wait at most 30ms, got \(waits.intervals)")
+            try expect(waits.intervals.contains(0.02),
+                       "verified value should use the 20ms commit delay: \(waits.intervals)")
+            try expectEqual(poster.calls, ["commandShiftG", "return"])
+        }
+
+        suite.test("explicitly showing the address bar keeps stable polling and normal delay") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            let waits = WaitRecorder()
+            let settings = AppSettings()
+            let previousAddressBarSetting = settings.jumpShowsAddressBar
+            defer { settings.jumpShowsAddressBar = previousAddressBarSetting }
+            settings.jumpShowsAddressBar = true
+            let result = await makeJumper(ax, poster, settings: settings,
+                                          wait: { waits.record($0) })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(ax.pollCount, 2, "explicit address bar setting keeps stable-field check")
+            try expect(waits.intervals.first == 0.075,
+                       "explicit address bar setting should use normal polling: \(waits.intervals)")
+            try expect(waits.intervals.contains(0.04),
+                       "explicit address bar setting should keep normal commit delay: \(waits.intervals)")
         }
 
         suite.test("waits for field to become ready instead of fixed sleep") {
@@ -447,6 +511,7 @@ enum DialogJumperTests {
                 throw failure("expected success, got \(result)")
             }
             try expectEqual(ax.focusCalls, 1, "must set AXFocused when the form field is not focused")
+            try expectEqual(ax.pollCount, 2, "unfocused field must remain stable across two AX samples")
             try expectEqual(ax.currentValue, "/Users/Shared/Target", "value written after focusing")
         }
 

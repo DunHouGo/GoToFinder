@@ -232,12 +232,16 @@ public final class DialogJumper {
     private let settings: AppSettings
     private let trace: (@Sendable (String) -> Void)?
 
-    /// 表单等待上限：40 × 75ms ≈ 3s。
+    /// 表单等待上限仍约 3s；关闭地址栏时先密集检查，尽量缩短可见时间。
     private static let formPollCount = 40
+    private static let fastFormPollCount = 6
+    private static let fastFormPollInterval: TimeInterval = 0.015
     private static let formPollInterval: TimeInterval = 0.075
     /// 写入后的回读校验：8 × 50ms。
     private static let verifyPollCount = 8
     private static let verifyPollInterval: TimeInterval = 0.05
+    private static let fastValueCommitDelay: TimeInterval = 0.02
+    private static let normalValueCommitDelay: TimeInterval = 0.04
     /// Return 之后确认“面板真的换了目录”的上限：12 × 100ms ≈ 1.2s。
     private static let settlePollCount = 12
     private static let settlePollInterval: TimeInterval = 0.1
@@ -344,7 +348,9 @@ public final class DialogJumper {
         var lastSeen: AXFieldSnapshot?
 
         for poll in 0..<Self.formPollCount {
-            await wait(Self.formPollInterval)
+            let pollInterval = !settings.jumpShowsAddressBar && poll < Self.fastFormPollCount
+                ? Self.fastFormPollInterval : Self.formPollInterval
+            await wait(pollInterval)
             if let aborted = abortIfSuperseded(isAborted) { return aborted }
             guard let field = ax.focusedField() else {
                 lastSignature = nil
@@ -374,6 +380,12 @@ public final class DialogJumper {
                 stableCount = 0
             }
             log("poll[\(poll)] stable=\(stableCount) \(field.summary)")
+            // 系统给出精确路径字段且它已持有焦点时，单次 AX 样本足以安全写入。
+            let focusedPathField = field.identifier == "PathTextField" && field.focused == true
+            if !settings.jumpShowsAddressBar, focusedPathField, field.value != nil {
+                candidate = field
+                break
+            }
             // 连续两次看到同一控件，且 AXValue 可读 → 表单已完成布局、字段可写
             if stableCount >= 1, field.value != nil {
                 candidate = field
@@ -406,9 +418,10 @@ public final class DialogJumper {
             log("compareAXWrite target=\"\(path)\" readback=\"\(observed ?? "<unreadable>")\" "
                 + "equal=\(observed == path)")
             if code == 0, observed == path {
-                // 值已回读确认落进控件，只留很小的编辑事件处理窗口再回车
-                // （120ms 会把表单可见时间拉长近一倍；实测 40ms 足够，见 README 时序）。
-                await wait(0.04)
+                // 值已回读确认落进控件；关闭地址栏时只留一个很短的编辑事件窗口。
+                let commitDelay = settings.jumpShowsAddressBar
+                    ? Self.normalValueCommitDelay : Self.fastValueCommitDelay
+                await wait(commitDelay)
                 if let aborted = abortIfSuperseded(isAborted) { return aborted }
                 guard events.pressReturn() else { return .failure(.returnKeyFailed) }
                 log("Return issued (after AX value)")
