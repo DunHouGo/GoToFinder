@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var store: SQLiteStore?
     private var coordinator: AppCoordinator?
     private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var testPanel: NSOpenPanel?
@@ -51,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // 自检入口（--test-dialog / --open-settings / --show-onboarding / --show-quick-search / --show-overlay）
         // 不弹引导，避免遮挡界面截图。
         let automationFlags = ["--test-dialog", "--open-settings", "--show-onboarding",
-                               "--show-quick-search", "--show-overlay"]
+                               "--show-quick-search", "--show-overlay", "--dump-status-items"]
         let isAutomation = automationFlags.contains { CommandLine.arguments.contains($0) }
 
         if !isAutomation {
@@ -89,6 +90,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.coordinator?.toggleGlobalOverlay()
             }
         }
+
+        if CommandLine.arguments.contains("--dump-status-items") {
+            // 等菜单栏完成布局后再读 frame，才能看到“是否被折叠到屏幕外”。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                self?.dumpStatusItems()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -100,9 +108,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSStatusBar.system.removeStatusItem(statusItem)
         }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "folder.badge.gearshape",
-                                     accessibilityDescription: "GoToFinder")
+
+        // 图标三级兜底：SF Symbol → 打包的 AppIcon（18pt template）→ 文字 "GF"。
+        // 任一级取不到时都必须保证 status item 有内容，否则宽度塌成 0 就完全看不见。
+        let symbolName = "folder.badge.gearshape"
+        let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "GoToFinder")
             ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "GoToFinder")
+        let appIconImage = Self.statusItemAppIcon()
+        let presentation = StatusItemPresentationPolicy.decide(
+            symbolName: symbolName,
+            symbolAvailable: symbolImage != nil,
+            appIconAvailable: appIconImage != nil)
+
+        let image: NSImage?
+        switch presentation.icon {
+        case .symbol: image = symbolImage
+        case .appIcon: image = appIconImage
+        case .text: image = nil
+        }
+        image?.isTemplate = presentation.isTemplate
+        let button = item.button
+        button?.image = image
+        button?.title = presentation.title
+        button?.imagePosition = image == nil ? .noImage
+            : (presentation.title.isEmpty ? .imageOnly : .imageLeft)
+        button?.toolTip = "GoToFinder"
+
         let menu = NSMenu()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         for entry in AppMenu.items(version: version) {
@@ -128,8 +159,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         diagnoseItem.target = self
         menu.addItem(diagnoseItem)
         menu.delegate = self
-        item.menu = menu
+
+        // 左键唤起快速搜索浮层（与 ⌥G 一致），右键弹这条菜单：
+        // 平时不挂 menu，点击才会走 button action；右键时临时挂上再 performClick。
+        item.menu = nil
+        item.isVisible = true
+        statusMenu = menu
+        if let button {
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            _ = button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         statusItem = item
+
+        let imageSize = image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "nil"
+        Diagnostics.shared.log("status item installed icon=\(presentation.icon) "
+            + "template=\(presentation.isTemplate) image=\(imageSize) "
+            + "title=\(presentation.title.isEmpty ? "-" : presentation.title) "
+            + "length=\(item.length)")
+
+        // 菜单栏管理工具（Hidden Bar / Bartender）折叠时会把窗口移到屏幕外，
+        // 布局完成后复核一次并给出可执行线索。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.logStatusItemVisibility()
+        }
+    }
+
+    /// SF Symbol 失败时用打包的 AppIcon 缩成 18pt template 图；再失败返回 nil（由文字兜底）。
+    private static func statusItemAppIcon() -> NSImage? {
+        let icon = NSImage(named: NSImage.applicationIconName)
+            ?? Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+                .flatMap(NSImage.init(contentsOf:))
+            ?? NSImage(named: "AppIcon")
+        guard let icon else { return nil }
+        let copy = icon.copy() as? NSImage ?? icon
+        copy.size = NSSize(width: 18, height: 18)
+        copy.isTemplate = true
+        return copy
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isSecondary = event.map {
+            $0.type == .rightMouseUp || $0.modifierFlags.contains(.control)
+        } ?? false
+        if isSecondary {
+            guard let menu = statusMenu else { return }
+            statusItem?.menu = menu
+            sender.performClick(nil)
+            statusItem?.menu = nil
+            return
+        }
+        Diagnostics.shared.log("status item: left click → toggle global overlay")
+        coordinator?.toggleGlobalOverlay()
+    }
+
+    private func statusItemScreenFrame() -> NSRect? {
+        guard let button = statusItem?.button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
+    private func statusItemIsOnScreen() -> Bool {
+        guard let frame = statusItemScreenFrame() else { return false }
+        return NSScreen.screens.contains { screen in
+            StatusItemPresentationPolicy.isOnScreen(
+                frameX: Double(frame.minX), frameWidth: Double(frame.width),
+                screenMinX: Double(screen.frame.minX), screenMaxX: Double(screen.frame.maxX))
+        }
+    }
+
+    private func logStatusItemVisibility() {
+        guard let frame = statusItemScreenFrame() else { return }
+        if !statusItemIsOnScreen() {
+            Diagnostics.shared.log("status item parked off-screen frame=\(Self.describe(frame)); "
+                + "菜单栏可能被 Hidden Bar/Bartender 折叠，请展开隐藏区或把 GoToFinder 加入常显列表")
+        }
+    }
+
+    /// `--dump-status-items`：打印本进程状态项数量、按钮 frame、图标尺寸、isVisible、是否在屏幕内。
+    private func dumpStatusItems() {
+        var lines: [String] = []
+        lines.append("status-items: count=\(statusItem == nil ? 0 : 1) "
+            + "systemThickness=\(NSStatusBar.system.thickness)")
+        if let item = statusItem, let button = item.button {
+            let frame = statusItemScreenFrame()
+            let onScreen = statusItemIsOnScreen()
+            let image = button.image
+            let contentVisible = StatusItemPresentationPolicy.isVisible(
+                hasImage: image != nil, title: button.title, width: Double(button.frame.width))
+            lines.append("item: visible=\(item.isVisible) length=\(item.length) "
+                + "menuAttached=\(item.menu != nil) hasStoredMenu=\(statusMenu != nil)")
+            lines.append("button: frame=\(Self.describe(button.frame)) "
+                + "windowVisible=\(button.window?.isVisible ?? false) "
+                + "windowFrame=\(button.window.map { Self.describe($0.frame) } ?? "-")")
+            lines.append("screen: frame=\(frame.map(Self.describe) ?? "-") onScreen=\(onScreen) "
+                + "screens=\(NSScreen.screens.map { Self.describe($0.frame) }.joined(separator: " | "))")
+            let imageInfo = image.map {
+                "size=\(Int($0.size.width))x\(Int($0.size.height)) template=\($0.isTemplate)"
+            } ?? "nil"
+            lines.append("image: \(imageInfo) title=\"\(button.title)\" "
+                + "imagePosition=\(button.imagePosition.rawValue)")
+            lines.append("presentation: contentVisible=\(contentVisible) "
+                + "contentWidth=\(Int(button.frame.width))")
+            if !onScreen, let frame {
+                lines.append("hint: 状态项窗口在屏幕外（x=\(Int(frame.minX))）；若装了 "
+                    + "Hidden Bar/Bartender，请展开隐藏区或把 GoToFinder 加入常显列表")
+            }
+        } else {
+            lines.append("item: statusItem=nil 或 button=nil")
+        }
+        for line in lines {
+            print(line)
+            Diagnostics.shared.log(line)
+        }
+        Diagnostics.shared.flush()
+        exit(0)
+    }
+
+    private static func describe(_ rect: NSRect) -> String {
+        String(format: "(%.0f,%.0f,%.0f,%.0f)",
+               rect.origin.x, rect.origin.y, rect.width, rect.height)
     }
 
     private static let quickMenuTag = 900
@@ -166,6 +315,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             parent.submenu = submenu
             menu.addItem(parent)
         }
+    }
+
+    /// 右键弹出后立刻把 menu 摘下来，保证下一次左键回到 button action（唤起浮层）。
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusMenu else { return }
+        statusItem?.menu = nil
     }
 
     @objc private func openQuickPath(_ sender: NSMenuItem) {

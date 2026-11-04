@@ -525,6 +525,22 @@ open -n --stdout /tmp/gtf-probe.out /Users/dunhou/dev/GoToFinder/dist/GoToFinder
 `--auto` 版会先激活 Finder，再合成一次单击（命中真实的第一行），然后验证
 `singleClick / focusKept / arrowSelect / returnJump / escHidesOverlay` 五项均为 true。
 
+### 菜单栏图标 / 托盘入口（`--dump-status-items`）
+
+菜单栏图标左键 = 唤起无面板全局浮层（与 ⌥G 一致）；右键 = 弹菜单（收藏 / 最近 / 设置 / 日志 / 退出等）。
+
+排查“装了但看不到图标”：
+
+```bash
+/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-status-items
+```
+
+会打印 `count`、`item.visible/length`、`button.frame`、`image` 尺寸与 `template`、
+`ContentVisible`、`onScreen` 及各屏 `frame`。`onScreen=false` 且 `button.frame.x` 为大负数，
+说明状态项被 **Hidden Bar / Bartender** 这类菜单栏管理工具折叠到了屏幕外
+（实测 Hidden Bar 折叠时本项窗口在 `x=-4417`）；展开隐藏区或把 GoToFinder 加入其常显列表即可。
+图标本身有三级兜底：SF Symbol → 打包 `AppIcon`（18pt template）→ 文字 `GF`。
+
 ### 端到端耗时基准（`--bench-panels`）
 
 ```bash
