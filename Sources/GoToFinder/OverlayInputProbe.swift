@@ -39,6 +39,9 @@ enum OverlayInputProbe {
             print("PROBE +\(elapsed)ms \(text)")
         }
 
+        controller.model.onOpenSettings = {
+            print("ACTION gear: settings requested")
+        }
         controller.inputLog = { line in
             print("INPUT \(line)")
         }
@@ -147,6 +150,21 @@ enum OverlayInputProbe {
                 ensureOverlayVisible()
                 log("auto: post Return (fresh selection)")
                 postKey(36)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10.6) {
+                // 4) 齿轮：side 模式下应命中齿轮而不是行，且不触发跳转。
+                ensureOverlayVisible()
+                let gear = controller.model.gearRect
+                let jumpsBefore = jumpRequests
+                log("auto: click gear rect=\(gear)")
+                if gear.width > 0, let frame = controller.currentFrame {
+                    postClicks(at: CGPoint(x: frame.minX + gear.midX,
+                                           y: mainHeight - frame.maxY + gear.midY), count: 1)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    log("auto: after gear click jumps=\(jumpRequests) "
+                        + "(expect \(jumpsBefore), 齿轮不跳转)")
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 13.0) {
                 finish(controller: controller, livePanel: livePanel, jumpRequests: jumpRequests,

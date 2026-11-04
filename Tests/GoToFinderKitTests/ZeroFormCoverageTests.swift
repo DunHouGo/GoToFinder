@@ -61,6 +61,33 @@ enum ZeroFormCoverageTests {
                             "只知道名称时先尝试，结果仍由 panelDirAfter 复核")
         }
 
+        suite.test("non-selectable rows never count as zero-form") {
+            try expectEqual(ZeroFormCoverage.decide(
+                entries: [PanelSidebarEntry(name: "Foo", path: "/tmp/a/Foo", selectable: false)],
+                target: "/tmp/a/Foo"),
+                            .formFallback(reason: .notSelectable),
+                            "selectedSettable=false 的行点了也不会跳转")
+            try expectEqual(ZeroFormCoverage.decide(
+                entries: [PanelSidebarEntry(name: "Foo", path: nil, selectable: false)],
+                target: "/tmp/a/Foo", candidateNames: ["Foo"]),
+                            .formFallback(reason: .notSelectable))
+        }
+
+        suite.test("volume aliases compare as the same folder") {
+            try expectEqual(ZeroFormCoverage.decide(
+                entries: [PanelSidebarEntry(name: "MiniDCC", path: "/Volumes/MacApps/dev/MiniDCC")],
+                target: "MacApps/dev/MiniDCC"),
+                            .zeroForm(reason: .pathMatch),
+                            "裸卷名 MacApps 等价于 /Volumes/MacApps")
+        }
+
+        suite.test("localized row label with a known path matches by path not by text") {
+            try expectEqual(ZeroFormCoverage.decide(
+                entries: [PanelSidebarEntry(name: "下载", path: "/Users/dunhou/Downloads")],
+                target: "/Users/dunhou/Downloads", candidateNames: ["下载"]),
+                            .zeroForm(reason: .pathMatch))
+        }
+
         suite.test("trailing slash and tilde standardize before comparison") {
             let home = NSHomeDirectory()
             try expectEqual(ZeroFormCoverage.decide(

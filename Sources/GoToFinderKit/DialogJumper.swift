@@ -281,7 +281,6 @@ public final class DialogJumper {
     }
 
     public func jump(to path: String, panel: PanelInfo,
-                     preferSidebar: Bool = false,
                      shouldAbort once: (@Sendable () -> Bool)? = nil) async -> Result<Void, JumpFailure> {
         let isAborted = once ?? shouldAbort
         started = CFAbsoluteTimeGetCurrent()
@@ -305,22 +304,22 @@ public final class DialogJumper {
         }
         if let aborted = abortIfSuperseded(isAborted) { return aborted }
 
-        // 2. 标准位置先走侧边栏零表单（完全不弹地址栏）；其它目录才用 ⌘⇧G 表单。
-        //    Finder 侧边栏收藏即使不是标准位置也先试侧边栏：同名目录通常在面板侧边栏里。
-        if !settings.jumpShowsAddressBar, preferSidebar || SidebarSelector.isCandidate(path) {
+        // 2. 只要面板没有自己的地址栏，就先走侧边栏零表单（完全不弹地址栏）。
+        //    白名单已移除：用户自己加进 Finder 侧边栏的目录也必须能被识别。
+        if SidebarAttemptPolicy.shouldTrySidebar(jumpShowsAddressBar: settings.jumpShowsAddressBar) {
             let names = SidebarSelector.displayNames(for: path)
             let selection = SidebarSelector.selectRow(matching: names, panel: panel, target: path)
             if selection.selected {
-                log("sidebar select label=\"\(selection.label ?? "-")\" (zero-form names=\(names))")
+                log("sidebar select label=\"\(selection.label ?? "-")\" reason=\(selection.reason) names=\(names)")
                 await wait(0.15)
                 if let directory = panelDirectory(panel),
-                   PathKey.normalize(directory) == PathKey.normalize(path) {
+                   PathCanonical.isSame(directory, path) {
                     log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(directory)\"")
                     return .success(())
                 }
                 log("sidebar select did not reach target -> fallback to ⌘⇧G")
             } else {
-                log("sidebar row not found names=\(names) -> fallback to ⌘⇧G")
+                log("sidebar skip reason=\(selection.reason) target=\"\(path)\" names=\(names) -> fallback to ⌘⇧G")
             }
         }
 

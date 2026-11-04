@@ -43,8 +43,10 @@ QuickSearchSettingsTests.register(suite("QuickSearchSettings"))
 GlobalOverlayTests.register(suite("GlobalOverlay"))
 HotkeyRegistrationTests.register(suite("HotkeyRegistration"))
 LocalizationTests.register(suite("Localization"))
-
-await runAllSuites()
 OverlayBarLayoutTests.register(suite("OverlayBarLayout"))
 PlacementModeSettingsTests.register(suite("PlacementModeSettings"))
 FavoriteAdditiveTests.register(suite("FavoriteAdditive"))
+PathCanonicalTests.register(suite("PathCanonical"))
+OverlayVisibilityPolicyTests.register(suite("OverlayVisibilityPolicy"))
+
+await runAllSuites()

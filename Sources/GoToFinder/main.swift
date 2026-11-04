@@ -127,6 +127,38 @@ if arguments.contains("--probe-hotkeys") {
     exit(FinderProbe.run())
 } else if arguments.contains("--probe-finder-sidebar") {
     exit(FinderSidebarProbe.run())
+} else if arguments.contains("--probe-sidebar-jump") {
+    guard let path = argumentValue(for: "--probe-sidebar-jump", in: arguments), path.hasPrefix("/") else {
+        print("usage: GoToFinder --probe-sidebar-jump /绝对/目录")
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await SidebarJumpProbe.run(path: path)
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--probe-occlusion") {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        let code = await OcclusionProbe.run()
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--cover-window") {
+    let raw = argumentValue(for: "--cover-window", in: arguments) ?? ""
+    let parts = raw.split(separator: ",").compactMap { Double($0) }
+    guard parts.count == 4 else {
+        print("usage: GoToFinder --cover-window x,y,w,h")
+        exit(2)
+    }
+    MainActor.assumeIsolated {
+        OcclusionProbe.coverWindow(frame: CGRect(x: parts[0], y: parts[1],
+                                                 width: parts[2], height: parts[3]),
+                                   seconds: 6)
+    }
 } else if arguments.contains("--probe-panel-sidebar") {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)

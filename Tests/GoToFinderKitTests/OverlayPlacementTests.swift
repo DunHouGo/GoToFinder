@@ -199,6 +199,16 @@ enum OverlayPlacementTests {
             try expectEqual(bar.frame.origin.y, 800 - 348, "顶对齐")
         }
 
+        suite.test("explicit side never flips even when no bar space is left") {
+            // 全屏高的面板：auto 会退回 side，但显式 side 也必须原样保留，不能变成横栏。
+            let bar = OverlayPlacement.barFrame(
+                mode: .side,
+                axPanelFrame: CGRect(x: 100, y: 20, width: 500, height: 860),
+                mainScreenHeight: 900, screens: [screen])
+            try expectEqual(bar.resolvedMode, .side, "显式 side 不许翻面")
+            try expectEqual(bar.frame.size, CGSize(width: 320, height: 348), "旧侧栏尺寸")
+        }
+
         suite.test("bar clamps into the visible frame of a secondary screen") {
             let secondary = ScreenGeometry(frame: CGRect(x: 1440, y: 0, width: 1920, height: 900),
                                            visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 900))

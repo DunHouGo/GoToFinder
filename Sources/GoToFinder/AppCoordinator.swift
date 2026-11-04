@@ -23,6 +23,8 @@ final class AppCoordinator {
 
     /// 单浮层不变量：同一时间只有一个当前面板，切换面板时先销毁旧浮层。
     private var tracker = ActivePanelTracker()
+    /// 面板被别的窗口挡住时收起浮层（按遮挡判定，不按 App 失活）。
+    private let occlusion = OcclusionMonitor()
     /// 自动跳转的“只尝试一次”记录：面板关闭/目录变化/fingerprint 变化时重算。
     private var autoJumpGate = AutoJumpGate()
     /// 跳转代际：新请求作废旧请求，旧结果不再回写 UI。
@@ -109,9 +111,11 @@ final class AppCoordinator {
         monitor.onUpdate = { [weak self] panel in
             guard let self, self.tracker.updated(panel) else { return }
             self.overlay.updatePosition(for: panel)
+            self.occlusion.update(panel: panel)
         }
         monitor.onClose = { [weak self] pid in
             guard let self, self.tracker.closed(pid: pid) else { return }
+            self.occlusion.stop()
             // 面板关了就重新允许“同位置重开”的自动跳转；在途跳转全部作废。
             self.autoJumpGate.panelClosed(pid: pid)
             self.jumpGate.invalidateAll()
@@ -124,6 +128,11 @@ final class AppCoordinator {
             self.overlay.hide(reason: "panel closed pid=\(pid)")
         }
         monitor.start()
+        occlusion.onHide = { [weak self] reason in
+            guard let self else { return }
+            self.occlusion.stop()
+            self.overlay.hide(reason: "occlusion: \(reason.text)")
+        }
         overlay.prewarm()
         overlay.onQuickSearch = { [weak self] in
             guard let self, self.settings.quickSearchDoubleControl else { return }
@@ -133,6 +142,7 @@ final class AppCoordinator {
         // 否则残留的 .global 会话会让 ⌥G 再也没有反应，直到重启 App。
         overlay.onHide = { [weak self] mode in
             guard let self else { return }
+            self.occlusion.stop()
             switch mode {
             case .global: self.session.end(.global)
             case .panel: self.session.end(.panel)
@@ -162,6 +172,7 @@ final class AppCoordinator {
 
     func stop() {
         monitor.stop()
+        occlusion.stop()
         finderTracker.stop()
         permissionWatchTask?.cancel()
         permissionWatchTask = nil
@@ -372,6 +383,7 @@ final class AppCoordinator {
         case .ignore:
             // 同一个面板的重复事件：只同步位置，不重建浮层。
             overlay.updatePosition(for: panel)
+            occlusion.update(panel: panel)
             return
         case .replace:
             // 面板切换：旧浮层立即销毁，避免残留；旧面板的在途跳转一并作废。
@@ -385,6 +397,7 @@ final class AppCoordinator {
             overlay.hide(reason: "global overlay dismissed by panel pid=\(panel.pid)")
         }
         present(panel)
+        occlusion.start(panel: panel)
     }
 
     // MARK: - 无面板全局浮层
@@ -707,7 +720,6 @@ final class AppCoordinator {
             // 注意：不要在这里先读 PanelPathReader。AX 读取实测要 300ms+，
             // 会排在 ⌘⇧G 之前，用户会感到“按了没反应”；jumper 自己会记录 before。
             let result = await self.jumper.jump(to: item.path, panel: live,
-                                                preferSidebar: item.isFinderSidebar,
                                                 shouldAbort: { !gate.isLatest(token) })
             // 结果回来时又出现了更新的请求：丢弃，不写成功/失败 UI。
             guard gate.isLatest(token) else {
