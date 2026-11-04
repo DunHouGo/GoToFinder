@@ -147,6 +147,7 @@ public enum OverlayChromeHit: Equatable, Sendable {
     case undo
     case gear
     case menu
+    case input
     case row(Int64)
     case none
 }
@@ -155,9 +156,11 @@ public enum OverlayChromeHitTesting {
     public static let gearTolerance: CGFloat = 2
     public static let menuTolerance: CGFloat = 2
 
-    /// 优先级：撤销 > 齿轮 > 次级按钮 > 行。齿轮与次级按钮都不得落到行命中上。
+    /// 优先级：撤销 > 齿轮 > 次级按钮 > 输入区 > 行（chip 也是行）。
+    /// 齿轮、次级按钮与输入区都不得落到行命中上。
     public static func hit(point: CGPoint, rows: [OverlayRowRect], gear: CGRect?,
-                           menu: CGRect? = nil, undo: CGRect? = nil) -> OverlayChromeHit {
+                           menu: CGRect? = nil, undo: CGRect? = nil,
+                           input: CGRect? = nil) -> OverlayChromeHit {
         if let undo, undo.width > 0, undo.height > 0, undo.contains(point) {
             return .undo
         }
@@ -168,6 +171,9 @@ public enum OverlayChromeHitTesting {
         if let menu, menu.width > 0, menu.height > 0,
            menu.insetBy(dx: -menuTolerance, dy: -menuTolerance).contains(point) {
             return .menu
+        }
+        if let input, input.width > 0, input.height > 0, input.contains(point) {
+            return .input
         }
         if let id = OverlayRowHitTesting.hit(point: point, rows: rows) {
             return .row(id)

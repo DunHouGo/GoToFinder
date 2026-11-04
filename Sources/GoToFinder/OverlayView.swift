@@ -42,6 +42,16 @@ struct OverlayBarOverflowRectKey: PreferenceKey {
     }
 }
 
+/// 横栏输入区的命中矩形（优先级高于 chip/行）。
+struct OverlayBarInputRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
 /// 3 秒撤销按钮的命中矩形（非 key 浮层里 SwiftUI Button 收不到点击，必须走 AppKit 命中）。
 struct OverlayUndoRectKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
@@ -93,6 +103,8 @@ public final class OverlayModel: ObservableObject {
     /// 横栏当前可见的 chip 数量上限（随窗口宽度更新，供 `+N` 菜单复用）。
     @Published public var barChipLimit = 8
 
+    /// 横栏输入区是否处于真正的输入态：只有这时才画光标；浮层刚出现/鼠标 hover chip 时为 false。
+    @Published public var inputFocused = false
     /// 当前目录一层扫描出的文件（只在有查询时展示，不做全盘索引）。
     @Published public var fileItems: [SearchResultItem] = []
     /// 二次弹出面板里键盘选中的行（与 chips 的 selectedID 独立）。
@@ -111,16 +123,25 @@ public final class OverlayModel: ObservableObject {
     public var onQueryChangedForFiles: ((String) -> Void)?
 
     public var isExpansionVisible: Bool {
-        isBarMode && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard isBarMode else { return false }
+        return BarExpansionTrigger.shouldExpand(focused: inputFocused, query: query,
+                                                hasContent: isSearching || !expansionSections.isEmpty)
     }
 
-    /// Folders → Files，两个组都按查询过滤；空组省略。
-    public var expansionGroups: [BarResultGroup] {
-        BarResultGrouping.groups(folders: visibleItems, files: fileItems)
+    /// 二次面板的分段：空闲态 CURRENT → RECENT → FAVORITES → THIS APP；
+    /// 搜索态 Folders → Files。空段由 Kit 省略。
+    public var expansionSections: [BarExpansionSection] {
+        let grouped = SuggestionGrouping.sections(items)
+        return BarExpansionSections.build(query: query,
+                                          recent: grouped.recent,
+                                          favorites: grouped.favorites,
+                                          app: grouped.app,
+                                          current: currentFolderSuggestion(),
+                                          files: fileItems)
     }
 
     public var expansionRows: [BarResultRow] {
-        expansionGroups.flatMap(\.rows)
+        expansionSections.flatMap(\.rows)
     }
 
     public var selectedExpansionRow: BarResultRow? {
@@ -316,7 +337,23 @@ public final class OverlayModel: ObservableObject {
     }
 
     public func appendQuery(_ text: String) {
+        // 用户开始打字就是进入输入态：光标出现，二次面板按 focused 的规则展开。
+        inputFocused = true
         setQuery(query + text)
+    }
+
+    /// 点击横栏输入区：进入输入态并立即展开二级面板（即使查询为空）。
+    public func focusInput() {
+        guard !inputFocused else { return }
+        inputFocused = true
+        selectionUserDriven = false
+        onResultsChanged?()
+    }
+
+    public func blurInput() {
+        guard inputFocused else { return }
+        inputFocused = false
+        onResultsChanged?()
     }
 
     public func deleteBackward() {
@@ -448,6 +485,13 @@ public final class OverlayModel: ObservableObject {
         if barOverflowRect != rect { barOverflowRect = rect }
     }
 
+    /// 横栏输入区的命中矩形：点击它进入输入态并展开二级面板，绝不落到 chip/行跳转。
+    public private(set) var barInputRect: CGRect = .zero
+
+    public func setBarInputRect(_ rect: CGRect) {
+        if barInputRect != rect { barInputRect = rect }
+    }
+
     /// AppKit 层唯一的点击入口。语义与 SwiftUI 手势时代一致，统一由 `OverlayClickSemantics` 决定。
     public func handleClick(_ item: FolderSuggestion, mode: OverlayClickMode, clickCount: Int) {
         switch OverlayClickSemantics.intent(mode: mode, clickCount: clickCount) {
@@ -537,6 +581,9 @@ public struct OverlayView: View {
         .onPreferenceChange(OverlayBarOverflowRectKey.self) { rect in
             model.setBarOverflowRect(rect)
         }
+        .onPreferenceChange(OverlayBarInputRectKey.self) { rect in
+            model.setBarInputRect(rect)
+        }
         .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
             languageTick += 1
         }
@@ -598,47 +645,84 @@ public struct OverlayView: View {
 
     /// 非激活面板不能成为 key window，真正的输入走 `OverlayKeyTap`；
     /// 这里只是同一份 `model.query` 的只读展示。
-    /// 视觉上必须明显是“输入区”：占位文字、闪烁插入符、focus ring、按键高亮。
+    /// 光标只在真正的输入态出现，位置按输入文字的真实排版宽度计算。
     private var barSearchField: some View {
-        HStack(spacing: 6) {
+        let caret = BarInputCaretModel(
+            isActive: model.inputFocused,
+            text: model.query,
+            placeholder: t(.overlayBarPlaceholder),
+            measureTextWidth: { Self.textWidth($0, weight: model.query.isEmpty ? .regular : .medium) })
+        return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text(model.query.isEmpty ? t(.overlayBarPlaceholder) : model.query)
-                .font(.system(size: 11.5, weight: model.query.isEmpty ? .regular : .medium))
-                .foregroundStyle(model.query.isEmpty ? .secondary : .primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 2)
-            // 静态插入符也可见；闪烁只是额外的“活着”的提示。
-            TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
-                let elapsed = context.date.timeIntervalSince1970
-                RoundedRectangle(cornerRadius: 0.8)
-                    .fill(Color.accentColor)
-                    .frame(width: 1.4, height: 12)
-                    .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.18)
+            ZStack(alignment: .leading) {
+                if caret.showsPlaceholder {
+                    Text(caret.placeholder)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.leading, caret.placeholderX)
+                }
+                if !model.query.isEmpty {
+                    Text(model.query)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, BarInputCaretModel.horizontalPadding)
+                }
+                if caret.showsCaret {
+                    TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
+                        let elapsed = context.date.timeIntervalSince1970
+                        RoundedRectangle(cornerRadius: 0.8)
+                            .fill(Color.accentColor)
+                            .frame(width: BarInputCaretModel.caretWidth, height: 12)
+                            .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.35)
+                    }
+                    .offset(x: caret.caretX)
+                }
             }
-            .frame(width: 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(width: 150, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(queryPulse ? 0.12 : (model.query.isEmpty ? 0.05 : 0.09)))
+                .fill(Color.primary.opacity(queryPulse ? 0.12
+                    : (model.inputFocused ? 0.10 : 0.05)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(queryPulse ? 0.85 : 0.55), lineWidth: 1)
+                .strokeBorder(Color.accentColor.opacity(
+                    queryPulse ? 0.9 : (model.inputFocused ? 0.85 : 0.22)), lineWidth: 1)
         )
-        .shadow(color: Color.accentColor.opacity(0.10), radius: 4, y: 1)
+        .shadow(color: Color.accentColor.opacity(model.inputFocused ? 0.16 : 0.05),
+                radius: model.inputFocused ? 5 : 2, y: 1)
+        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.inputFocused)
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.query)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: OverlayBarInputRectKey.self,
+                    value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace)))
+            }
+        )
         .onChange(of: model.query) { _ in
             queryPulse = true
             DispatchQueue.main.asyncAfter(deadline: .now() + BarSearchFeedback.keyEmphasisDuration) {
                 queryPulse = false
             }
         }
+    }
+
+    /// 与 SwiftUI `Text` 同一字体测量排版宽度，光标不写死坐标。
+    private static func textWidth(_ text: String,
+                                  weight: NSFont.Weight) -> Double {
+        let font = NSFont.systemFont(ofSize: 11.5, weight: weight)
+        return Double((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// 每个键一个独立圆角方块，间距固定 2–4pt；可用宽度不够时整体不压缩，由外层截断。

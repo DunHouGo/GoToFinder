@@ -78,15 +78,16 @@ struct BarExpansionView: View {
 
     @ViewBuilder
     private var content: some View {
-        let groups = model.expansionGroups
-        if groups.isEmpty {
+        let sections = model.expansionSections
+        if sections.isEmpty {
             emptyState
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                        groupHeader(group.kind)
-                        ForEach(Array(rowsWithIndex(of: group).enumerated()), id: \.element.row.path) { _, entry in
+                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                        sectionHeader(section.kind)
+                        ForEach(Array(rowsWithIndex(of: section).enumerated()),
+                                id: \.element.row.path) { _, entry in
                             row(entry.row, index: entry.index)
                         }
                     }
@@ -112,8 +113,8 @@ struct BarExpansionView: View {
         .padding(.vertical, 18)
     }
 
-    private func groupHeader(_ kind: SearchResultKind) -> some View {
-        Text(kind == .folder ? L10n.t(.overlayResultsFolders) : L10n.t(.overlayResultsFiles))
+    private func sectionHeader(_ kind: BarExpansionSectionKind) -> some View {
+        Text(sectionTitle(kind))
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
@@ -122,18 +123,29 @@ struct BarExpansionView: View {
             .padding(.bottom, 4)
     }
 
+    private func sectionTitle(_ kind: BarExpansionSectionKind) -> String {
+        switch kind {
+        case .current: return L10n.t(.overlaySectionCurrent)
+        case .recent: return L10n.t(.overlaySectionRecent)
+        case .favorites: return L10n.t(.overlaySectionFavorites)
+        case .app: return L10n.t(.overlaySectionApp)
+        case .folders: return L10n.t(.overlayResultsFolders)
+        case .files: return L10n.t(.overlayResultsFiles)
+        }
+    }
+
     private struct IndexedRow {
         let index: Int
         let row: BarResultRow
     }
 
-    private func rowsWithIndex(of group: BarResultGroup) -> [IndexedRow] {
+    private func rowsWithIndex(of section: BarExpansionSection) -> [IndexedRow] {
         var base = 0
-        for g in model.expansionGroups {
-            if g == group { break }
-            base += g.rows.count
+        for s in model.expansionSections {
+            if s == section { break }
+            base += s.rows.count
         }
-        return group.rows.enumerated().map { IndexedRow(index: base + $0.offset, row: $0.element) }
+        return section.rows.enumerated().map { IndexedRow(index: base + $0.offset, row: $0.element) }
     }
 
     private func row(_ row: BarResultRow, index: Int) -> some View {

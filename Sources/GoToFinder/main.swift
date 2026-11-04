@@ -37,7 +37,9 @@ if arguments.contains("--probe-hotkeys") {
     let fileCount = query != nil && !arguments.contains("--empty") ? 8 : 0
     MainActor.assumeIsolated {
         OverlayBarProbe.run(mode: mode, gap: gap, hoverChip: hover, extraRecents: overflow,
-                            query: query, fileCount: fileCount)
+                            query: query, fileCount: fileCount,
+                            focusInput: arguments.contains("--focus"),
+                            liveData: arguments.contains("--live"))
     }
 } else if arguments.contains("--probe-overlay-input") {
     let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15

@@ -128,6 +128,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayBarGap, overlayBarGapHelp, overlayBarGapFormat
     case overlayResultsFolders, overlayResultsFiles, overlayResultsNoMatch
     case overlayResultsLoading, overlayJumpedParentFolder, overlayFilenameSelectedFormat
+    case overlaySectionCurrent, overlaySectionRecent, overlaySectionFavorites, overlaySectionApp
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
     case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
@@ -416,6 +417,10 @@ public enum L10n {
         case .overlayResultsLoading: return "正在查找…"
         case .overlayJumpedParentFolder: return "已跳到所在文件夹"
         case .overlayFilenameSelectedFormat: return "已选中 %@"
+        case .overlaySectionCurrent: return "当前"
+        case .overlaySectionRecent: return "最近访问"
+        case .overlaySectionFavorites: return "收藏"
+        case .overlaySectionApp: return "此 App"
         case .quickEmptyNoResults: return "没有匹配的目录"
         case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
@@ -678,6 +683,10 @@ public enum L10n {
         case .overlayResultsLoading: return "Searching…"
         case .overlayJumpedParentFolder: return "Jumped to the containing folder"
         case .overlayFilenameSelectedFormat: return "Selected %@"
+        case .overlaySectionCurrent: return "Current"
+        case .overlaySectionRecent: return "Recent"
+        case .overlaySectionFavorites: return "Favorites"
+        case .overlaySectionApp: return "This app"
         case .quickEmptyNoResults: return "No matching folders"
         case .quickEmptySearchFormat: return "No folders match “%@”"
         case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."

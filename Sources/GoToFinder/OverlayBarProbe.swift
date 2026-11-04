@@ -6,7 +6,8 @@ import GoToFinderKit
 @MainActor
 enum OverlayBarProbe {
     static func run(mode: OverlayPlacementMode, gap: Int = 0, hoverChip: Int? = nil,
-                    extraRecents: Int = 0, query: String? = nil, fileCount: Int = 0) {
+                    extraRecents: Int = 0, query: String? = nil, fileCount: Int = 0,
+                    focusInput: Bool = false, liveData: Bool = false) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
@@ -62,11 +63,14 @@ enum OverlayBarProbe {
 
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let controller = OverlayController()
-        controller.model.currentFolderPath = home + "/dev/GoToFinder"
+        // `--live`：用真实数据库里的最近访问/收藏，截图里的 RECENT 不是 fixture。
+        let live = liveData ? (try? SQLiteStore()) : nil
+        controller.model.currentFolderPath = live
+            .flatMap { try? $0.finderDirectory() }?.path ?? home + "/dev/GoToFinder"
         let panel = PanelInfo(pid: 0, bundleID: "com.apple.Preview", appName: "Preview",
                               kind: .open, frame: axFrame, identifier: "probe",
                               title: "Open")
-        let items = [
+        let fixture = [
             FolderSuggestion(id: 1, path: home + "/Documents", displayName: "Documents",
                              score: 0, visitCount: 12, lastVisited: Date(),
                              isFavorite: true, isAppMemory: false, isMissing: false),
@@ -83,15 +87,26 @@ enum OverlayBarProbe {
             FolderSuggestion(id: 5, path: home + "/Movies", displayName: "Movies",
                              score: 0, visitCount: 4, lastVisited: Date(),
                              isFavorite: false, isAppMemory: true, isMissing: false)
-        ] + (0..<extraRecents).map { index in
-            FolderSuggestion(id: Int64(10 + index),
-                             path: home + "/Overflow-\(index + 1)",
-                             displayName: "Overflow \(index + 1)",
-                             score: 0, visitCount: 2, lastVisited: Date(),
-                             isFavorite: false, isAppMemory: false, isMissing: false)
+        ]
+        let liveItems: [FolderSuggestion]? = live.flatMap {
+            try? $0.suggestions(for: "com.apple.Preview", limit: 12)
         }
+        let items = (liveItems ?? fixture)
+            + (0..<extraRecents).map { index in
+                FolderSuggestion(id: Int64(10 + index),
+                                 path: home + "/Overflow-\(index + 1)",
+                                 displayName: "Overflow \(index + 1)",
+                                 score: 0, visitCount: 2, lastVisited: Date(),
+                                 isFavorite: false, isAppMemory: false, isMissing: false)
+            }
         controller.show(panelInfo: panel, items: items, reason: "probe-overlay-bar")
         controller.setItems(items)
+        if focusInput {
+            controller.model.focusInput()
+            print("probe: input focused=\(controller.model.inputFocused) "
+                + "sections=\(controller.model.expansionSections.map(\.kind.rawValue)) "
+                + "rows=\(controller.model.expansionRows.map(\.path))")
+        }
         if let query {
             controller.model.setQuery(query)
             let baseNames = ["report.pdf", "notes.txt", "photo.png", "archive.zip", "tool"]
@@ -147,6 +162,8 @@ enum OverlayBarProbe {
             try? FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
             let suffix = [hoverChip != nil ? "hover" : nil,
                           extraRecents > 0 ? "overflow" : nil,
+                          focusInput ? "focus" : nil,
+                          liveData ? "live" : nil,
                           query != nil ? (fileCount > 0 ? "expand" : "empty") : nil,
                           gap > 0 ? "gap\(gap)" : nil].compactMap { $0 }.joined(separator: "-")
             let name = suffix.isEmpty ? "overlay-bar-\(mode.rawValue).png"

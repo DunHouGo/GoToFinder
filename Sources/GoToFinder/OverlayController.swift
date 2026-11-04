@@ -69,6 +69,8 @@ final class OverlayController {
     var passthroughKeys = false
     /// 无面板浮层的“点击外部关闭”监听。
     private var outsideClickMonitors: [Any] = []
+    /// 点到浮层/二次面板之外的任意窗口（例如面板的文件列表）时退出输入态，光标随之消失。
+    private var focusMonitor: Any?
     /// NSMenu 是同步弹出的；持有 target 直到菜单关闭。
     private var barMenuTargets: [MenuActionTarget] = []
 
@@ -132,6 +134,7 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
+        model.inputFocused = false
         panelSearchWork?.cancel()
         panelSearchState.markWritten(nil)
         model.isLoading = isLoading
@@ -153,6 +156,7 @@ final class OverlayController {
         position(panel, beside: panelInfo.frame)
         latency.mark("layout")
         panel.orderFrontRegardless()
+        installFocusMonitor()
         latency.mark("show")
         latency.mark("visible")
         Diagnostics.shared.log("overlay show reason=\(reason) pid=\(panelInfo.pid) "
@@ -182,6 +186,8 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
+        // 从无面板唤出时直接进入输入态：光标可见，查询非空时立即展开结果。
+        model.inputFocused = true
         panelSearchWork?.cancel()
         panelSearchWork = nil
         panelSearchState.markWritten(nil)
@@ -203,6 +209,7 @@ final class OverlayController {
         positionGlobally(panel)
         panel.orderFrontRegardless()
         installOutsideClickMonitor()
+        installFocusMonitor()
         Diagnostics.shared.log("global overlay show app=\(appName ?? "-") "
             + "items=\(items.count) \(visibilitySummary())")
         return visibilitySummary()
@@ -246,7 +253,9 @@ final class OverlayController {
         let pid = model.panel?.pid
         let mode = model.sessionMode
         removeOutsideClickMonitor()
+        removeFocusMonitor()
         hideExpansion(animated: false)
+        model.inputFocused = false
         model.setFileItems([])
         window?.orderOut(nil)
         model.panel = nil
@@ -451,6 +460,8 @@ final class OverlayController {
             case .clearQuery:
                 note("key: Esc cleared query \"\(model.query)\"")
                 model.clearQuery()
+                // Esc 先收二级面板：退出输入态后，失焦且查询为空 → 面板收起。
+                model.blurInput()
                 return true
             case .closeOverlay:
                 note("key: Esc closes overlay")
@@ -685,10 +696,11 @@ final class OverlayController {
             return
         }
         let rows = model.rowRects
-        // 撤销 → 齿轮 → 次级菜单 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
+        // 撤销 → 齿轮 → 次级菜单 → 输入区 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
         let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
                                               menu: model.isBarMode ? model.barMenuRect : nil,
-                                              undo: model.undo != nil ? model.undoRect : nil)
+                                              undo: model.undo != nil ? model.undoRect : nil,
+                                              input: model.isBarMode ? model.barInputRect : nil)
         if case .menu = hit {
             note("mouse: click point=\(point) hitBarMenu=true")
             showBarMenu()
@@ -702,6 +714,12 @@ final class OverlayController {
         if case .gear = hit {
             note("mouse: click point=\(point) clickCount=\(clickCount) hitGear=true")
             model.onOpenSettings?()
+            return
+        }
+        if case .input = hit {
+            // 点输入区：进入输入态并立即展开二级面板，绝不触发 chip/行跳转。
+            note("mouse: click point=\(point) hitInput=true")
+            model.focusInput()
             return
         }
         guard case .row(let id) = hit,
@@ -756,6 +774,24 @@ final class OverlayController {
             NSEvent.removeMonitor(monitor)
         }
         outsideClickMonitors.removeAll()
+    }
+
+    /// 点击其他 App 的窗口（典型是文件面板的文件列表）即退出输入态：光标消失、失焦且无查询时收起二级面板。
+    private func installFocusMonitor() {
+        guard focusMonitor == nil else { return }
+        focusMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible, self.model.inputFocused else { return }
+                self.model.blurInput()
+            }
+        }
+    }
+
+    private func removeFocusMonitor() {
+        if let focusMonitor {
+            NSEvent.removeMonitor(focusMonitor)
+            self.focusMonitor = nil
+        }
     }
 
     private func hideIfClickOutside() {
