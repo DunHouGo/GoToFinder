@@ -853,6 +853,8 @@ private struct FavoritesSheet: View {
                 Text(t(.favoritesEmpty))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Button(t(.favoritesImport)) { onImport() }
+                    .controlSize(.small)
                 Spacer()
             } else {
                 List {
@@ -885,13 +887,20 @@ private struct FavoritesSheet: View {
                     }
                 }
                 .frame(height: 240)
-                HStack {
+            }
+            HStack {
+                if !rows.isEmpty {
                     Text(t(.favoritesReorderHint))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    Spacer()
+                }
+                Spacer()
+                let actions = FavoriteManagementActions.available(favoriteCount: rows.count)
+                if actions.contains(.importFinderSidebar) {
                     Button(t(.favoritesImport)) { onImport() }
                         .controlSize(.small)
+                }
+                if actions.contains(.clearFavorites) {
                     Button(t(.favoritesClearAll), role: .destructive) { confirmClearAll = true }
                         .controlSize(.small)
                 }
