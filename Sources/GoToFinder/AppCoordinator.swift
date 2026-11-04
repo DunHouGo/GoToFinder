@@ -76,6 +76,16 @@ final class AppCoordinator {
             }
             if let panel = self.tracker.current { self.refreshItems(for: panel) }
         }
+        overlay.model.onSetDefaultForApp = { [weak self] item in
+            guard let self, let panel = self.tracker.current else { return }
+            do {
+                try self.store.setAppDefault(bundleID: panel.bundleID, path: item.path)
+                Diagnostics.shared.log("memory: default for \(panel.bundleID) path=\(item.path)")
+            } catch {
+                Diagnostics.shared.error("memory: default write failed app=\(panel.bundleID): \(error.localizedDescription)")
+            }
+            self.refreshItems(for: panel)
+        }
         overlay.model.onRemoveFromRecent = { [weak self] item in
             guard let self else { return }
             do {

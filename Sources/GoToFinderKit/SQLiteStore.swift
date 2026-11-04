@@ -620,6 +620,32 @@ public final class SQLiteStore {
         _ = sqlite3_step(stmt)
     }
 
+    /// 把任意目录设为某个 App 的默认目录：复用/新建目录行，写入 app_memory 并 pinned。
+    /// 已存在的行只改 folder_id 与 pinned，不重置其它 App 的记忆。
+    public func setAppDefault(bundleID: String, path: String) throws {
+        let normalized = PathKey.standardized(path)
+        let id: Int64
+        if let existing = try folderID(forKey: PathKey.normalize(normalized)) {
+            id = existing
+        } else {
+            id = try upsertFolder(path: normalized,
+                                  timestamp: Int64(Date().timeIntervalSince1970))
+        }
+        let stmt = try prepare("""
+        INSERT INTO app_memory (app_bundle_id, folder_id, last_used_at, use_count, pinned)
+        VALUES (?, ?, ?, 1, 1)
+        ON CONFLICT(app_bundle_id) DO UPDATE SET
+          folder_id = excluded.folder_id,
+          last_used_at = excluded.last_used_at,
+          use_count = app_memory.use_count + 1,
+          pinned = 1;
+        """)
+        bindText(stmt, 1, bundleID)
+        sqlite3_bind_int64(stmt, 2, id)
+        sqlite3_bind_int64(stmt, 3, Int64(Date().timeIntervalSince1970))
+        _ = sqlite3_step(stmt)
+    }
+
     /// 固定某个 App 的默认目录（F1-2 的 pinned 语义），与“关闭自动跳”分开存储。
     public func setAppPinned(bundleID: String, pinned: Bool) throws {
         let stmt = try prepare("UPDATE app_memory SET pinned = ? WHERE app_bundle_id = ?;")

@@ -5,12 +5,15 @@ import GoToFinderKit
 /// 等 SwiftUI 出首帧后用 screencapture 截取两者，供人工核对 bottom/top 两种贴合形态。
 @MainActor
 enum OverlayBarProbe {
-    static func run(mode: OverlayPlacementMode) {
+    static func run(mode: OverlayPlacementMode, gap: Int = 0, hoverChip: Int? = nil,
+                    extraRecents: Int = 0) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
         let previous = AppSettings().overlayPlacementMode
+        let previousGap = AppSettings().overlayBarGap
         AppSettings().overlayPlacementMode = mode
+        AppSettings().overlayBarGap = gap
 
         guard let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero })
             ?? NSScreen.main else {
@@ -18,7 +21,7 @@ enum OverlayBarProbe {
             exit(2)
         }
         let visible = screen.visibleFrame
-        let dialogSize = CGSize(width: 640, height: 360)
+        let dialogSize = CGSize(width: extraRecents > 0 ? 760 : 900, height: 360)
         let dialogOrigin = CGPoint(x: visible.midX - dialogSize.width / 2,
                                    y: mode == .top
                                        ? visible.minY + 120
@@ -67,14 +70,26 @@ enum OverlayBarProbe {
             FolderSuggestion(id: 1, path: home + "/Documents", displayName: "Documents",
                              score: 0, visitCount: 12, lastVisited: Date(),
                              isFavorite: true, isAppMemory: false, isMissing: false),
-            FolderSuggestion(id: 2, path: home + "/dev/GoToFinder", displayName: "GoToFinder",
+            FolderSuggestion(id: 2, path: "/Applications", displayName: "Applications",
                              score: 0, visitCount: 3, lastVisited: Date(),
                              isFavorite: false, isAppMemory: false, isMissing: false,
                              isFinderSidebar: true),
             FolderSuggestion(id: 3, path: home + "/Downloads", displayName: "Downloads",
                              score: 0, visitCount: 9, lastVisited: Date(),
+                             isFavorite: false, isAppMemory: false, isMissing: false),
+            FolderSuggestion(id: 4, path: home + "/Pictures", displayName: "Pictures",
+                             score: 0, visitCount: 7, lastVisited: Date(),
+                             isFavorite: false, isAppMemory: false, isMissing: false),
+            FolderSuggestion(id: 5, path: home + "/Movies", displayName: "Movies",
+                             score: 0, visitCount: 4, lastVisited: Date(),
+                             isFavorite: false, isAppMemory: true, isMissing: false)
+        ] + (0..<extraRecents).map { index in
+            FolderSuggestion(id: Int64(10 + index),
+                             path: home + "/Overflow-\(index + 1)",
+                             displayName: "Overflow \(index + 1)",
+                             score: 0, visitCount: 2, lastVisited: Date(),
                              isFavorite: false, isAppMemory: false, isMissing: false)
-        ]
+        }
         controller.show(panelInfo: panel, items: items, reason: "probe-overlay-bar")
         controller.setItems(items)
         // 探针所在桌面可能还有别的 App 的浮动层；把横栏提到 screenSaver 层，保证截图拍得到。
@@ -84,10 +99,21 @@ enum OverlayBarProbe {
 
         // 等 SwiftUI 首帧 + 材质渲染。
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            defer { AppSettings().overlayPlacementMode = previous }
+            defer {
+                AppSettings().overlayPlacementMode = previous
+                AppSettings().overlayBarGap = previousGap
+            }
             guard let bar = controller.currentFrame else {
                 print("probe: no overlay frame")
                 exit(3)
+            }
+            if let hoverChip, let index = hoverChip as Int?,
+               controller.model.rowRects.indices.contains(index) {
+                let rect = controller.model.rowRects[index].rect
+                let screenPoint = CGPoint(x: bar.minX + rect.midX,
+                                          y: bar.maxY - rect.midY)
+                CGWarpMouseCursorPosition(screenPoint)
+                print("probe: hover chip=\(index) point=\(screenPoint)")
             }
             let union = dialogFrame.union(bar).insetBy(dx: -8, dy: -8)
             // screencapture 的 -R 原点与 AppKit 屏幕坐标有 ~菜单栏/标题栏偏移；
@@ -99,23 +125,33 @@ enum OverlayBarProbe {
             let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             let artifacts = root.appendingPathComponent("artifacts")
             try? FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-            let png = artifacts.appendingPathComponent("overlay-bar-\(mode.rawValue).png")
-
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-R\(Int(region.minX)),\(Int(region.minY)),"
-                + "\(Int(region.width)),\(Int(region.height))", png.path]
-            do {
-                try capture.run()
-                capture.waitUntilExit()
-                print("probe: mode=\(mode.rawValue) resolved=\(controller.model.resolvedPlacement.rawValue) "
-                    + "bar=\(bar) dialog=\(dialogFrame) png=\(png.path) exit=\(capture.terminationStatus)")
-            } catch {
-                print("probe: screencapture failed: \(error.localizedDescription)")
+            let suffix = [hoverChip != nil ? "hover" : nil,
+                          extraRecents > 0 ? "overflow" : nil,
+                          gap > 0 ? "gap\(gap)" : nil].compactMap { $0 }.joined(separator: "-")
+            let name = suffix.isEmpty ? "overlay-bar-\(mode.rawValue).png"
+                                      : "overlay-bar-\(mode.rawValue)-\(suffix).png"
+            let png = artifacts.appendingPathComponent(name)
+            let finish = {
+                let capture = Process()
+                capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                capture.arguments = ["-x", "-R\(Int(region.minX)),\(Int(region.minY)),"
+                    + "\(Int(region.width)),\(Int(region.height))", png.path]
+                do {
+                    try capture.run()
+                    capture.waitUntilExit()
+                    print("probe: mode=\(mode.rawValue) gap=\(gap) "
+                        + "resolved=\(controller.model.resolvedPlacement.rawValue) "
+                        + "bar=\(bar) dialog=\(dialogFrame) png=\(png.path) "
+                        + "exit=\(capture.terminationStatus)")
+                } catch {
+                    print("probe: screencapture failed: \(error.localizedDescription)")
+                }
+                controller.hide(reason: "probe done")
+                dialog.orderOut(nil)
+                exit(0)
             }
-            controller.hide(reason: "probe done")
-            dialog.orderOut(nil)
-            exit(0)
+            // hover 淡入需要 120ms；等一帧再截图。
+            DispatchQueue.main.asyncAfter(deadline: .now() + (hoverChip == nil ? 0 : 0.35), execute: finish)
         }
         app.run()
     }

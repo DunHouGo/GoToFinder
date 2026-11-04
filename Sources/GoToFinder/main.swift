@@ -26,10 +26,15 @@ if arguments.contains("--probe-hotkeys") {
 } else if arguments.contains("--probe-overlay-bar") {
     let raw = argumentValue(for: "--probe-overlay-bar", in: arguments) ?? "bottom"
     guard let mode = OverlayPlacementMode(rawValue: raw) else {
-        print("usage: GoToFinder --probe-overlay-bar auto|bottom|top|side")
+        print("usage: GoToFinder --probe-overlay-bar auto|bottom|top|side [--gap N] [--hover N]")
         exit(2)
     }
-    MainActor.assumeIsolated { OverlayBarProbe.run(mode: mode) }
+    let gap = Int(argumentValue(for: "--gap", in: arguments) ?? "") ?? 0
+    let hover = argumentValue(for: "--hover", in: arguments).flatMap(Int.init)
+    let overflow = arguments.contains("--overflow") ? 4 : 0
+    MainActor.assumeIsolated {
+        OverlayBarProbe.run(mode: mode, gap: gap, hoverChip: hover, extraRecents: overflow)
+    }
 } else if arguments.contains("--probe-overlay-input") {
     let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15
     let auto = arguments.contains("--auto")

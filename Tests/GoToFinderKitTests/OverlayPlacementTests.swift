@@ -251,6 +251,53 @@ enum OverlayPlacementTests {
             }
         }
 
+        suite.test("overlayBarGap offsets the bar from the panel edge") {
+            for gap in [CGFloat(0), 6, 16] {
+                let bottom = OverlayPlacement.barFrame(
+                    mode: .bottom,
+                    axPanelFrame: CGRect(x: 100, y: 100, width: 500, height: 400),
+                    mainScreenHeight: 900, screens: [screen], gap: gap)
+                try expectEqual(bottom.resolvedMode, .bottom, "gap=\(gap) bottom")
+                try expectEqual(bottom.frame.maxY, 400 - gap, "gap=\(gap) 顶边离面板 \(gap)pt")
+
+                let top = OverlayPlacement.barFrame(
+                    mode: .top,
+                    axPanelFrame: CGRect(x: 100, y: 100, width: 500, height: 400),
+                    mainScreenHeight: 900, screens: [screen], gap: gap)
+                try expectEqual(top.resolvedMode, .top, "gap=\(gap) top")
+                try expectEqual(top.frame.minY, 800 + gap, "gap=\(gap) 底边离面板 \(gap)pt")
+            }
+        }
+
+        suite.test("auto flips to top when the requested gap makes the bottom not fit") {
+            // 面板下缘只剩 60pt：44pt 横栏 + 8pt 间距放得下，+16pt 放不下 → 翻到上方。
+            let ax = CGRect(x: 100, y: 600, width: 500, height: 240) // Cocoa 底边 y=60
+            let gap8 = OverlayPlacement.barFrame(mode: .auto, axPanelFrame: ax,
+                                                 mainScreenHeight: 900, screens: [screen], gap: 8)
+            try expectEqual(gap8.resolvedMode, .bottom, "gap=8 仍然贴下")
+            let gap16 = OverlayPlacement.barFrame(mode: .auto, axPanelFrame: ax,
+                                                  mainScreenHeight: 900, screens: [screen], gap: 16)
+            try expectEqual(gap16.resolvedMode, .top, "gap=16 下方放不下 → 上")
+        }
+
+        suite.test("gap keeps the bar inside the visible frame and off the panel") {
+            let docked = ScreenGeometry(frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                        visibleFrame: CGRect(x: 0, y: 40, width: 1440, height: 860))
+            // 面板底边 = Cocoa y=40（正好在 Dock 上沿），gap 16 的 bottom 放不下。
+            let bar = OverlayPlacement.barFrame(
+                mode: .bottom, axPanelFrame: CGRect(x: 100, y: 700, width: 500, height: 160),
+                mainScreenHeight: 900, screens: [docked], gap: 16)
+            try expect(bar.resolvedMode != .side, "仍然给出横栏结果")
+            if bar.resolvedMode == .bottom {
+                try expectGreaterThanOrEqual(bar.frame.minY, docked.visibleFrame.minY, "clamp 在可见区")
+            } else {
+                try expectGreaterThanOrEqual(bar.frame.minY, docked.visibleFrame.minY, "top 也在可见区")
+            }
+            let panel = OverlayPlacement.cocoaFrame(fromAX: CGRect(x: 100, y: 700, width: 500, height: 160),
+                                                    mainScreenHeight: 900)
+            try expect(!bar.frame.intersects(panel), "gap 变化后仍不得压住面板")
+        }
+
         suite.test("bar follows panel resize in real time") {
             let wide = OverlayPlacement.barFrame(
                 mode: .bottom,

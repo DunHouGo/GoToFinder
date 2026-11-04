@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("autoJumpPriority") private var priorityRaw = AutoJumpPriority.finderFirst.rawValue
     @AppStorage("overlayClickMode") private var clickModeRaw = OverlayClickMode.defaultValue.rawValue
     @AppStorage("overlayPlacementMode") private var placementModeRaw = OverlayPlacementMode.defaultValue.rawValue
+    @AppStorage("overlayBarGap") private var overlayBarGap = 0
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
@@ -294,6 +295,10 @@ struct SettingsView: View {
                     }
                 }
                 .help(t(.overlayPlacementHelp))
+                Stepper(value: $overlayBarGap, in: 0...16) {
+                    Text(L10n.format(.overlayBarGapFormat, language: language, overlayBarGap))
+                }
+                .help(t(.overlayBarGapHelp))
                 Toggle(t(.addressBar), isOn: $showAddressBar)
                     .help(t(.addressBarHelp))
                 Toggle(t(.typeToFilter), isOn: $typeToFilterPanel)

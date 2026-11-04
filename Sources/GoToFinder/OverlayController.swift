@@ -518,16 +518,23 @@ final class OverlayController {
     /// AppKit 层的唯一点击入口（`FirstMouseHostingView.mouseUp`）。
     /// 三种结果都能在日志里区分：没有行命中 / 命中但未处理 / 命中并请求跳转。
     private func handleOverlayClick(at point: CGPoint, clickCount: Int) {
-        // 横栏“…”优先于 chip：命中即弹原生菜单，不落到 chip 跳转上。
-        if model.isBarMode, model.barMenuRect.width > 0, model.barMenuRect.contains(point) {
+        // 横栏 `+N` 溢出按钮优先于 chip：命中即弹原生菜单，不落到 chip 跳转上。
+        if model.isBarMode, model.barOverflowRect.width > 0,
+           model.barOverflowRect.contains(point) {
+            note("mouse: click point=\(point) hitBarOverflow=true")
+            showOverflowMenu()
+            return
+        }
+        let rows = model.rowRects
+        // 撤销 → 齿轮 → 次级菜单 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
+        let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
+                                              menu: model.isBarMode ? model.barMenuRect : nil,
+                                              undo: model.undo != nil ? model.undoRect : nil)
+        if case .menu = hit {
             note("mouse: click point=\(point) hitBarMenu=true")
             showBarMenu()
             return
         }
-        let rows = model.rowRects
-        // 撤销 → 齿轮 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
-        let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
-                                              undo: model.undo != nil ? model.undoRect : nil)
         if case .undo = hit {
             note("mouse: click point=\(point) clickCount=\(clickCount) hitUndo=true")
             model.requestUndo()
@@ -606,16 +613,17 @@ final class OverlayController {
             ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
         let mode = AppSettings().overlayPlacementMode
+        let gap = CGFloat(AppSettings().overlayBarGap)
         let placement = OverlayPlacement.barFrame(mode: mode, axPanelFrame: axFrame,
                                                   mainScreenHeight: mainHeight,
-                                                  screens: screens)
+                                                  screens: screens, gap: gap)
         model.placementMode = mode
         // 先更新渲染模式，再定窗口尺寸：SwiftUI 在下一帧按横栏/侧栏重排。
         model.resolvedPlacement = placement.resolvedMode
         // 移动时不做重绘，内容本身没有变化。
         // 尺寸变化（面板最大化/缩放、bottom↔top 翻转）由同一份 frame 实时跟随。
         panel.setFrame(placement.frame, display: false)
-        // 侧栏保留 12pt 圆角；横栏自己的圆角只给外露的一侧，窗口层不再二次裁剪。
+        // 侧栏保留 12pt 圆角；横栏四角由 SwiftUI 统一绘制，窗口层不再二次裁剪。
         panel.contentView?.layer?.cornerRadius = placement.resolvedMode == .side ? 12 : 0
         Diagnostics.shared.log("overlay placement mode=\(mode.rawValue) "
             + "resolved=\(placement.resolvedMode.rawValue) frame=\(placement.frame)")
@@ -625,19 +633,48 @@ final class OverlayController {
 
     /// 非 key 浮层里 SwiftUI Menu 不可靠，统一弹原生 NSMenu。
     private func showBarMenu() {
-        let actions = OverlayBarLayout.menuActions(
-            hasCurrentPath: model.currentFolderPath?.isEmpty == false)
+        let context = model.barMenuContext
+        let actions = OverlayBarLayout.menuActions(context: context)
         let menu = NSMenu()
         barMenuTargets = []
         for action in actions {
             let target = MenuActionTarget { [weak self] in self?.performBarMenu(action) }
             barMenuTargets.append(target)
-            let item = NSMenuItem(title: action.title(language: L10n.currentLanguage()),
+            let item = NSMenuItem(title: action.title(language: L10n.currentLanguage(),
+                                                      context: context),
                                   action: #selector(MenuActionTarget.fire),
                                   keyEquivalent: "")
             item.target = target
             menu.addItem(item)
         }
+        popUp(menu)
+    }
+
+    /// `+N` 溢出入口：原生 NSMenu 列出被裁切的 chip，不做横向滚动条。
+    private func showOverflowMenu() {
+        let chips = model.barOverflowChips
+        guard !chips.isEmpty else { return }
+        let menu = NSMenu()
+        barMenuTargets = []
+        for chip in chips {
+            let target = MenuActionTarget { [weak self] in
+                guard let self, let item = self.model.jumpItem(forOverlayID: chip.id) else { return }
+                self.model.handleClick(item, mode: self.model.clickMode, clickCount: 1)
+            }
+            barMenuTargets.append(target)
+            let item = NSMenuItem(title: chip.title,
+                                  action: #selector(MenuActionTarget.fire),
+                                  keyEquivalent: "")
+            item.target = target
+            item.image = NSImage(systemSymbolName: OverlayChipStyle.icon(for: chip.kind),
+                                 accessibilityDescription: nil)
+            item.toolTip = chip.path
+            menu.addItem(item)
+        }
+        popUp(menu)
+    }
+
+    private func popUp(_ menu: NSMenu) {
         guard let window, let contentView = window.contentView else { return }
         let point = contentView.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         menu.popUp(positioning: nil, at: point, in: contentView)
@@ -648,9 +685,12 @@ final class OverlayController {
         switch action {
         case .settings:
             model.onOpenSettings?()
-        case .pinCurrentFolder:
-            guard let item = model.jumpItem(forOverlayID: -2), !item.isFavorite else { return }
+        case .pinCurrentFolder, .unpinCurrentFolder:
+            guard let item = model.currentFolderSuggestion() else { return }
             model.onToggleFavorite?(item)
+        case .setCurrentAsDefault:
+            guard let item = model.currentFolderSuggestion() else { return }
+            model.onSetDefaultForApp?(item)
         case .copyPath:
             guard let path = model.currentFolderPath else { return }
             model.onCopyPath?(path)

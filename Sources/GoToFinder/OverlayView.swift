@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GoToFinderKit
 
 /// 行矩形上报。坐标空间名固定：SwiftUI 与 AppKit 层都用“左上原点、y 向下”。
@@ -23,6 +24,16 @@ struct OverlayGearRectKey: PreferenceKey {
 
 /// 横栏“…”按钮的命中矩形（同样走 AppKit 命中）。
 struct OverlayBarMenuRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+/// 横栏 `+N` 溢出按钮的命中矩形。
+struct OverlayBarOverflowRectKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
 
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
@@ -79,15 +90,59 @@ public final class OverlayModel: ObservableObject {
         resolvedPlacement == .bottom || resolvedPlacement == .top
     }
 
-    /// 横栏 chips：当前目录 → 收藏 → FINDER SIDEBAR → 最近，按过滤词过滤。
-    public var barChips: [OverlayBarChip] {
-        // 用未拉平的分组，过滤交给 `chips`，这样搜索时 FINDER SIDEBAR 仍按原分组追加。
+    /// 横栏当前可见的 chip 数量上限（随窗口宽度更新，供 `+N` 菜单复用）。
+    @Published public var barChipLimit = 8
+
+    /// 横栏 chips：当前目录 → FINDER SIDEBAR → 收藏 → 最近 → THIS APP。
+    public var barChipSet: OverlayBarChipSet { barChipSet(limit: barChipLimit) }
+
+    /// `limit` 由横栏宽度决定，保证宽度不足时走 `+N` 而不是把 chip 裁掉。
+    public func barChipSet(limit: Int) -> OverlayBarChipSet {
+        // 用未拉平的分组，过滤交给 `chips`，这样搜索时分组仍按原顺序追加。
         let sections = SuggestionGrouping.sections(items)
-        return OverlayBarLayout.chips(currentPath: currentFolderPath,
-                                      favorites: sections.favorites,
-                                      finderSidebar: sections.finderSidebar,
-                                      recent: sections.recent,
-                                      query: query)
+        return OverlayBarLayout.chipSet(currentPath: currentFolderPath,
+                                        favorites: sections.favorites,
+                                        finderSidebar: sections.finderSidebar,
+                                        recent: sections.recent,
+                                        app: sections.app,
+                                        query: query,
+                                        limit: limit)
+    }
+
+    public var barChips: [OverlayBarChip] { barChipSet.visible }
+    public var barOverflowChips: [OverlayBarChip] { barChipSet.overflow }
+
+    /// THIS APP 分组标题：有面板取面板 App，无面板取前台 App。
+    public var thisAppName: String? {
+        OverlayBarLayout.thisAppName(panelApp: panel.flatMap { panelName($0) },
+                                     frontmostApp: globalAppName)
+    }
+
+    private func panelName(_ panel: PanelInfo) -> String? {
+        panel.appName.isEmpty ? panel.bundleID : panel.appName
+    }
+
+    /// 当前目录是否已在收藏里（决定菜单显示 Pin 还是 Unpin）。
+    public var currentFolderIsFavorite: Bool {
+        guard let currentFolderPath else { return false }
+        let key = PathKey.normalize(currentFolderPath)
+        return items.contains { PathKey.normalize($0.path) == key && $0.isFavorite }
+    }
+
+    /// 当前目录是否已是该面板 App 的默认目录（决定是否还显示 Set as default）。
+    public var currentFolderIsDefaultForApp: Bool {
+        guard sessionMode == .panel, let currentFolderPath else { return false }
+        let key = PathKey.normalize(currentFolderPath)
+        return items.contains { PathKey.normalize($0.path) == key && $0.isAppMemory }
+    }
+
+    public var barMenuContext: OverlayBarMenuContext {
+        OverlayBarMenuContext(
+            hasCurrentPath: currentFolderPath?.isEmpty == false,
+            hasPanel: sessionMode == .panel,
+            appName: thisAppName,
+            isFavorite: currentFolderIsFavorite,
+            isDefaultForApp: currentFolderIsDefaultForApp)
     }
 
     /// 横栏点击命中：行 id → 可跳转条目（-2 是当前目录的合成 chip）。
@@ -99,6 +154,17 @@ public final class OverlayModel: ObservableObject {
                                     isFavorite: false, isAppMemory: false, isMissing: false)
         }
         return items.first { $0.id == id }
+    }
+
+    /// 当前目录的合成条目（用于右键菜单的 Pin / Set as default）。
+    public func currentFolderSuggestion() -> FolderSuggestion? {
+        guard let path = currentFolderPath, !path.isEmpty else { return nil }
+        return FolderSuggestion(id: -2, path: path,
+                                displayName: (path as NSString).lastPathComponent,
+                                score: 0, visitCount: 0, lastVisited: nil,
+                                isFavorite: currentFolderIsFavorite,
+                                isAppMemory: currentFolderIsDefaultForApp,
+                                isMissing: false)
     }
 
     public var onJump: ((FolderSuggestion) -> Void)?
@@ -113,6 +179,8 @@ public final class OverlayModel: ObservableObject {
     public var onCopyPath: ((String) -> Void)?
     public var onReveal: ((String) -> Void)?
     public var onToggleFavorite: ((FolderSuggestion) -> Void)?
+    /// 把任意目录设为当前面板 App 的默认目录（写入 app_memory 并 pinned）。
+    public var onSetDefaultForApp: ((FolderSuggestion) -> Void)?
     public var onRemoveFromRecent: ((FolderSuggestion) -> Void)?
     /// 自动跳转后的 3 秒撤销入口；nil 表示没有可撤销的跳转。
     @Published public var undo: AutoJumpUndo?
@@ -318,6 +386,13 @@ public final class OverlayModel: ObservableObject {
         if barMenuRect != rect { barMenuRect = rect }
     }
 
+    /// 横栏 `+N` 溢出按钮的命中矩形。
+    public private(set) var barOverflowRect: CGRect = .zero
+
+    public func setBarOverflowRect(_ rect: CGRect) {
+        if barOverflowRect != rect { barOverflowRect = rect }
+    }
+
     /// AppKit 层唯一的点击入口。语义与 SwiftUI 手势时代一致，统一由 `OverlayClickSemantics` 决定。
     public func handleClick(_ item: FolderSuggestion, mode: OverlayClickMode, clickCount: Int) {
         switch OverlayClickSemantics.intent(mode: mode, clickCount: clickCount) {
@@ -365,6 +440,7 @@ public final class OverlayModel: ObservableObject {
 public struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     @State private var hoveredID: Int64?
+    @State private var hoveredChipID: Int64?
     @GestureState private var pressedID: Int64?
     @State private var languageTick = 0
 
@@ -401,6 +477,9 @@ public struct OverlayView: View {
         .onPreferenceChange(OverlayBarMenuRectKey.self) { rect in
             model.setBarMenuRect(rect)
         }
+        .onPreferenceChange(OverlayBarOverflowRectKey.self) { rect in
+            model.setBarOverflowRect(rect)
+        }
         .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
             languageTick += 1
         }
@@ -431,39 +510,32 @@ public struct OverlayView: View {
 
     // MARK: - 横栏（贴对话框）
 
-    private var barCornerShape: UnevenRoundedRectangle {
-        // 贴着面板的那一侧不留圆角：bottom 横栏在面板下方（上直下圆），top 相反。
-        if model.resolvedPlacement == .bottom {
-            return UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 10,
-                                          bottomTrailingRadius: 10, topTrailingRadius: 0,
-                                          style: .continuous)
-        }
-        return UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0,
-                                      bottomTrailingRadius: 0, topTrailingRadius: 10,
-                                      style: .continuous)
+    private var barCornerShape: RoundedRectangle {
+        // 四角统一圆角；贴面板一侧不再切直角，视觉缝隙靠 1pt 描边衔接。
+        RoundedRectangle(cornerRadius: OverlayChipStyle.barCornerRadius, style: .continuous)
     }
 
     private var barLayout: some View {
-        HStack(spacing: 9) {
-            barSearchField
-            barChipsRow
-            Spacer(minLength: 2)
-            if OverlayBarLayout.showsShortcutHint(mode: model.resolvedPlacement) {
-                Text(OverlayBarLayout.shortcutHint)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.06), in: Capsule())
-                    .fixedSize()
+        GeometryReader { proxy in
+            let limit = OverlayBarLayout.chipLimit(availableWidth: proxy.size.width)
+            HStack(spacing: 8) {
+                barSearchField
+                barChipsRow(limit: limit)
+                Spacer(minLength: 2)
+                if OverlayBarLayout.showsShortcutHint(mode: model.resolvedPlacement) {
+                    barShortcutHint
+                }
+                barGearButton
+                barMenuButton
             }
-            barMenuButton
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { model.barChipLimit = limit }
+            .onChange(of: proxy.size.width) { _ in model.barChipLimit = limit }
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial)
         .clipShape(barCornerShape)
-        .overlay(barCornerShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .overlay(barCornerShape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
         .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
     }
 
@@ -482,24 +554,63 @@ public struct OverlayView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .frame(width: 200, alignment: .leading)
+        .frame(width: 132, alignment: .leading)
         .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
-    private var barChipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(model.barChips) { chip in
-                    barChipView(chip)
+    /// 每个键一个独立圆角方块，间距固定 2–4pt；可用宽度不够时整体不压缩，由外层截断。
+    private var barShortcutHint: some View {
+        let layout = OverlayShortcutKeycaps.layout(
+            for: OverlayBarLayout.shortcutHint,
+            availableWidth: 80)
+        return HStack(spacing: layout.gapToLabel) {
+            Text(t(.overlayBarShortcutLabel))
+                .font(.system(size: layout.fontSize))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            HStack(spacing: layout.keySpacing) {
+                ForEach(Array(layout.keys.enumerated()), id: \.offset) { _, key in
+                    Text(key.symbol)
+                        .font(.system(size: layout.fontSize, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .frame(width: key.width, height: OverlayShortcutKeycaps.keyHeight)
+                        .background(Color.primary.opacity(0.10),
+                                    in: RoundedRectangle(cornerRadius: OverlayShortcutKeycaps.cornerRadius))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: OverlayShortcutKeycaps.cornerRadius)
+                                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5)
+                        )
                 }
             }
-            .padding(.vertical, 2)
+        }
+        .fixedSize()
+    }
+
+    private func barChipsRow(limit: Int) -> some View {
+        let set = model.barChipSet(limit: limit)
+        return HStack(spacing: 6) {
+            ForEach(set.visible) { chip in
+                barChipView(chip)
+            }
+            if !set.overflow.isEmpty {
+                barOverflowButton(count: set.overflow.count)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
     }
 
     private func barChipView(_ chip: OverlayBarChip) -> some View {
-        HStack(spacing: 4) {
+        let isHovered = hoveredChipID == chip.id
+        let isPressed = pressedID == chip.id
+        let isSelected = model.selectedID == chip.id
+        let visual = OverlayChipStyle.state(isHovered: isHovered, isPressed: isPressed,
+                                            isSelected: isSelected)
+        let tokens = OverlayChipStyle.tokens(for: visual)
+        return HStack(spacing: 4) {
+            Image(systemName: OverlayChipStyle.icon(for: chip.kind))
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(chip.isCurrent ? Color.accentColor : Color.secondary)
             if chip.isCurrent {
                 Text(t(.overlayBarCurrent))
                     .font(.system(size: 9, weight: .semibold))
@@ -507,19 +618,36 @@ public struct OverlayView: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(Color.accentColor.opacity(0.16), in: Capsule())
-            } else {
-                Image(systemName: barChipIcon(chip.kind))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
             }
             Text(chip.title)
-                .font(.system(size: 10.5))
+                .font(.system(size: 11))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
-        .background(Color.primary.opacity(chip.kind == .finderSidebar ? 0.10 : 0.07), in: Capsule())
-        .contentShape(Capsule())
+        .padding(.horizontal, OverlayChipStyle.horizontalPadding)
+        .padding(.vertical, OverlayChipStyle.verticalPadding)
+        .frame(minHeight: OverlayChipStyle.minHitHeight)
+        .background(Color.primary.opacity(tokens.backgroundOpacity),
+                    in: RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius)
+                .strokeBorder(tokens.accentBorder ? Color.accentColor.opacity(0.55)
+                                                 : Color.primary.opacity(tokens.borderOpacity),
+                              lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(tokens.shadowOpacity), radius: 2, y: 1)
+        .animation(.easeOut(duration: OverlayChipStyle.hoverFadeDuration), value: isHovered)
+        .contentShape(RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
+        .onHover { hovering in
+            hoveredChipID = hovering ? chip.id : nil
+            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.03)
+                .updating($pressedID) { _, state, _ in state = chip.id }
+        )
+        .contextMenu { barChipMenu(chip) }
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -531,20 +659,80 @@ public struct OverlayView: View {
         .help(chip.path)
     }
 
-    private func barChipIcon(_ kind: OverlayBarChipKind) -> String {
-        switch kind {
-        case .current: return "folder"
-        case .favorite: return "star.fill"
-        case .finderSidebar: return "sidebar.left"
-        case .recent: return "clock"
+    @ViewBuilder
+    private func barChipMenu(_ chip: OverlayBarChip) -> some View {
+        let context = model.barMenuContext
+        let item = model.jumpItem(forOverlayID: chip.id) ?? model.currentFolderSuggestion()
+        if let item {
+            let actions = OverlayContextMenu.actions(for: item, context: context)
+            ForEach(actions, id: \.self) { action in
+                Button(action.title(language: L10n.currentLanguage(), appName: context.appName)) {
+                    perform(action, item: item, context: context)
+                }
+            }
         }
+    }
+
+    private func perform(_ action: OverlayContextAction, item: FolderSuggestion,
+                         context: OverlayBarMenuContext) {
+        switch action {
+        case .pin, .unpin:
+            model.onToggleFavorite?(item)
+        case .setAsDefault:
+            model.onSetDefaultForApp?(item)
+        case .removeFromRecent:
+            model.onRemoveFromRecent?(item)
+        case .copyPath:
+            model.onCopyPath?(item.path)
+        case .revealInFinder:
+            model.onReveal?(item.path)
+        case .settings:
+            model.onOpenSettings?()
+        }
+    }
+
+    private func barOverflowButton(count: Int) -> some View {
+        Text("+\(count)")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .frame(minHeight: OverlayChipStyle.minHitHeight)
+            .background(Color.primary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
+            .contentShape(Rectangle())
+            .help(t(.overlayBarMore))
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: OverlayBarOverflowRectKey.self,
+                        value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                    )
+                }
+            )
+    }
+
+    private var barGearButton: some View {
+        Image(systemName: "gearshape.fill")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+            .help(t(.menuSettings))
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: OverlayGearRectKey.self,
+                        value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace))
+                    )
+                }
+            )
     }
 
     private var barMenuButton: some View {
         Image(systemName: "ellipsis")
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
-            .frame(width: 18, height: 18)
+            .frame(width: 16, height: 18)
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
             .background(
@@ -887,8 +1075,11 @@ public struct OverlayView: View {
                 }
         )
         .contextMenu {
-            ForEach(OverlayContextMenu.actions(for: item), id: \.rawValue) { action in
-                Button(action.title(language: L10n.currentLanguage())) { perform(action, on: item) }
+            let context = model.barMenuContext
+            ForEach(OverlayContextMenu.actions(for: item, context: context), id: \.rawValue) { action in
+                Button(action.title(language: L10n.currentLanguage(), appName: context.appName)) {
+                    perform(action, on: item)
+                }
             }
         }
         .help(item.path)
@@ -905,6 +1096,8 @@ public struct OverlayView: View {
         switch action {
         case .pin, .unpin:
             model.onToggleFavorite?(item)
+        case .setAsDefault:
+            model.onSetDefaultForApp?(item)
         case .removeFromRecent:
             model.onRemoveFromRecent?(item)
         case .copyPath:

@@ -100,7 +100,9 @@ public enum OverlayPlacement {
     public static func barFrame(mode: OverlayPlacementMode,
                                 axPanelFrame: CGRect,
                                 mainScreenHeight: CGFloat,
-                                screens: [ScreenGeometry]) -> OverlayBarPlacement {
+                                screens: [ScreenGeometry],
+                                gap: CGFloat = 0) -> OverlayBarPlacement {
+        let gap = max(gap, 0)
         let cocoa = cocoaFrame(fromAX: axPanelFrame, mainScreenHeight: mainScreenHeight)
         let screen = screens.first { $0.frame.contains(CGPoint(x: cocoa.midX, y: cocoa.midY)) }
             ?? screens.first { $0.visibleFrame.intersects(cocoa) }
@@ -110,8 +112,8 @@ public enum OverlayPlacement {
                                        resolvedMode: .side)
         }
         let visible = screen.visibleFrame
-        let fitsBottom = cocoa.minY - barHeight >= visible.minY + margin
-        let fitsTop = cocoa.maxY + barHeight <= visible.maxY - margin
+        let fitsBottom = cocoa.minY - barHeight - gap >= visible.minY + margin
+        let fitsTop = cocoa.maxY + gap + barHeight <= visible.maxY - margin
 
         let resolved: OverlayPlacementMode
         switch mode {
@@ -138,7 +140,7 @@ public enum OverlayPlacement {
         let width = min(cocoa.width, visible.width - margin * 2)
         let x = max(visible.minX + margin,
                     min(cocoa.midX - width / 2, visible.maxX - width - margin))
-        let y = resolved == .bottom ? cocoa.minY - barHeight : cocoa.maxY
+        let y = resolved == .bottom ? cocoa.minY - barHeight - gap : cocoa.maxY + gap
         return OverlayBarPlacement(frame: CGRect(x: x, y: y, width: width, height: barHeight),
                                    resolvedMode: resolved)
     }

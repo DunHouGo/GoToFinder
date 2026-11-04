@@ -122,7 +122,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayFooterPanelSingle, overlayFooterPanelDouble
     case overlayFooterGlobalSingle, overlayFooterGlobalDouble
     case overlayBarPlaceholder, overlayBarCurrent, overlayBarMore
-    case overlayBarPinCurrent, overlayBarCopyPath, overlayBarCloseOverlay
+    case overlayBarPinCurrent, overlayBarUnpinCurrent, overlayBarSetDefaultFormat
+    case overlayBarCopyPath, overlayBarCloseOverlay, overlayBarOverflowFormat
+    case overlayBarShortcutLabel
+    case overlayBarGap, overlayBarGapHelp, overlayBarGapFormat
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
     case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
@@ -395,9 +398,16 @@ public enum L10n {
         case .overlayBarPlaceholder: return "找文件或文件夹…拼音也行"
         case .overlayBarCurrent: return "当前"
         case .overlayBarMore: return "更多操作"
-        case .overlayBarPinCurrent: return "固定当前目录"
+        case .overlayBarPinCurrent: return "收藏此目录"
+        case .overlayBarUnpinCurrent: return "取消收藏当前目录"
+        case .overlayBarSetDefaultFormat: return "设为 %@ 的默认目录"
         case .overlayBarCopyPath: return "复制路径"
         case .overlayBarCloseOverlay: return "关闭浮层"
+        case .overlayBarOverflowFormat: return "还有 %d 项"
+        case .overlayBarShortcutLabel: return "前往"
+        case .overlayBarGap: return "与面板的间距"
+        case .overlayBarGapFormat: return "与面板的间距：%d pt"
+        case .overlayBarGapHelp: return "横栏与文件对话框之间的距离；0 表示紧贴。"
         case .quickEmptyNoResults: return "没有匹配的目录"
         case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
@@ -644,9 +654,16 @@ public enum L10n {
         case .overlayBarPlaceholder: return "Find a file or folder… pinyin works"
         case .overlayBarCurrent: return "Current"
         case .overlayBarMore: return "More actions"
-        case .overlayBarPinCurrent: return "Pin current folder"
+        case .overlayBarPinCurrent: return "Pin as favorite"
+        case .overlayBarUnpinCurrent: return "Unpin current folder"
+        case .overlayBarSetDefaultFormat: return "Set as default for %@"
         case .overlayBarCopyPath: return "Copy path"
         case .overlayBarCloseOverlay: return "Close overlay"
+        case .overlayBarOverflowFormat: return "%d more"
+        case .overlayBarShortcutLabel: return "Go to"
+        case .overlayBarGap: return "Gap from dialog"
+        case .overlayBarGapFormat: return "Gap from dialog: %d pt"
+        case .overlayBarGapHelp: return "Distance between the overlay bar and the dialog; 0 means flush."
         case .quickEmptyNoResults: return "No matching folders"
         case .quickEmptySearchFormat: return "No folders match “%@”"
         case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."

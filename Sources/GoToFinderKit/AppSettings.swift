@@ -55,6 +55,15 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayPlacementMode") }
     }
 
+    /// 横栏与文件对话框之间的间距（0–16pt，默认 0）。
+    public var overlayBarGap: Int {
+        get {
+            guard let value = defaults.object(forKey: "overlayBarGap") as? Int else { return 0 }
+            return min(max(value, 0), 16)
+        }
+        nonmutating set { defaults.set(min(max(newValue, 0), 16), forKey: "overlayBarGap") }
+    }
+
     /// 跳转时是否显示 Go to Folder 地址栏（表单）。
     /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
     /// 并快速检测焦点、尽快提交。实测 macOS 不允许可靠地最小化或移走该系统表单。

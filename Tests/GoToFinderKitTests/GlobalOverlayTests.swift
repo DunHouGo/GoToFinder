@@ -75,6 +75,25 @@ enum GlobalOverlayTests {
                             .row(7), "没有齿轮矩形时退回普通行命中")
         }
 
+        suite.test("secondary ellipsis button wins over rows and sits below the gear") {
+            let gear = CGRect(x: 262, y: 13, width: 18, height: 18)
+            let menu = CGRect(x: 284, y: 13, width: 16, height: 18)
+            // 行矩形覆盖整个横栏：两个按钮都必须先于行命中。
+            let rows = [OverlayRowRect(id: 7, rect: CGRect(x: 8, y: 4, width: 300, height: 36))]
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 292, y: 22),
+                                                       rows: rows, gear: gear, menu: menu),
+                            .menu, "次级按钮优先于行")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 271, y: 22),
+                                                       rows: rows, gear: gear, menu: menu),
+                            .gear, "齿轮仍优先于次级按钮")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 20, y: 22),
+                                                       rows: rows, gear: gear, menu: menu),
+                            .row(7), "按钮之外才是行")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 292, y: 22),
+                                                       rows: rows, gear: gear, menu: nil),
+                            .row(7), "没有次级按钮时退回行命中")
+        }
+
         suite.test("undo hit wins over gear and rows while the window is open") {
             let undo = CGRect(x: 300, y: 318, width: 32, height: 16)
             let gear = CGRect(x: 280, y: 6, width: 18, height: 18)
