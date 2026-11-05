@@ -316,12 +316,15 @@ struct SettingsView: View {
                         .frame(width: 170)
                     }
                     settingsDivider
-                    SettingsRow(L10n.format(.freshnessFormat, language: language, freshnessMinutes),
-                                help: t(.autoJumpHelp)) {
-                        Stepper("", value: liveBinding("autoJumpFreshnessMinutes", $freshnessMinutes),
-                                in: 1...1440, step: 5)
-                            .labelsHidden()
-                            .controlSize(.small)
+                    NumberSliderRow(label: t(.freshnessLabel),
+                                    help: t(.autoJumpHelp),
+                                    unit: t(.minutesUnit),
+                                    value: freshnessMinutes,
+                                    range: 1...1440,
+                                    step: 5) { newValue in
+                        freshnessMinutes = newValue
+                        // 自动跳转策略在下次面板出现时按新时效重算。
+                        onSettingChanged("autoJumpFreshnessMinutes")
                     }
                 }
                 settingsDivider
@@ -345,11 +348,15 @@ struct SettingsView: View {
                     .frame(width: 170)
                 }
                 settingsDivider
-                SettingsRow(L10n.format(.overlayBarGapFormat, language: language, overlayBarGap),
-                            help: t(.overlayBarGapHelp)) {
-                    Stepper("", value: liveBinding("overlayBarGap", $overlayBarGap), in: 0...16)
-                        .labelsHidden()
-                        .controlSize(.small)
+                NumberSliderRow(label: t(.overlayBarGapLabel),
+                                help: t(.overlayBarGapHelp),
+                                unit: t(.pointsUnit),
+                                value: overlayBarGap,
+                                range: 0...16,
+                                step: 1) { newValue in
+                    overlayBarGap = newValue
+                    // 松手提交，浮层立即按新间距重排。
+                    onSettingChanged("overlayBarGap")
                 }
                 settingsDivider
                 SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
@@ -832,6 +839,121 @@ private struct SettingsRow<Control: View>: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 29)
+    }
+}
+
+/// 数值行：滑竿 + 可直接输入的数值框（等宽数字）。
+/// 拖动期间只更新显示，松手才通过 `onCommit` 写入并触发运行时动作；
+/// 输入框提交立即生效，非法输入回退到上一个有效值并闪红框（同时写一行诊断日志）。
+private struct NumberSliderRow: View {
+    private let label: String
+    private let help: String
+    private let unit: String
+    private let value: Int
+    private let range: ClosedRange<Int>
+    private let step: Int
+    private let onCommit: (Int) -> Void
+
+    @State private var draft: String
+    @State private var sliderValue: Double
+    @State private var dragging = false
+    @State private var invalid = false
+    @FocusState private var focused: Bool
+
+    init(label: String, help: String, unit: String, value: Int,
+         range: ClosedRange<Int>, step: Int, onCommit: @escaping (Int) -> Void) {
+        self.label = label
+        self.help = help
+        self.unit = unit
+        self.value = value
+        self.range = range
+        self.step = step
+        self.onCommit = onCommit
+        _draft = State(initialValue: String(value))
+        _sliderValue = State(initialValue: Double(value))
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .lineLimit(1)
+                .frame(width: 132, alignment: .leading)
+
+            Slider(value: $sliderValue,
+                   in: Double(range.lowerBound)...Double(range.upperBound)) { editing in
+                dragging = editing
+                if NumericInput.shouldCommit(isDragging: editing) {
+                    let committed = NumericInput.commit(fromSlider: sliderValue, step: step, in: range)
+                    apply(committed)
+                }
+            }
+            .controlSize(.small)
+
+            HStack(spacing: 4) {
+                TextField("", text: $draft)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing)
+                    .font(.system(size: 11).monospacedDigit())
+                    .frame(width: 46)
+                    .focused($focused)
+                    .onSubmit { submitText() }
+                    .onChange(of: focused) { _, isFocused in
+                        if isFocused { invalid = false } else { submitText() }
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color(nsColor: .textBackgroundColor))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(invalid ? Color.red : Color.primary.opacity(0.15))
+                    )
+                Text(unit)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if invalid {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                }
+            }
+            .frame(width: 104, alignment: .trailing)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 29)
+        .help(help)
+        .onChange(of: sliderValue) { _, newValue in
+            // 拖动过程中的显示同步；不写 UserDefaults，也不触发重排。
+            if dragging { draft = String(Int(newValue)) }
+        }
+        .onChange(of: value) { _, newValue in
+            guard !dragging, !focused else { return }
+            draft = String(newValue)
+            sliderValue = Double(newValue)
+        }
+    }
+
+    private func apply(_ newValue: Int) {
+        invalid = false
+        draft = String(newValue)
+        sliderValue = Double(newValue)
+        guard newValue != value else { return }
+        onCommit(newValue)
+    }
+
+    private func submitText() {
+        if let parsed = NumericInput.parse(draft, in: range) {
+            apply(parsed)
+            return
+        }
+        let fallback = NumericInput.resolvedText(draft, in: range, fallback: value)
+        Diagnostics.shared.log("settings number input rejected key=\(label) raw=\"\(draft)\" "
+            + "range=\(range.lowerBound)...\(range.upperBound) fallback=\(fallback)")
+        draft = String(fallback)
+        sliderValue = Double(fallback)
+        invalid = true
     }
 }
 

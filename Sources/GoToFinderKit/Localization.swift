@@ -59,6 +59,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case permissionsFilesAndFolders
     case openLoginItems, loginStatusFormat, versionLabel
     case autoJump, autoJumpHelp, targetPriority, freshnessFormat
+    case freshnessLabel, overlayBarGapLabel, minutesUnit, pointsUnit
     case clickMode, addressBar, addressBarHelp
     case clickSingleJump, clickDoubleJump, clickOff
     case priorityFinderFirst, priorityAppMemoryFirst, priorityFinderOnly, priorityAppMemoryOnly
@@ -87,6 +88,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case permissionsAccessibility, permissionsInput
     case permissionsDetailAccessibility, permissionsDetailInput
     case permissionsGranted, permissionsRequest, permissionsSettingsButton, permissionsHelp
+    case permissionsNotGranted
     case diagnosticsTest, diagnosticsDiagnose, diagnosticsLogs, diagnosticsClear
     case diagnosticsLogging, diagnosticsLoggingHelp
     case favoritesImport, favoritesImportDoneFormat, favoritesImportFailed
@@ -241,6 +243,10 @@ public enum L10n {
         case .autoJumpHelp: return "打开面板时按最近使用的目录直接跳转。"
         case .targetPriority: return "目标优先级"
         case .freshnessFormat: return "Finder 目录时效 %d 分钟"
+        case .freshnessLabel: return "Finder 目录时效"
+        case .overlayBarGapLabel: return "与面板的间距"
+        case .minutesUnit: return "分钟"
+        case .pointsUnit: return "pt"
         case .clickMode: return "点击方式"
         case .addressBar: return "跳转时显示地址栏"
         case .addressBarHelp: return "关闭时常用位置直接跳转，其它目录的系统地址表单会尽快提交。"
@@ -321,6 +327,7 @@ public enum L10n {
         case .permissionsDetailAccessibility: return "读取文件对话框与按钮。"
         case .permissionsDetailInput: return "合成 ⌘⇧G 与键盘输入。"
         case .permissionsGranted: return "已授权"
+        case .permissionsNotGranted: return "未授权"
         case .permissionsRequest: return "授权"
         case .permissionsSettingsButton: return "设置"
         case .permissionsHelp: return "授权后需重启 GoToFinder 才会重新监听。"
@@ -507,6 +514,10 @@ public enum L10n {
         case .autoJumpHelp: return "Jump straight to the most recent folder when a panel opens."
         case .targetPriority: return "Target priority"
         case .freshnessFormat: return "Finder folder freshness %d min"
+        case .freshnessLabel: return "Finder folder freshness"
+        case .overlayBarGapLabel: return "Gap from dialog"
+        case .minutesUnit: return "min"
+        case .pointsUnit: return "pt"
         case .clickMode: return "Click mode"
         case .addressBar: return "Show address bar on jump"
         case .addressBarHelp: return "Common locations jump directly when off; other paths submit the system form as soon as ready."
@@ -578,6 +589,7 @@ public enum L10n {
         case .permissionsDetailAccessibility: return "Reads file dialogs and buttons."
         case .permissionsDetailInput: return "Synthesizes ⌘⇧G and keystrokes."
         case .permissionsGranted: return "Granted"
+        case .permissionsNotGranted: return "Not granted"
         case .permissionsRequest: return "Request"
         case .permissionsSettingsButton: return "Settings"
         case .permissionsHelp: return "Restart GoToFinder after changing permissions."

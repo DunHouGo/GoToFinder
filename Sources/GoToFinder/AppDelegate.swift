@@ -475,6 +475,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         coordinator?.overlay.passthroughKeys = true
         coordinator?.overlay.lowerForSettings(true)
         NSApp.activate(ignoringOtherApps: true)
+        // 不让窗口打开时自动聚焦到第一个文本框（否则数值框内容会被全选，误敲即改）。
+        DispatchQueue.main.async { [weak window] in
+            window?.makeFirstResponder(nil)
+        }
     }
 
     private var initialSettingsTab: SettingsTab {
