@@ -250,10 +250,10 @@ public enum OverlayBarLayout {
         mode != .side
     }
 
-    /// 按可用宽度估算能放几个 chip：搜索框 / 快捷键 / 两个按钮的固定宽度先扣掉，
+    /// 按可用宽度估算能放几个 chip：App 徽标 / 搜索框 / 快捷键 / 两个按钮与间距先扣掉，
     /// 剩下的宽度按单个 chip 约 88pt 计算。宽度不足时至少保留当前目录，其余进 `+N`。
     public static func chipLimit(availableWidth: CGFloat) -> Int {
-        let reserved: CGFloat = 132 + 80 + 44 + 40
+        let reserved: CGFloat = 132 + 80 + 44 + 40 + 48
         let perChip: CGFloat = 88
         return max(1, Int((availableWidth - reserved) / perChip))
     }

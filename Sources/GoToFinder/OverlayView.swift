@@ -616,13 +616,23 @@ public struct OverlayView: View {
 
     private var barCornerShape: RoundedRectangle {
         // 四角统一圆角；贴面板一侧不再切直角，视觉缝隙靠 1pt 描边衔接。
-        RoundedRectangle(cornerRadius: OverlayChipStyle.barCornerRadius, style: .continuous)
+        RoundedRectangle(cornerRadius: BarOverlayVisualStyle.barCornerRadius, style: .continuous)
+    }
+
+    /// 参考图的深色表面：先模糊，再压一层近黑底，最后叠很轻的白，得到深灰卡片。
+    private var barSurface: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(Color.black.opacity(0.58))
+            Rectangle().fill(Color.white.opacity(BarOverlayVisualStyle.barFillWhite))
+        }
     }
 
     private var barLayout: some View {
         GeometryReader { proxy in
             let limit = OverlayBarLayout.chipLimit(availableWidth: proxy.size.width)
-            HStack(spacing: 8) {
+            HStack(spacing: BarOverlayVisualStyle.barItemSpacing) {
+                barAppBadge
                 barSearchField
                 barChipsRow(limit: limit)
                 Spacer(minLength: 2)
@@ -632,16 +642,42 @@ public struct OverlayView: View {
                 barGearButton
                 barMenuButton
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, BarOverlayVisualStyle.barHorizontalPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { model.barChipLimit = limit }
             .onChange(of: proxy.size.width) { _ in model.barChipLimit = limit }
         }
-        .background(.ultraThinMaterial)
+        .background(barSurface)
         .clipShape(barCornerShape)
-        .overlay(barCornerShape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
+        .overlay(barCornerShape.strokeBorder(
+            Color.white.opacity(BarOverlayVisualStyle.surfaceBorderOpacity), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.28), radius: 10, y: 4)
     }
+
+    /// 横栏最左侧的 App 徽标：白字首字母 + 圆角方块，对应参考图里搜索框左边的方块图标。
+    private var barAppBadge: some View {
+        Text(BarOverlayVisualStyle.appBadgeInitial(name: barAppName))
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.92))
+            .frame(width: BarOverlayVisualStyle.appBadgeSize,
+                   height: BarOverlayVisualStyle.appBadgeSize)
+            .background(Color.white.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: BarOverlayVisualStyle.appBadgeCornerRadius,
+                                             style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: BarOverlayVisualStyle.appBadgeCornerRadius,
+                                 style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+            )
+            .help(barAppName ?? "GoToFinder")
+    }
+
+    private var barAppName: String? {
+        if let name = model.panel?.appName, !name.isEmpty { return name }
+        if let name = model.globalAppName, !name.isEmpty { return name }
+        return nil
+    }
+
 
     /// 非激活面板不能成为 key window，真正的输入走 `OverlayKeyTap`；
     /// 这里只是同一份 `model.query` 的只读展示。
@@ -655,19 +691,19 @@ public struct OverlayView: View {
         return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.50))
             ZStack(alignment: .leading) {
                 if caret.showsPlaceholder {
                     Text(caret.placeholder)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.38))
                         .lineLimit(1)
                         .padding(.leading, caret.placeholderX)
                 }
                 if !model.query.isEmpty {
                     Text(model.query)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.white.opacity(0.92))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.leading, BarInputCaretModel.horizontalPadding)
@@ -676,7 +712,7 @@ public struct OverlayView: View {
                     TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
                         let elapsed = context.date.timeIntervalSince1970
                         RoundedRectangle(cornerRadius: 0.8)
-                            .fill(Color.accentColor)
+                            .fill(Color.white.opacity(0.85))
                             .frame(width: BarInputCaretModel.caretWidth, height: 12)
                             .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.35)
                     }
@@ -686,21 +722,17 @@ public struct OverlayView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: 150, alignment: .leading)
+        .padding(.horizontal, 8)
+        .frame(width: 190, height: 26, alignment: .leading)
+        // 参考图里输入区平时没有药丸/边框，只有真正聚焦时浮出一层很轻的白底。
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(queryPulse ? 0.12
-                    : (model.inputFocused ? 0.10 : 0.05)))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.white.opacity(queryPulse ? 0.10 : (model.inputFocused ? 0.06 : 0)))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(
-                    queryPulse ? 0.9 : (model.inputFocused ? 0.85 : 0.22)), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.white.opacity(model.inputFocused ? 0.10 : 0), lineWidth: 0.5)
         )
-        .shadow(color: Color.accentColor.opacity(model.inputFocused ? 0.16 : 0.05),
-                radius: model.inputFocused ? 5 : 2, y: 1)
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.inputFocused)
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.query)
         .background(
@@ -725,39 +757,31 @@ public struct OverlayView: View {
         return Double((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    /// 每个键一个独立圆角方块，间距固定 2–4pt；可用宽度不够时整体不压缩，由外层截断。
+    /// 参考图没有 keycap 盒子：快捷键退成一行浅灰文字，避免和右侧按钮抢注意力。
     private var barShortcutHint: some View {
-        let layout = OverlayShortcutKeycaps.layout(
-            for: OverlayBarLayout.shortcutHint,
-            availableWidth: 80)
-        return HStack(spacing: layout.gapToLabel) {
+        HStack(spacing: 6) {
             Text(t(.overlayBarShortcutLabel))
-                .font(.system(size: layout.fontSize))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            HStack(spacing: layout.keySpacing) {
-                ForEach(Array(layout.keys.enumerated()), id: \.offset) { _, key in
-                    Text(key.symbol)
-                        .font(.system(size: layout.fontSize, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.primary)
-                        .frame(width: key.width, height: OverlayShortcutKeycaps.keyHeight)
-                        .background(Color.primary.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: OverlayShortcutKeycaps.cornerRadius))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: OverlayShortcutKeycaps.cornerRadius)
-                                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5)
-                        )
-                }
-            }
+                .font(.system(size: 10))
+                .foregroundStyle(Color.white.opacity(0.38))
+            Text(OverlayBarLayout.shortcutHint)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.55))
         }
         .fixedSize()
     }
 
     private func barChipsRow(limit: Int) -> some View {
         let set = model.barChipSet(limit: limit)
-        return HStack(spacing: 6) {
-            ForEach(set.visible) { chip in
+        return HStack(spacing: 4) {
+            ForEach(Array(set.visible.enumerated()), id: \.element.id) { offset, chip in
                 barChipView(chip)
+                // 参考图里当前项之后有一根竖分隔线，把“当前”与其它位置隔开。
+                if chip.isCurrent, offset + 1 < set.visible.count {
+                    Rectangle()
+                        .fill(Color.white.opacity(BarOverlayVisualStyle.dividerOpacity))
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+                }
             }
             if !set.overflow.isEmpty {
                 barOverflowButton(count: set.overflow.count)
@@ -773,39 +797,45 @@ public struct OverlayView: View {
         let isSelected = model.selectedID == chip.id
         let visual = OverlayChipStyle.state(isHovered: isHovered, isPressed: isPressed,
                                             isSelected: isSelected)
-        let tokens = OverlayChipStyle.tokens(for: visual)
-        return HStack(spacing: 4) {
-            Image(systemName: OverlayChipStyle.icon(for: chip.kind))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(chip.isCurrent ? Color.accentColor : Color.secondary)
-            if chip.isCurrent {
-                Text(t(.overlayBarCurrent))
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+        let presentation = BarOverlayVisualStyle.chipPresentation(isCurrent: chip.isCurrent)
+        // 当前项有一层静态浅底，其余 chip 只有 hover/按下/键盘选中时才出现底色。
+        let fill = max(presentation.showsCurrentLabel
+                       ? BarOverlayVisualStyle.currentChipFillOpacity : 0,
+                       BarOverlayVisualStyle.chipFillOpacity(visual))
+        return HStack(spacing: 5) {
+            if presentation.showsStatusDot {
+                Circle()
+                    .fill(Color(red: 0.36, green: 0.78, blue: 0.46))
+                    .frame(width: 6, height: 6)
+            } else {
+                Image(systemName: barChipIcon(chip.kind))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.96, green: 0.74, blue: 0.30))
             }
             Text(chip.title)
-                .font(.system(size: 11))
-                .foregroundStyle(.primary)
+                .font(.system(size: 11.5, weight: chip.isCurrent ? .medium : .regular))
+                .foregroundStyle(Color.white.opacity(chip.isCurrent ? 0.92 : 0.82))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+            if presentation.showsCurrentLabel {
+                Text(t(.overlayBarCurrent))
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Color.white.opacity(0.42))
+            }
         }
-        .padding(.horizontal, OverlayChipStyle.horizontalPadding)
-        .padding(.vertical, OverlayChipStyle.verticalPadding)
+        .padding(.horizontal, 7)
         .frame(minHeight: OverlayChipStyle.minHitHeight)
-        .background(Color.primary.opacity(tokens.backgroundOpacity),
-                    in: RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius)
-                .strokeBorder(tokens.accentBorder ? Color.accentColor.opacity(0.55)
-                                                 : Color.primary.opacity(tokens.borderOpacity),
-                              lineWidth: 1)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.white.opacity(fill))
         )
-        .shadow(color: Color.black.opacity(tokens.shadowOpacity), radius: 2, y: 1)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.white.opacity(BarOverlayVisualStyle.chipBorderOpacity(visual)),
+                              lineWidth: 0.5)
+        )
         .animation(.easeOut(duration: OverlayChipStyle.hoverFadeDuration), value: isHovered)
-        .contentShape(RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
         .onHover { hovering in
             hoveredChipID = hovering ? chip.id : nil
             if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
@@ -824,6 +854,15 @@ public struct OverlayView: View {
             }
         )
         .help(chip.path)
+    }
+
+    /// 参考图里磁盘/卷用磁盘图标，其余都是黄色文件夹；当前项用绿点替代图标。
+    private func barChipIcon(_ kind: OverlayBarChipKind) -> String {
+        switch kind {
+        case .finderSidebar: return "externaldrive.fill"
+        case .app: return "app.badge"
+        case .favorite, .recent, .current: return "folder.fill"
+        }
     }
 
     @ViewBuilder
@@ -861,11 +900,11 @@ public struct OverlayView: View {
     private func barOverflowButton(count: Int) -> some View {
         Text("+\(count)")
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.white.opacity(0.55))
             .padding(.horizontal, 7)
             .frame(minHeight: OverlayChipStyle.minHitHeight)
-            .background(Color.primary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: OverlayChipStyle.cornerRadius))
+            .background(Color.white.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
             .background(
@@ -881,7 +920,7 @@ public struct OverlayView: View {
     private var barGearButton: some View {
         Image(systemName: "gearshape.fill")
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.white.opacity(0.50))
             .frame(width: 18, height: 18)
             .contentShape(Rectangle())
             .help(t(.menuSettings))
@@ -898,7 +937,7 @@ public struct OverlayView: View {
     private var barMenuButton: some View {
         Image(systemName: "ellipsis")
             .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.white.opacity(0.50))
             .frame(width: 16, height: 18)
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))

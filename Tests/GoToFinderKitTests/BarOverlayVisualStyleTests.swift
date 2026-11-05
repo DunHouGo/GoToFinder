@@ -1,0 +1,64 @@
+import Foundation
+import GoToFinderKit
+
+/// 参考样式的视觉规则：深色扁平横栏 + 紧凑间距的展开面板。
+enum BarOverlayVisualStyleTests {
+    static func register(_ suite: TestSuite) {
+        suite.test("current chip shows a status dot and the current label, others do not") {
+            let current = BarOverlayVisualStyle.chipPresentation(isCurrent: true)
+            try expectEqual(current.showsStatusDot, true, "当前项前置绿点")
+            try expectEqual(current.showsCurrentLabel, true, "当前项显示“当前”")
+            let normal = BarOverlayVisualStyle.chipPresentation(isCurrent: false)
+            try expectEqual(normal.showsStatusDot, false)
+            try expectEqual(normal.showsCurrentLabel, false)
+        }
+
+        suite.test("chip fills stay flat until hovered or selected") {
+            let normal = BarOverlayVisualStyle.chipFillOpacity(.normal)
+            let hovered = BarOverlayVisualStyle.chipFillOpacity(.hovered)
+            let pressed = BarOverlayVisualStyle.chipFillOpacity(.pressed)
+            let selected = BarOverlayVisualStyle.chipFillOpacity(.selected)
+            try expectEqual(normal, 0, accuracy: 0.001, "默认不画药丸背景")
+            try expectGreaterThan(hovered, normal, "hover 才出现浅底")
+            try expectGreaterThanOrEqual(pressed, hovered)
+            try expectGreaterThanOrEqual(selected, hovered)
+            try expectEqual(BarOverlayVisualStyle.chipBorderOpacity(.normal), 0,
+                            accuracy: 0.001, "默认无边框")
+            try expectGreaterThan(BarOverlayVisualStyle.chipBorderOpacity(.selected), 0,
+                                  "选中才有细边框")
+        }
+
+        suite.test("expansion rows use subtle white emphasis with selected on top") {
+            let none = BarOverlayVisualStyle.rowFillOpacity(.none)
+            let hover = BarOverlayVisualStyle.rowFillOpacity(.hover)
+            let selected = BarOverlayVisualStyle.rowFillOpacity(.selected)
+            try expectEqual(none, 0, accuracy: 0.001)
+            try expectGreaterThan(hover, none, "hover 有浅底")
+            try expectGreaterThan(selected, hover, "选中比 hover 更明显")
+        }
+
+        suite.test("section titles are sentence case in both languages") {
+            try expectEqual(BarOverlayVisualStyle.sectionTitle(.recent, language: .zhHans), "最近访问")
+            try expectEqual(BarOverlayVisualStyle.sectionTitle(.favorites, language: .zhHans), "收藏")
+            try expectEqual(BarOverlayVisualStyle.sectionTitle(.recent, language: .en), "Recent",
+                            "英文标题不再全大写")
+            try expectEqual(BarOverlayVisualStyle.sectionTitle(.folders, language: .en), "Folders")
+        }
+
+        suite.test("reference metrics are compact and share one radius") {
+            try expectEqual(BarOverlayVisualStyle.barCornerRadius, 10, accuracy: 0.001)
+            try expectEqual(BarOverlayVisualStyle.panelCornerRadius, 10, accuracy: 0.001)
+            try expectGreaterThanOrEqual(BarOverlayVisualStyle.rowHeight, 34, "行高足够舒展")
+            try expectLessThanOrEqual(BarOverlayVisualStyle.rowHeight, 40, "但不回到旧版的松散")
+            try expectEqual(BarOverlayVisualStyle.sectionHeaderFontSize, 11, accuracy: 0.001)
+            try expectGreaterThan(BarOverlayVisualStyle.rowDividerOpacity, 0, "行间有细分隔线")
+        }
+
+        suite.test("app badge uses the app initial and falls back to a placeholder") {
+            try expectEqual(BarOverlayVisualStyle.appBadgeInitial(name: "OceanGen"), "O")
+            try expectEqual(BarOverlayVisualStyle.appBadgeInitial(name: "preview"), "P")
+            try expectEqual(BarOverlayVisualStyle.appBadgeInitial(name: ""), "?")
+            try expectEqual(BarOverlayVisualStyle.appBadgeInitial(name: nil), "?")
+        }
+    }
+}

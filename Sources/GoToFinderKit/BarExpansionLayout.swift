@@ -23,9 +23,9 @@ public struct BarExpansionLayoutResult: Equatable, Sendable {
 public enum BarExpansionLayout {
     public static let minHeight: CGFloat = 200
     public static let maxHeight: CGFloat = 280
-    public static let headerHeight: CGFloat = 24
-    public static let rowHeight: CGFloat = 28
-    public static let cornerRadius: CGFloat = 12
+    public static let headerHeight: CGFloat = 30
+    public static let rowHeight: CGFloat = 36
+    public static let cornerRadius: CGFloat = 10
 
     public static func layout(barFrame: CGRect,
                               screenFrame: CGRect,
