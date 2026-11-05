@@ -4,7 +4,9 @@
 #   ./Scripts/build_app.sh          # release
 #   ./Scripts/build_app.sh --debug  # debug
 #   ./Scripts/build_app.sh --skip-dmg
+#   ./Scripts/build_app.sh --adhoc  # CI 用：ad-hoc 签名，不要求本机自签名证书
 # 可用 GOTOFINDER_SIGN_IDENTITY 覆盖身份名（默认 GoToFinder Self-Signed）。
+# --adhoc 产物仅供测试，不可直接分发（无 Developer ID / 未公证）。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -12,10 +14,12 @@ ROOT="$(pwd)"
 
 CONFIG=release
 SKIP_DMG=0
+ADHOC=0
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --skip-dmg) SKIP_DMG=1 ;;
+    --adhoc) ADHOC=1 ;;
     *) echo "unknown option: $arg"; exit 2 ;;
   esac
 done
@@ -43,15 +47,21 @@ rm -rf "$ICON_WORK" && mkdir -p "$ICON_WORK"
 swift Scripts/make_icon.swift "$ICON_WORK/AppIcon.icns"
 cp "$ICON_WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$IDENTITY"; then
-  echo "ERROR: 找不到代码签名身份 \"$IDENTITY\"（security find-identity -v -p codesigning 为空）。"
-  echo "       先创建并信任自签名证书，或设置 GOTOFINDER_SIGN_IDENTITY。"
-  exit 1
-fi
+if [[ "$ADHOC" -eq 1 ]]; then
+  echo "==> codesign ad-hoc (仅供测试，不可直接分发)"
+  codesign --force --deep --options runtime --entitlements Resources/GoToFinder.entitlements \
+    --timestamp=none --sign - "$APP"
+else
+  if ! security find-identity -v -p codesigning 2>/dev/null | grep -qF "$IDENTITY"; then
+    echo "ERROR: 找不到代码签名身份 \"$IDENTITY\"（security find-identity -v -p codesigning 为空）。"
+    echo "       先创建并信任自签名证书，或设置 GOTOFINDER_SIGN_IDENTITY；CI 请加 --adhoc。"
+    exit 1
+  fi
 
-echo "==> codesign with identity: $IDENTITY"
-codesign --force --deep --options runtime --entitlements Resources/GoToFinder.entitlements \
-  --timestamp=none --sign "$IDENTITY" "$APP"
+  echo "==> codesign with identity: $IDENTITY"
+  codesign --force --deep --options runtime --entitlements Resources/GoToFinder.entitlements \
+    --timestamp=none --sign "$IDENTITY" "$APP"
+fi
 
 echo "==> verify"
 codesign --verify --deep --strict --verbose=2 "$APP"

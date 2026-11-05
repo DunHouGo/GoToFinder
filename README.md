@@ -71,6 +71,7 @@ swift build -c release --product GoToFinder     # release
 ./Scripts/build_app.sh                          # 组装 .app（含图标）+ 签名 + DMG + zip
 ./Scripts/build_app.sh --debug                  # 用 debug 产物组装
 ./Scripts/build_app.sh --skip-dmg               # 只要 .app 和 zip
+./Scripts/build_app.sh --adhoc                  # CI 用 ad-hoc 签名（产物仅供测试，不可直接分发）
 ./Scripts/build_install.sh                      # Release 构建并替换 /Applications 安装版
 ./Scripts/build_install.sh --debug --launch     # Debug 构建、安装并启动
 ./Scripts/build_install.sh --dmg                # 同时生成 DMG

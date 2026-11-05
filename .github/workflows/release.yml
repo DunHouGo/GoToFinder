@@ -1,0 +1,60 @@
+name: Release artifact
+
+# 触发条件：推送 v* tag，或手动触发。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: |
+          xcrun --find swift
+          swift --version
+
+      - name: Cache SwiftPM build directory
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+
+      - name: Build and test (gate)
+        run: ./Scripts/check.sh
+
+      # CI 上没有本机自签名证书 `GoToFinder Self-Signed`，因此显式走 --adhoc：
+      # 跳过 identity 检查，用 `codesign --sign -` 做 ad-hoc 签名。
+      - name: Build .app + DMG (ad-hoc signed)
+        run: ./Scripts/build_app.sh --adhoc
+
+      - name: Warn non-distributable artifact
+        run: |
+          echo "::notice::产物仅供测试，不可直接分发：CI 使用 ad-hoc 签名，没有 Developer ID 证书、也未公证。"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoToFinder-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoToFinder-zip
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Run identity check (ad-hoc)
+        run: |
+          codesign -dv --verbose=4 dist/GoToFinder.app 2>&1 | grep -E "Identifier|Signature|TeamIdentifier"

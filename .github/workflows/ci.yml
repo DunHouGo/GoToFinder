@@ -1,0 +1,38 @@
+name: CI
+
+# 触发条件：主分支推送、PR、手动触发。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # macos-14 runner 自带 Swift 5.10（满足 Package.swift 的 swift-tools-version:5.9）。
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: |
+          xcrun --find swift
+          swift --version
+
+      - name: Cache SwiftPM build directory
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+
+      # 本项目是自建测试 runner（不是 XCTest），因此不能用 `swift test`：
+      # check.sh = swift build + swift run GoToFinderKitTests。
+      - name: Build and test (gate)
+        run: ./Scripts/check.sh
