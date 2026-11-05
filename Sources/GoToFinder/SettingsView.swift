@@ -596,100 +596,75 @@ struct SettingsView: View {
         settingsPane {
             SettingsCard {
                 permissionRow(title: t(.permissionsAccessibility),
-                              detail: t(.permissionsDetailAccessibility),
+                              status: axTrusted ? t(.permissionsGranted) : t(.permissionsNotGranted),
                               granted: axTrusted,
-                              action: { Permissions.requestAccessibilityPrompt() },
-                              openSettings: { Permissions.openAccessibilitySettings() })
-                    .help(t(.permissionsHelp))
+                              help: t(.permissionsDetailAccessibility) + "\n" + t(.permissionsHelp),
+                              request: axTrusted ? nil : { Permissions.requestAccessibilityPrompt() },
+                              settings: { Permissions.openAccessibilitySettings() })
                 settingsDivider
                 permissionRow(title: t(.permissionsInput),
-                              detail: t(.permissionsDetailInput),
+                              status: postEventTrusted ? t(.permissionsGranted) : t(.permissionsNotGranted),
                               granted: postEventTrusted,
-                              action: { _ = Permissions.requestPostEventPrompt() },
-                              openSettings: { Permissions.openInputMonitoringSettings() })
-                    .help(t(.permissionsHelp))
+                              help: t(.permissionsDetailInput) + "\n" + t(.permissionsHelp),
+                              request: postEventTrusted ? nil : { _ = Permissions.requestPostEventPrompt() },
+                              settings: { Permissions.openInputMonitoringSettings() })
                 settingsDivider
                 fdaPermissionRow
-                    .padding(.vertical, 2)
             }
             Spacer(minLength: 0)
         }
     }
 
-    /// “文件与文件夹访问（可选）”：三态 + 代价/收益，不把可选权限写成必选项。
+    /// “文件与文件夹访问（可选）”：与上面两行同一套行内指标，三态用同一枚小图标表达，
+    /// 可选权限不写成警告色，代价/收益收进 tooltip。
     private var fdaPermissionRow: some View {
         let status = FilesAndFoldersStatus.detect(fdaStatus)
         let text = status.text(language: language)
-        return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: iconName(for: status))
-                .foregroundStyle(iconColor(for: status))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t(.permissionsFilesAndFolders))
-                Text(text.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                Text(text.note)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer()
-            Text(text.status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if status.showsSettingsButton {
-                Button(t(.permissionsSettingsButton)) {
-                    if let url = URL(string: FinderSidebarPolicy.openSettingsURL) {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-                .controlSize(.small)
-            }
-        }
+        return permissionRow(title: t(.permissionsFilesAndFolders),
+                             status: text.status,
+                             granted: status == .granted,
+                             help: text.detail + "\n" + text.note,
+                             request: nil,
+                             settings: {
+                                 if let url = URL(string: FinderSidebarPolicy.openSettingsURL) {
+                                     NSWorkspace.shared.open(url)
+                                 }
+                             })
     }
 
-    private func iconName(for status: FilesAndFoldersStatus) -> String {
-        switch status {
-        case .granted: return "checkmark.circle.fill"
-        case .notGranted: return "exclamationmark.triangle.fill"
-        case .unknown: return "questionmark.circle.fill"
-        }
-    }
-
-    private func iconColor(for status: FilesAndFoldersStatus) -> Color {
-        switch status {
-        case .granted: return .green
-        case .notGranted: return .orange
-        case .unknown: return .secondary
-        }
-    }
-
-    private func permissionRow(title: String, detail: String, granted: Bool,
-                               action: @escaping () -> Void,
-                               openSettings: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(granted ? Color.green : Color.orange)
+    /// 权限行统一指标：16pt 图标列 + 132pt 标题列 + 56pt 状态列 + 128pt 按钮区（右边缘对齐）。
+    private func permissionRow(title: String, status: String, granted: Bool, help: String,
+                               request: (() -> Void)?,
+                               settings: (() -> Void)?) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: granted ? "checkmark.circle" : "circle.dashed")
+                .font(.system(size: 12))
+                .foregroundStyle(granted ? Color.green.opacity(0.8) : Color.secondary)
+                .frame(width: 16, alignment: .center)
             Text(title)
-            Text(detail)
+                .lineLimit(1)
+                .frame(width: 210, alignment: .leading)
+            Text(status)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Spacer()
-            if granted {
-                Text(t(.permissionsGranted))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button(t(.permissionsSettingsButton)) { openSettings() }
-                    .controlSize(.small)
-            } else {
-                Button(t(.permissionsRequest)) { action() }
-                    .controlSize(.small)
-                Button(t(.permissionsSettingsButton)) { openSettings() }
-                    .controlSize(.small)
+                .frame(width: 56, alignment: .leading)
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                if let request {
+                    Button(t(.permissionsRequest)) { request() }
+                        .controlSize(.small)
+                }
+                if let settings {
+                    Button(t(.permissionsSettingsButton)) { settings() }
+                        .controlSize(.small)
+                }
             }
+            .frame(width: 128, alignment: .trailing)
         }
+        .padding(.horizontal, 12)
+        .frame(height: 29)
+        .help(help)
     }
 
     // MARK: - Diagnostics
