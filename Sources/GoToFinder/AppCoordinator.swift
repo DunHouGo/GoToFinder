@@ -198,20 +198,51 @@ final class AppCoordinator {
         quickSearch.close()
     }
 
-    private func applyHotKey() {
+    private func applyHotKey(force: Bool = false) {
         let quickPreset = settings.quickSearchHotkey
-        if HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
-                                                     desiredPreset: quickPreset.rawValue) {
+        if force || HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
+                                                             desiredPreset: quickPreset.rawValue) {
             hotKey.register(quickPreset) { [weak self] in
                 self?.quickSearch.toggle()
             }
         }
         let overlayPreset = settings.globalOverlayHotkey
-        if HotkeyRegistrationPolicy.shouldReRegister(
+        if force || HotkeyRegistrationPolicy.shouldReRegister(
             currentPreset: globalOverlayHotKey.registeredOverlay?.rawValue,
             desiredPreset: overlayPreset.rawValue) {
             globalOverlayHotKey.register(overlayPreset) { [weak self] in
                 self?.toggleGlobalOverlay()
+            }
+        }
+    }
+
+    /// 设置页写入键之后立即执行的动作，映射表在 `SettingsChangePlan`（Kit）。
+    func applySettingsChange(_ key: String) {
+        for effect in SettingsChangePlan.effects(forKey: key) {
+            switch effect {
+            case .reRegisterHotkeys:
+                applyHotKey(force: true)
+            case .pruneHistory:
+                if settings.historyRetentionDays > 0 {
+                    pruneHistory(keepingDays: settings.historyRetentionDays)
+                }
+            case .refreshPanelCandidates:
+                if let panel = tracker.current {
+                    refreshItems(for: panel)
+                }
+            case .repositionOverlay:
+                if let panel = tracker.current {
+                    overlay.updatePosition(for: panel)
+                }
+            case .applyClickMode:
+                if settings.overlayClickMode == .off {
+                    overlay.hide(reason: "settings: click mode off")
+                }
+            case .applyDockPolicy:
+                // 由 AppDelegate 的 onSetShowInDock 立即切换 activationPolicy。
+                break
+            case .relocalize:
+                NotificationCenter.default.post(name: L10n.didChangeNotification, object: nil)
             }
         }
     }

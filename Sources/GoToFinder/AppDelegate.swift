@@ -450,6 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             onSetShowInDock: { [weak self] enabled in
                 self?.applyActivationPolicy(for: enabled)
             },
+            onSettingChanged: { [weak self] key in
+                guard let self else { return }
+                if key == "showInDock" {
+                    self.applyActivationPolicy(for: AppSettings().showInDock)
+                }
+                self.coordinator?.applySettingsChange(key)
+            },
             initialTab: initialSettingsTab,
             initialBehaviorTab: CommandLine.arguments.contains("--behavior-tab=search") ? 1 : 0
         )
