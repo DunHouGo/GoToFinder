@@ -172,6 +172,40 @@ if arguments.contains("--probe-hotkeys") {
         exit(code)
     }
     application.run()
+} else if arguments.contains("--probe-overlay-zorder") {
+    let raw = argumentValue(for: "--probe-overlay-zorder", in: arguments) ?? "all"
+    let modes: [OverlayPlacementMode]
+    if raw == "all" {
+        modes = [.bottom, .top, .side]
+    } else if let mode = OverlayPlacementMode(rawValue: raw) {
+        modes = [mode]
+    } else {
+        print("usage: GoToFinder --probe-overlay-zorder all|bottom|top|side")
+        exit(2)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    Task { @MainActor in
+        var code: Int32 = 0
+        for mode in modes {
+            code = await OverlayZOrderProbe.run(mode: mode)
+            if code != 0 { break }
+        }
+        exit(code)
+    }
+    application.run()
+} else if arguments.contains("--zorder-cover-window") {
+    let raw = argumentValue(for: "--zorder-cover-window", in: arguments) ?? ""
+    let parts = raw.split(separator: ",").compactMap { Double($0) }
+    guard parts.count == 6 else {
+        print("usage: GoToFinder --zorder-cover-window x,y,w,h,level,seconds")
+        exit(2)
+    }
+    MainActor.assumeIsolated {
+        OverlayZOrderProbe.coverWindow(frame: CGRect(x: parts[0], y: parts[1],
+                                                     width: parts[2], height: parts[3]),
+                                      level: Int(parts[4]), seconds: parts[5])
+    }
 } else if arguments.contains("--probe-occlusion") {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)

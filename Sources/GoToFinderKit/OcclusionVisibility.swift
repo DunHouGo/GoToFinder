@@ -8,20 +8,25 @@ public struct WindowSnapshot: Equatable, Sendable {
     public let frame: CGRect
     /// 窗口整体 alpha；0 表示不可见（有些 App 会留透明占位窗口）。
     public let alpha: Double
+    /// 窗口编号（CGWindowID）。用于把浮层排在面板正上方，也用于窗口列表里的顺序比较。
+    public let windowNumber: Int
 
-    public init(pid: pid_t, ownerName: String, layer: Int, frame: CGRect, alpha: Double = 1) {
+    public init(pid: pid_t, ownerName: String, layer: Int, frame: CGRect,
+                alpha: Double = 1, windowNumber: Int = 0) {
         self.pid = pid
         self.ownerName = ownerName
         self.layer = layer
         self.frame = frame
         self.alpha = alpha
+        self.windowNumber = windowNumber
     }
 }
 
 public enum OverlayVisibilityDecision: Equatable, Sendable {
     public enum HideReason: Equatable, Sendable {
         case panelGone
-        case occluded(owner: String, layer: Int)
+        case panelMinimized
+        case panelOffScreen
     }
 
     case keep
@@ -38,51 +43,32 @@ public enum OverlayVisibilityDecision: Equatable, Sendable {
         case .hide(let reason):
             switch reason {
             case .panelGone: return "hide/panelGone"
-            case .occluded(let owner, let layer):
-                return "occluded by \(owner) layer=\(layer)"
+            case .panelMinimized: return "hide/panelMinimized"
+            case .panelOffScreen: return "hide/panelOffScreen"
             }
         }
     }
 }
 
-/// 浮层可见性：按“面板是否被前方窗口挡住”判定，而不是按 App 是否失活。
+/// 浮层是否还应该存在：只看面板本身，不看它被谁盖住。
 ///
-/// - 面板失活但仍可见、前方没有其它窗口 → keep（点回 Finder 挑目录时浮层不消失）。
-/// - 前方窗口的矩形覆盖面板中心 → hide（用户已经切到别的窗口/全屏 App）。
-/// - 浮层自己的窗口永远不算遮挡；面板之后的窗口（在面板后面）也不算。
+/// 遮挡不再是 hide 条件。浮层层级跟随面板窗口，别的 App 的窗口盖住面板时，
+/// 浮层应该和面板一起被盖住；用户切回面板时，两者一起回来。
+/// 只有面板消失 / 最小化 / 离开屏幕才 hide。
 public enum OverlayVisibilityPolicy {
-    /// 判定口径变化后需要 `OcclusionMonitor` 持续这么久才能执行，避免切换瞬间闪烁。
+    /// 判定口径变化后需要持续这么久才执行，避免切换瞬间闪烁。
     public static let debounce: TimeInterval = 0.3
-    /// 只把普通 App 窗口层级（normal/floating/modal）当作遮挡。
-    /// Dock(20)、菜单栏(24)、状态项(25) 以及 WPS 这类 max-level 辅助窗口的
-    /// CGWindow bounds 往往是整屏但内容透明，按 frame 判定会永久误判。
-    public static let maxOccluderLayer = 8
-    /// 低于该 alpha 视为不可见窗口。
-    public static let minOccluderAlpha = 0.05
 
     public static func decide(panelFrame: CGRect, panelPID: pid_t, overlayPID: pid_t,
                               windows: [WindowSnapshot],
                               panelOnScreen: Bool = true) -> OverlayVisibilityDecision {
         guard panelOnScreen,
-              let panelIndex = windows.firstIndex(where: {
-                  $0.pid == panelPID && panelsMatch($0.frame, panelFrame)
-              })
+              windows.contains(where: { $0.pid == panelPID && panelsMatch($0.frame, panelFrame) })
         else { return .hide(reason: .panelGone) }
-
-        let center = CGPoint(x: panelFrame.midX, y: panelFrame.midY)
-        for window in windows[..<panelIndex] {
-            // 浮层自己的窗口、面板所属 App 的窗口都不算遮挡。
-            guard window.pid != overlayPID, window.pid != panelPID else { continue }
-            guard window.alpha >= minOccluderAlpha else { continue }
-            guard window.layer <= maxOccluderLayer else { continue }
-            if window.frame.contains(center) {
-                return .hide(reason: .occluded(owner: window.ownerName, layer: window.layer))
-            }
-        }
         return .keep
     }
 
-    private static func panelsMatch(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+    public static func panelsMatch(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
         abs(lhs.minX - rhs.minX) <= 2 && abs(lhs.minY - rhs.minY) <= 2
             && abs(lhs.width - rhs.width) <= 2 && abs(lhs.height - rhs.height) <= 2
     }

@@ -23,8 +23,8 @@ final class AppCoordinator {
 
     /// 单浮层不变量：同一时间只有一个当前面板，切换面板时先销毁旧浮层。
     private var tracker = ActivePanelTracker()
-    /// 面板被别的窗口挡住时收起浮层（按遮挡判定，不按 App 失活）。
-    private let occlusion = OcclusionMonitor()
+    /// 浮层层级跟随面板窗口（被别的窗口盖住时一起被盖住，而不是收起浮层）。
+    private let zOrderMonitor = OverlayZOrderMonitor()
     /// 自动跳转的“只尝试一次”记录：面板关闭/目录变化/fingerprint 变化时重算。
     private var autoJumpGate = AutoJumpGate()
     /// 跳转代际：新请求作废旧请求，旧结果不再回写 UI。
@@ -53,6 +53,7 @@ final class AppCoordinator {
 
     init(store: SQLiteStore) {
         self.store = store
+        zOrderMonitor.overlay = overlay
         overlay.model.onJump = { [weak self] item in self?.jump(item) }
         overlay.model.onOpenFile = { [weak self] item in self?.openFile(item) }
         overlay.model.onQueryChangedForFiles = { [weak self] query in
@@ -125,11 +126,11 @@ final class AppCoordinator {
         monitor.onUpdate = { [weak self] panel in
             guard let self, self.tracker.updated(panel) else { return }
             self.overlay.updatePosition(for: panel)
-            self.occlusion.update(panel: panel)
+            self.zOrderMonitor.update(panel: panel)
         }
         monitor.onClose = { [weak self] pid in
             guard let self, self.tracker.closed(pid: pid) else { return }
-            self.occlusion.stop()
+            self.zOrderMonitor.stop()
             // 面板关了就重新允许“同位置重开”的自动跳转；在途跳转全部作废。
             self.autoJumpGate.panelClosed(pid: pid)
             self.jumpGate.invalidateAll()
@@ -142,10 +143,10 @@ final class AppCoordinator {
             self.overlay.hide(reason: "panel closed pid=\(pid)")
         }
         monitor.start()
-        occlusion.onHide = { [weak self] reason in
+        zOrderMonitor.onHide = { [weak self] reason in
             guard let self else { return }
-            self.occlusion.stop()
-            self.overlay.hide(reason: "occlusion: \(reason.text)")
+            self.zOrderMonitor.stop()
+            self.overlay.hide(reason: "panel session ended: \(reason.text)")
         }
         overlay.prewarm()
         overlay.onQuickSearch = { [weak self] in
@@ -156,7 +157,7 @@ final class AppCoordinator {
         // 否则残留的 .global 会话会让 ⌥G 再也没有反应，直到重启 App。
         overlay.onHide = { [weak self] mode in
             guard let self else { return }
-            self.occlusion.stop()
+            self.zOrderMonitor.stop()
             switch mode {
             case .global: self.session.end(.global)
             case .panel: self.session.end(.panel)
@@ -186,7 +187,7 @@ final class AppCoordinator {
 
     func stop() {
         monitor.stop()
-        occlusion.stop()
+        zOrderMonitor.stop()
         finderTracker.stop()
         permissionWatchTask?.cancel()
         permissionWatchTask = nil
@@ -397,7 +398,7 @@ final class AppCoordinator {
         case .ignore:
             // 同一个面板的重复事件：只同步位置，不重建浮层。
             overlay.updatePosition(for: panel)
-            occlusion.update(panel: panel)
+            zOrderMonitor.update(panel: panel)
             return
         case .replace:
             // 面板切换：旧浮层立即销毁，避免残留；旧面板的在途跳转一并作废。
@@ -411,7 +412,7 @@ final class AppCoordinator {
             overlay.hide(reason: "global overlay dismissed by panel pid=\(panel.pid)")
         }
         present(panel)
-        occlusion.start(panel: panel)
+        zOrderMonitor.start(panel: panel)
     }
 
     // MARK: - 无面板全局浮层

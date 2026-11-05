@@ -67,6 +67,8 @@ final class OverlayController {
     var onHide: ((OverlaySessionMode) -> Void)?
     /// 设置窗口成为 key window 时置 true：键盘交给设置页，浮层不再吞键。
     var passthroughKeys = false
+    /// 设置页打开期间暂停“浮层跟随面板层级”，否则 150ms 校正会把浮层重新抬回面板之上。
+    private(set) var zOrderSuppressed = false
     /// 无面板浮层的“点击外部关闭”监听。
     private var outsideClickMonitors: [Any] = []
     /// 点到浮层/二次面板之外的任意窗口（例如面板的文件列表）时退出输入态，光标随之消失。
@@ -206,6 +208,8 @@ final class OverlayController {
         }
 
         let panel = ensureWindow()
+        // 无面板浮层不跟随任何对话框，始终用 floating 层。
+        panel.level = .floating
         positionGlobally(panel)
         panel.orderFrontRegardless()
         installOutsideClickMonitor()
@@ -265,9 +269,38 @@ final class OverlayController {
     }
 
     /// 设置窗口打开时把浮层降到普通层级：仍然保持打开，但不盖住设置页。
+    /// 降低期间暂停 z 序跟随，避免 150ms 校正又把它抬回面板层级。
     func lowerForSettings(_ lowered: Bool) {
+        zOrderSuppressed = lowered
         guard let window else { return }
         window.level = lowered ? .normal : .floating
+    }
+
+    /// 面板会话：浮层（以及展开面板）的窗口层级对齐面板窗口。
+    func setOverlayLevel(_ level: Int) {
+        let target = NSWindow.Level(rawValue: level)
+        if let window, window.level != target {
+            window.level = target
+        }
+        if let expansion = expansionWindow, expansion.isVisible, expansion.level != target {
+            expansion.level = target
+        }
+    }
+
+    /// 面板所在 App 在前台：把浮层排到面板窗口正上方。
+    /// `--probe-overlay-zorder` 实测跨进程 `order(.above, relativeTo:)` 有效
+    /// （overlayIndex 12 → 4，紧挨 panelIndex 4 → 5），所以优先用它；
+    /// 拿不到窗口编号时才退回同层 `orderFrontRegardless()`。
+    func orderOverlayAbovePanel(relativeTo panelWindowNumber: Int?) {
+        guard let window else { return }
+        if let panelWindowNumber, panelWindowNumber > 0 {
+            window.order(.above, relativeTo: panelWindowNumber)
+        } else {
+            window.orderFrontRegardless()
+        }
+        if let expansion = expansionWindow, expansion.isVisible {
+            expansion.order(.above, relativeTo: window.windowNumber)
+        }
     }
 
     /// 权限运行中被撤销：浮层降级为只读。`nil` 表示恢复可跳。
@@ -613,7 +646,8 @@ final class OverlayController {
                                       styleMask: [.borderless, .nonactivatingPanel],
                                       backing: .buffered, defer: false)
         panel.isFloatingPanel = true
-        panel.level = .floating
+        // 跟随横栏当前层级：面板被覆盖时展开面板也要一起被覆盖。
+        panel.level = window?.level ?? .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false

@@ -26,9 +26,11 @@ enum OverlayVisibilityPolicyTests {
             try expectEqual(decision, .keep)
         }
 
-        suite.test("another app window covering the panel hides the overlay") {
+        // 语义变更：遮挡不再等于“收起浮层”。浮层层级跟随面板窗口，
+        // 被别的窗口盖住时应该一起被盖住，而不是被隐藏。
+        suite.test("another app window covering the panel keeps the overlay (covered, not hidden)") {
             let decision = decide([window(111, "Safari", screen), window(panelPID, "Preview", panel)])
-            try expectEqual(decision, .hide(reason: .occluded(owner: "Safari", layer: 0)))
+            try expectEqual(decision, .keep, "遮挡只影响可见性层级，不触发 hide")
         }
 
         suite.test("small non-overlapping window keeps the overlay") {
@@ -54,15 +56,16 @@ enum OverlayVisibilityPolicyTests {
             try expectEqual(decision, .hide(reason: .panelGone))
         }
 
-        suite.test("full screen app hides the overlay") {
+        // 同上：全屏/高层窗口只是盖住面板与浮层，不触发 hide。
+        suite.test("full screen app keeps the overlay (covered, not hidden)") {
             let decision = decide([window(111, "Keynote", screen), window(panelPID, "Preview", panel)])
-            try expectEqual(decision, .hide(reason: .occluded(owner: "Keynote", layer: 0)))
+            try expectEqual(decision, .keep)
         }
 
-        suite.test("higher layer window over the panel hides the overlay") {
+        suite.test("higher layer window over the panel keeps the overlay (covered, not hidden)") {
             let decision = decide([window(111, "Safari palette", screen, layer: 3),
                                    window(panelPID, "Preview", panel)])
-            try expectEqual(decision, .hide(reason: .occluded(owner: "Safari palette", layer: 3)))
+            try expectEqual(decision, .keep)
         }
 
         // 现场取证发现：Dock / 状态栏这类系统层窗口的 CGWindow bounds 是整屏，

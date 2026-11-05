@@ -32,7 +32,7 @@ enum OcclusionProbe {
         let panelPID = app.processIdentifier
         emit("panel pid=\(panelPID) frame=\(frame)")
 
-        let windows = OcclusionMonitor.windowSnapshots()
+        let windows = OverlayZOrderMonitor.windowSnapshots()
         for (index, window) in windows.prefix(10).enumerated() {
             emit("window[\(index)] pid=\(window.pid) owner=\(window.ownerName) "
                 + "layer=\(window.layer) alpha=\(window.alpha) frame=\(window.frame)")
@@ -51,7 +51,7 @@ enum OcclusionProbe {
         }
         let deactivated = OverlayVisibilityPolicy.decide(
             panelFrame: frame, panelPID: panelPID, overlayPID: getpid(),
-            windows: OcclusionMonitor.windowSnapshots())
+            windows: OverlayZOrderMonitor.windowSnapshots())
         emit("case2 frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-") "
             + "decision=\(deactivated.reasonText)  // 期望 keep")
 
@@ -60,14 +60,15 @@ enum OcclusionProbe {
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         let covered = OverlayVisibilityPolicy.decide(
             panelFrame: frame, panelPID: panelPID, overlayPID: getpid(),
-            windows: OcclusionMonitor.windowSnapshots())
-        emit("case3 cover=\(cover) decision=\(covered.reasonText)  // 期望 occluded by GoToFinder")
+            windows: OverlayZOrderMonitor.windowSnapshots())
+        // 语义已改为“遮挡不 hide”：浮层跟面板同层，被覆盖窗口一起盖住。
+        emit("case3 cover=\(cover) decision=\(covered.reasonText)  // 期望 keep（遮挡不再 hide）")
 
         // 覆盖窗口进程 6 秒后自退，等它消失再判定。
         try? await Task.sleep(nanoseconds: 5_500_000_000)
         let restored = OverlayVisibilityPolicy.decide(
             panelFrame: frame, panelPID: panelPID, overlayPID: getpid(),
-            windows: OcclusionMonitor.windowSnapshots())
+            windows: OverlayZOrderMonitor.windowSnapshots())
         emit("case4 cover gone decision=\(restored.reasonText)  // 期望 keep")
 
         _ = CGEventPoster().pressEsc()
