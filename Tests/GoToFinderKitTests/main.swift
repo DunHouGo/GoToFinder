@@ -60,5 +60,6 @@ BarExpansionTriggerTests.register(suite("BarExpansionTrigger"))
 BarExpansionSectionsTests.register(suite("BarExpansionSections"))
 BarInputHitPriorityTests.register(suite("BarInputHitPriority"))
 BarOverlayVisualStyleTests.register(suite("BarOverlayVisualStyle"))
+BarSurfacePartitionTests.register(suite("BarSurfacePartition"))
 
 await runAllSuites()

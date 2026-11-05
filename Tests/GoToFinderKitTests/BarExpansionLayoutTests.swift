@@ -60,6 +60,17 @@ enum BarExpansionLayoutTests {
                                       / BarExpansionLayout.rowHeight)))
         }
 
+        suite.test("multiple section headers are counted when sizing the panel") {
+            let result = BarExpansionLayout.layout(
+                barFrame: CGRect(x: 0, y: 300, width: 600, height: 40),
+                screenFrame: screen, panelFrame: nil, gap: 8,
+                rowCount: 4, sectionCount: 2)
+            let needed = 2 * BarExpansionLayout.headerHeight
+                + 4 * BarExpansionLayout.rowHeight
+            try expectEqual(result.frame.height, needed, accuracy: 0.01,
+                            "两段标题与四行都要放得下，不裁最后一行")
+        }
+
         suite.test("too few rows shrink the panel within 200 to 280 points") {
             let one = BarExpansionLayout.layout(barFrame: CGRect(x: 0, y: 300, width: 600, height: 40),
                                                 screenFrame: screen,

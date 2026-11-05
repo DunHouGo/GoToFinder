@@ -128,10 +128,13 @@ public final class OverlayModel: ObservableObject {
                                                 hasContent: isSearching || !expansionSections.isEmpty)
     }
 
-    /// 二次面板的分段：空闲态 CURRENT → RECENT → FAVORITES → THIS APP；
+    /// 二次面板的分段：空闲态只列 RECENT → THIS APP（固定入口已由横栏承担，避免内容重复）；
     /// 搜索态 Folders → Files。空段由 Kit 省略。
     public var expansionSections: [BarExpansionSection] {
         let grouped = SuggestionGrouping.sections(items)
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return BarExpansionSections.idlePanel(recent: grouped.recent, app: grouped.app)
+        }
         return BarExpansionSections.build(query: query,
                                           recent: grouped.recent,
                                           favorites: grouped.favorites,
@@ -164,20 +167,19 @@ public final class OverlayModel: ObservableObject {
         expansionIndex = (expansionIndex + delta + count) % count
     }
 
-    /// 横栏 chips：当前目录 → FINDER SIDEBAR → 收藏 → 最近 → THIS APP。
+    /// 横栏 chips：只放固定快捷入口——当前目录 → FINDER SIDEBAR → 收藏；
+    /// 最近访问与此 App 交给展开面板，两个表面不再重复同一批内容。
     public var barChipSet: OverlayBarChipSet { barChipSet(limit: barChipLimit) }
 
     /// `limit` 由横栏宽度决定，保证宽度不足时走 `+N` 而不是把 chip 裁掉。
     public func barChipSet(limit: Int) -> OverlayBarChipSet {
         // 用未拉平的分组，过滤交给 `chips`，这样搜索时分组仍按原顺序追加。
         let sections = SuggestionGrouping.sections(items)
-        return OverlayBarLayout.chipSet(currentPath: currentFolderPath,
-                                        favorites: sections.favorites,
-                                        finderSidebar: sections.finderSidebar,
-                                        recent: sections.recent,
-                                        app: sections.app,
-                                        query: query,
-                                        limit: limit)
+        return OverlayBarLayout.shortcutChips(currentPath: currentFolderPath,
+                                              favorites: sections.favorites,
+                                              finderSidebar: sections.finderSidebar,
+                                              query: query,
+                                              limit: limit)
     }
 
     public var barChips: [OverlayBarChip] { barChipSet.visible }

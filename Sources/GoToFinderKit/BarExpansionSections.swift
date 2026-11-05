@@ -21,7 +21,8 @@ public struct BarExpansionSection: Equatable, Sendable {
 }
 
 /// 二次面板的分段规则：
-/// - 空闲态（查询为空）：CURRENT → RECENT → FAVORITES → THIS APP，同路径按更强来源只出现一次；
+/// - 空闲态：横栏已经放了固定入口（当前目录 / 侧边栏卷 / 收藏），面板只列动态历史
+///   RECENT → THIS APP；同路径只出现一次；
 /// - 搜索态：Folders（收藏/App/最近/当前目录里命中的文件夹）→ Files（当前目录一层扫描结果）。
 /// 空段直接省略，不占位。
 public enum BarExpansionSections {
@@ -37,6 +38,28 @@ public enum BarExpansionSections {
         }
         return search(query: trimmed, recent: recent, favorites: favorites,
                       app: app, current: current, files: files)
+    }
+
+    /// 空闲态专用：横栏负责固定入口，面板只补动态历史，避免同一批路径在两处重复。
+    public static func idlePanel(recent: [FolderSuggestion],
+                                 app: [FolderSuggestion]) -> [BarExpansionSection] {
+        var seen: Set<String> = []
+        var sections: [BarExpansionSection] = []
+
+        let recentRows = SuggestionRanking.ordered(recent).filter {
+            seen.insert(PathKey.normalize($0.path)).inserted
+        }
+        if !recentRows.isEmpty {
+            sections.append(BarExpansionSection(kind: .recent,
+                                                rows: recentRows.map(BarResultRow.folder)))
+        }
+
+        let appRows = app.filter { seen.insert(PathKey.normalize($0.path)).inserted }
+        if !appRows.isEmpty {
+            sections.append(BarExpansionSection(kind: .app,
+                                                rows: appRows.map(BarResultRow.folder)))
+        }
+        return sections
     }
 
     private static func idle(recent: [FolderSuggestion], favorites: [FolderSuggestion],

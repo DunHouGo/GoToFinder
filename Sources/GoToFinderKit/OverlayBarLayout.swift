@@ -293,6 +293,18 @@ public enum OverlayBarLayout {
                                  overflow: Array(all.dropFirst(maxVisible)))
     }
 
+    /// 横栏只放固定快捷入口：当前目录 → FINDER SIDEBAR → 收藏。
+    /// 最近访问与此 App 属于动态历史，统一交给展开面板，避免两个表面重复同一批内容。
+    public static func shortcutChips(currentPath: String?,
+                                     favorites: [FolderSuggestion],
+                                     finderSidebar: [FolderSuggestion],
+                                     query: String = "",
+                                     limit: Int = 8) -> OverlayBarChipSet {
+        chipSet(currentPath: currentPath, favorites: favorites,
+                finderSidebar: finderSidebar, recent: [],
+                query: query, limit: limit)
+    }
+
     /// 第一项永远是 panel 当前目录（带“当前”标识），其后按 FINDER SIDEBAR → 收藏 →
     /// 最近 → THIS APP 追加；同路径只保留优先级更高的那一条。
     public static func chips(currentPath: String?,

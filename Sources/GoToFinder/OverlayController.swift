@@ -578,7 +578,8 @@ final class OverlayController {
         let layout = BarExpansionLayout.layout(barFrame: barTL, screenFrame: screenTL,
                                                panelFrame: panelTL,
                                                gap: CGFloat(AppSettings().overlayBarGap),
-                                               rowCount: model.expansionRows.count)
+                                               rowCount: model.expansionRows.count,
+                                               sectionCount: model.expansionSections.count)
         guard layout.frame.height > 1 else {
             hideExpansion(animated: true)
             return

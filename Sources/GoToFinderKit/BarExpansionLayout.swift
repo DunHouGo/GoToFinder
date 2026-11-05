@@ -31,9 +31,11 @@ public enum BarExpansionLayout {
                               screenFrame: CGRect,
                               panelFrame: CGRect?,
                               gap: CGFloat,
-                              rowCount: Int) -> BarExpansionLayoutResult {
+                              rowCount: Int,
+                              sectionCount: Int = 1) -> BarExpansionLayoutResult {
+        let headers = CGFloat(max(sectionCount, 1))
         let desired = min(maxHeight, max(minHeight,
-                                        headerHeight + CGFloat(max(rowCount, 0)) * rowHeight))
+                                        headers * headerHeight + CGFloat(max(rowCount, 0)) * rowHeight))
 
         let panelBelow = panelFrame.map { $0.minY >= barFrame.maxY } ?? false
         let panelAbove = panelFrame.map { $0.maxY <= barFrame.minY } ?? false
@@ -67,7 +69,7 @@ public enum BarExpansionLayout {
         let frame = CGRect(x: barFrame.minX, y: originY, width: barFrame.width, height: height)
         let fitted = frame.intersection(screenFrame).isNull ? frame : frame.intersection(screenFrame)
         let rows = height > 0
-            ? max(1, Int(floor((height - headerHeight) / rowHeight)))
+            ? max(1, Int(floor((height - headers * headerHeight) / rowHeight)))
             : 0
         return BarExpansionLayoutResult(direction: direction, frame: fitted, visibleRows: rows)
     }
