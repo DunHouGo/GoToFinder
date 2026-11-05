@@ -2,7 +2,7 @@
 
 > 日期：2026-11-03
 > 本机：macOS 15.8 (24H23)，Apple Silicon（`swift 6.1.2`）
-> 说明：本文件是过程材料，结论已汇总进 `../outputs/GoToFinder-功能规划.md`。
+> 说明：本文件是过程材料，结论已汇总进 `GoToFinder-功能规划.md`。
 
 ## 1. 证据分级
 

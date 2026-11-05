@@ -193,7 +193,7 @@ PathPal 已验证了本项目的关键技术路径，但它**不读取对话框�
   - `AXRole = AXWindow`
   - `AXSubrole = AXStandardWindow`
   - `AXTitle = Open` / `Save`
-  - **`AXIdentifier = open-panel` / `save-panel`**（本机自建面板实测通过；第三方 App 需在 M0 复验；见 `work/experiments/open2.txt`、`save2.txt`）
+  - **`AXIdentifier = open-panel` / `save-panel`**（本机自建面板实测通过；第三方 App 需在 M0 复验；见 `experiments/open2.txt`、`save2.txt`）
   - `AXPosition` / `AXSize` 可读，用于把浮层贴到对话框旁
 - 未授权 AX 时，面板内容子元素返回 `kAXErrorAPIDisabled (-25211)`（✅ 实测）；同机每个面板对应一个 `com.apple.appkit.xpc.openAndSavePanelService` 实例（✅ 实测），因此内部控件需要跨进程 AX 读取（⚠️ 机制推断）。
 
@@ -866,7 +866,7 @@ final     = score * appBoost * favBoost
 
 **工程阶段现状（2026-11-03）：** M0 的代码与诊断入口已落地（见 §3.8），`--diagnose` 一条命令即可产出 AX 树报告；M0-2 的真实成功率、M0-3 的 S2、M0-5 的版本矩阵仍需授予辅助功能后在真机上执行。
 
-**Spike 交付物：** `work/experiments/` 下的脚本与原始 dump、一页结论（更新本文件 §3.2.3 与风险表）。
+**Spike 交付物：** `experiments/` 下的脚本与原始 dump、一页结论（更新本文件 §3.2.3 与风险表）。
 
 ### Phase 1：MVP
 
@@ -934,10 +934,10 @@ final     = score * appBoost * favBoost
 
 | 实验 | 结果 | 文件 |
 |---|---|---|
-| 打开 NSOpenPanel，dump 自身 AX | `AXIdentifier = open-panel`，`AXTitle = Open`，`AXRole = AXWindow`，`AXSubrole = AXStandardWindow`；`AXSheets` 不支持（-25205）；内容子元素 -25211 | `work/experiments/open2.txt` |
-| 打开 NSSavePanel，dump 自身 AX | `AXIdentifier = save-panel`，`AXTitle = Save`；内容子元素多数 -25211 | `work/experiments/save2.txt` |
+| 打开 NSOpenPanel，dump 自身 AX | `AXIdentifier = open-panel`，`AXTitle = Open`，`AXRole = AXWindow`，`AXSubrole = AXStandardWindow`；`AXSheets` 不支持（-25205）；内容子元素 -25211 | `experiments/open2.txt` |
+| 打开 NSSavePanel，dump 自身 AX | `AXIdentifier = save-panel`，`AXTitle = Save`；内容子元素多数 -25211 | `experiments/save2.txt` |
 | 检查授权 | `AXIsProcessTrusted() = false` | 终端输出 |
-| 进程检查 | 面板对应独立 `com.apple.appkit.xpc.openAndSavePanelService` | `work/experiments/*.txt` |
+| 进程检查 | 面板对应独立 `com.apple.appkit.xpc.openAndSavePanelService` | `experiments/*.txt` |
 | Finder 最近目录 | `defaults read com.apple.finder FXRecentFolders` 可读到 bookmark + name | 终端输出 |
 | sharedfilelist | 未授权 FDA 时 `Operation not permitted` | 终端输出 |
 
@@ -946,7 +946,7 @@ final     = score * appBoost * favBoost
 ## 附录 B：复现实验
 
 ```bash
-cd 2026-11-03/gotofinder-plan/work/experiments
+cd docs/experiments
 swift axdump2.swift open2.txt open
 swift axdump2.swift save2.txt save
 ```

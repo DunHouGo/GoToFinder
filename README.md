@@ -5,7 +5,7 @@ Quickly jump between folders in macOS. 一个菜单栏工具：在任意 App 的
 用户指南：[中文](readme-cn.md) · [English](readme-en.md)
 
 > 完整的产品规划、竞品拆解、权限矩阵与实测记录见
-> [2026-11-03/gotofinder-plan/outputs/GoToFinder-功能规划.md](2026-11-03/gotofinder-plan/outputs/GoToFinder-功能规划.md)。
+> [docs/GoToFinder-功能规划.md](docs/GoToFinder-功能规划.md)。
 
 ## 工程形态
 
@@ -59,6 +59,7 @@ Resources/GoToFinder.entitlements   # automation.apple-events（Finder 路径兜
 Scripts/build_app.sh
 Scripts/watch_finder.sh             # 一键自证 Finder 目录写入
 Tests/GoToFinderKitTests/ # 零依赖测试 runner
+docs/                     # 产品规划、调研笔记、抽样报告、实验脚本（保留原始文件名）
 dist/GoToFinder.app       # 构建产物（不入库）
 ```
 
