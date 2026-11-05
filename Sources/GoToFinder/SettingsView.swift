@@ -62,6 +62,8 @@ struct SettingsView: View {
     /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
     var loadFDAStatus: () -> FDAStatus = { .unknown }
     var onSetShowInDock: (Bool) -> Void
+    /// 写入 UserDefaults 后同步通知 App 层执行 `SettingsChangePlan`，不再依赖隐式通知。
+    var onSettingChanged: (String) -> Void = { _ in }
     var initialTab: SettingsTab = .general
     var initialBehaviorTab: Int = 0
 
@@ -69,6 +71,17 @@ struct SettingsView: View {
 
     private var language: AppLanguage { AppLanguage(rawValue: languageRaw) ?? .system }
     private func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
+
+    /// 所有设置写入都经过这里：先落 UserDefaults，再按 key 触发运行时动作。
+    private func liveBinding<T>(_ key: String, _ binding: Binding<T>) -> Binding<T> {
+        Binding(
+            get: { binding.wrappedValue },
+            set: { newValue in
+                binding.wrappedValue = newValue
+                onSettingChanged(key)
+            }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -112,7 +125,9 @@ struct SettingsView: View {
             refreshHotKeys()
         }
         .sheet(isPresented: $showExclusions) {
-            ExclusionsSheet(language: language, onClose: { showExclusions = false })
+            ExclusionsSheet(language: language,
+                            onClose: { showExclusions = false },
+                            onChange: { onSettingChanged(SettingsChangePlan.exclusionsKey) })
         }
         .sheet(isPresented: $showFavorites) {
             FavoritesSheet(rows: favorites, language: language,
@@ -161,42 +176,54 @@ struct SettingsView: View {
     // MARK: - General
 
     private var generalPage: some View {
-        Form {
-            Section {
-                Picker(t(.language), selection: languageBinding) {
-                    ForEach(AppLanguage.allCases) { value in
-                        Text(value.displayName).tag(value.rawValue)
+        settingsPane {
+            SettingsCard {
+                SettingsRow(t(.language), help: t(.languageHelp)) {
+                    Picker("", selection: languageBinding) {
+                        ForEach(AppLanguage.allCases) { value in
+                            Text(value.displayName).tag(value.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+                settingsDivider
+                SettingsRow(t(.launchAtLogin), help: t(.launchAtLoginHelp)) {
+                    HStack(spacing: 8) {
+                        if LaunchAtLogin.status == .requiresApproval {
+                            Button(t(.openLoginItems)) { LaunchAtLogin.openLoginItemsSettings() }
+                                .controlSize(.small)
+                        }
+                        Text(loginStatusText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Toggle("", isOn: launchBinding)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .accessibilityLabel(t(.launchAtLogin))
                     }
                 }
-                .help(t(.languageHelp))
-
-                Toggle(t(.launchAtLogin), isOn: launchBinding)
-                    .help(t(.launchAtLoginHelp))
-
-                HStack(spacing: 8) {
-                    Text(loginStatusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    if LaunchAtLogin.status == .requiresApproval {
-                        Button(t(.openLoginItems)) { LaunchAtLogin.openLoginItemsSettings() }
-                            .controlSize(.small)
-                    }
+                settingsDivider
+                SettingsRow(t(.showInDock), help: t(.showInDockHelp)) {
+                    Toggle("", isOn: dockBinding)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.showInDock))
                 }
-
-                Toggle(t(.showInDock), isOn: dockBinding)
-                    .help(t(.showInDockHelp))
-
-                Toggle(t(.showFinderSidebar), isOn: $showFinderSidebar)
-                    .help(t(.showFinderSidebarHelp))
-
-                LabeledContent(t(.versionLabel), value: appVersion)
+                settingsDivider
+                SettingsRow(t(.showFinderSidebar), help: t(.showFinderSidebarHelp)) {
+                    Toggle("", isOn: liveBinding("showFinderSidebar", $showFinderSidebar))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.showFinderSidebar))
+                }
+                settingsDivider
+                SettingsRow(t(.versionLabel)) {
+                    Text(appVersion).foregroundStyle(.secondary)
+                }
             }
-        }
-        .formStyle(.grouped)
-        .onChange(of: languageRaw) { _ in
-            NotificationCenter.default.post(name: L10n.didChangeNotification, object: nil)
+            Spacer(minLength: 0)
         }
     }
 
@@ -205,8 +232,7 @@ struct SettingsView: View {
             get: { languageRaw },
             set: { newValue in
                 languageRaw = newValue
-                // 让菜单栏与浮层立即重建；onChange 也会补发一次，重复通知无副作用。
-                NotificationCenter.default.post(name: L10n.didChangeNotification, object: nil)
+                onSettingChanged("appLanguage")
             }
         )
     }
@@ -262,99 +288,148 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .frame(maxWidth: 300)
+            .padding(.top, 8)
 
             if behaviorTab == 0 { jumpPage } else { searchPage }
         }
     }
 
     private var jumpPage: some View {
-        Form {
-            Section {
-                Toggle(t(.autoJump), isOn: $autoJump)
-                    .help(t(.autoJumpHelp))
+        settingsPane {
+            SettingsCard {
+                SettingsRow(t(.autoJump), help: t(.autoJumpHelp)) {
+                    Toggle("", isOn: liveBinding("autoJumpEnabled", $autoJump))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.autoJump))
+                }
                 if autoJump {
-                    Picker(t(.targetPriority), selection: $priorityRaw) {
-                        ForEach(AutoJumpPriority.allCases) { priority in
-                            Text(priorityTitle(priority)).tag(priority.rawValue)
+                    settingsDivider
+                    SettingsRow(t(.targetPriority)) {
+                        Picker("", selection: liveBinding("autoJumpPriority", $priorityRaw)) {
+                            ForEach(AutoJumpPriority.allCases) { priority in
+                                Text(priorityTitle(priority)).tag(priority.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 170)
+                    }
+                    settingsDivider
+                    SettingsRow(L10n.format(.freshnessFormat, language: language, freshnessMinutes),
+                                help: t(.autoJumpHelp)) {
+                        Stepper("", value: liveBinding("autoJumpFreshnessMinutes", $freshnessMinutes),
+                                in: 1...1440, step: 5)
+                            .labelsHidden()
+                            .controlSize(.small)
+                    }
+                }
+                settingsDivider
+                SettingsRow(t(.clickMode)) {
+                    Picker("", selection: liveBinding("overlayClickMode", $clickModeRaw)) {
+                        ForEach(OverlayClickMode.allCases, id: \.rawValue) { mode in
+                            Text(clickModeTitle(mode)).tag(mode.rawValue)
                         }
                     }
-                    Stepper(value: $freshnessMinutes, in: 1...1440, step: 5) {
-                        Text(L10n.format(.freshnessFormat, language: language, freshnessMinutes))
+                    .labelsHidden()
+                    .frame(width: 170)
+                }
+                settingsDivider
+                SettingsRow(t(.overlayPlacement), help: t(.overlayPlacementHelp)) {
+                    Picker("", selection: liveBinding("overlayPlacementMode", $placementModeRaw)) {
+                        ForEach(OverlayPlacementMode.allCases) { mode in
+                            Text(placementModeTitle(mode)).tag(mode.rawValue)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 170)
                 }
-                Picker(t(.clickMode), selection: $clickModeRaw) {
-                    ForEach(OverlayClickMode.allCases, id: \.rawValue) { mode in
-                        Text(clickModeTitle(mode)).tag(mode.rawValue)
-                    }
+                settingsDivider
+                SettingsRow(L10n.format(.overlayBarGapFormat, language: language, overlayBarGap),
+                            help: t(.overlayBarGapHelp)) {
+                    Stepper("", value: liveBinding("overlayBarGap", $overlayBarGap), in: 0...16)
+                        .labelsHidden()
+                        .controlSize(.small)
                 }
-                Picker(t(.overlayPlacement), selection: $placementModeRaw) {
-                    ForEach(OverlayPlacementMode.allCases) { mode in
-                        Text(placementModeTitle(mode)).tag(mode.rawValue)
-                    }
+                settingsDivider
+                SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
+                    Toggle("", isOn: $showAddressBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.addressBar))
                 }
-                .help(t(.overlayPlacementHelp))
-                Stepper(value: $overlayBarGap, in: 0...16) {
-                    Text(L10n.format(.overlayBarGapFormat, language: language, overlayBarGap))
+                settingsDivider
+                SettingsRow(t(.typeToFilter), help: t(.typeToFilterHelp)) {
+                    Toggle("", isOn: $typeToFilterPanel)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.typeToFilter))
                 }
-                .help(t(.overlayBarGapHelp))
-                Toggle(t(.addressBar), isOn: $showAddressBar)
-                    .help(t(.addressBarHelp))
-                Toggle(t(.typeToFilter), isOn: $typeToFilterPanel)
-                    .help(t(.typeToFilterHelp))
             }
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
     }
 
     private var searchPage: some View {
-        Form {
-            Section {
-                Picker(t(.quickSearchHotkey), selection: $quickSearchHotkeyRaw) {
-                    ForEach(QuickSearchHotkey.allCases) { preset in
-                        Text(preset.displayName).tag(preset.rawValue)
+        settingsPane {
+            SettingsCard {
+                SettingsRow(t(.quickSearchHotkey), help: t(.quickSearchHotkeyHelp)) {
+                    HStack(spacing: 8) {
+                        hotkeyStatusText(quickHotKeyStatus)
+                        Picker("", selection: liveBinding("quickSearchHotkey", $quickSearchHotkeyRaw)) {
+                            ForEach(QuickSearchHotkey.allCases) { preset in
+                                Text(preset.displayName).tag(preset.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
                     }
                 }
-                .help(t(.quickSearchHotkeyHelp))
-
-                Text(quickHotKeyStatus)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(quickHotKeyStatus)
-
-                Picker(t(.globalOverlayHotkey), selection: $globalOverlayHotkeyRaw) {
-                    ForEach(GlobalOverlayHotkey.allCases) { preset in
-                        Text(preset.displayName).tag(preset.rawValue)
+                settingsDivider
+                SettingsRow(t(.globalOverlayHotkey), help: t(.globalOverlayHelp)) {
+                    HStack(spacing: 8) {
+                        hotkeyStatusText(overlayHotKeyStatus)
+                        Picker("", selection: liveBinding("globalOverlayHotkey", $globalOverlayHotkeyRaw)) {
+                            ForEach(GlobalOverlayHotkey.allCases) { preset in
+                                Text(preset.displayName).tag(preset.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
                     }
                 }
-                .help(t(.globalOverlayHelp))
-
-                Text(overlayHotKeyStatus)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(overlayHotKeyStatus)
-
-                Toggle(t(.doubleControl), isOn: $quickSearchDoubleControl)
-                    .help(t(.doubleControlHelp))
-
-                HStack(spacing: 12) {
-                    Stepper(value: $quickSearchScanDepth, in: 1...3) {
-                        Text(L10n.format(.scanDepthFormat, language: language, quickSearchScanDepth))
+                settingsDivider
+                SettingsRow(t(.doubleControl), help: t(.doubleControlHelp)) {
+                    Toggle("", isOn: $quickSearchDoubleControl)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.doubleControl))
+                }
+                settingsDivider
+                SettingsRow(L10n.format(.scanDepthFormat, language: language, quickSearchScanDepth),
+                            help: t(.scanDepthHelp)) {
+                    HStack(spacing: 10) {
+                        Stepper("", value: $quickSearchScanDepth, in: 1...3)
+                            .labelsHidden()
+                            .controlSize(.small)
+                        Button(t(.exclusionsButton)) { showExclusions = true }
+                            .controlSize(.small)
+                            .help(t(.exclusionsHelp))
                     }
-                    .help(t(.scanDepthHelp))
-                    Spacer()
-                    Button(t(.exclusionsButton)) { showExclusions = true }
-                        .help(t(.exclusionsHelp))
-                        .controlSize(.small)
                 }
             }
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
+    }
+
+    private func hotkeyStatusText(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: 170, alignment: .trailing)
+            .help(text)
     }
 
     private func priorityTitle(_ priority: AutoJumpPriority) -> String {
@@ -386,87 +461,79 @@ struct SettingsView: View {
     // MARK: - Memory
 
     private var memoryPage: some View {
-        Form {
-            Section {
-                HStack(spacing: 10) {
-                    Text(t(.memoryFavoritesLabel))
-                    Text(favoriteDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button(t(.memoryManageFavorites)) { showFavorites = true }
-                        .controlSize(.small)
-                        .help(t(.memoryFavoritesHelp))
+        settingsPane {
+            SettingsCard {
+                SettingsRow(t(.memoryFavoritesLabel), help: t(.memoryFavoritesHelp)) {
+                    HStack(spacing: 8) {
+                        memoryDetail(favoriteDetail)
+                        Button(t(.memoryManageFavorites)) { showFavorites = true }
+                            .controlSize(.small)
+                    }
                 }
-
-                HStack(spacing: 10) {
-                    Text(t(.memoryRecentLabel))
-                    Text(recentDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button(t(.memoryClear)) { clearMemory(onClearRecent) }
-                        .controlSize(.small)
-                        .disabled((memory?.recentFolders ?? 0) == 0)
-                        .help(t(.memoryRecentHelp))
+                settingsDivider
+                SettingsRow(t(.memoryRecentLabel), help: t(.memoryRecentHelp)) {
+                    HStack(spacing: 8) {
+                        memoryDetail(recentDetail)
+                        Button(t(.memoryClear)) { clearMemory(onClearRecent) }
+                            .controlSize(.small)
+                            .disabled((memory?.recentFolders ?? 0) == 0)
+                    }
                 }
-
-                HStack(spacing: 10) {
-                    Text(t(.memoryAppLabel))
-                    Text(appDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Button(t(.memoryAppsManage)) { showApps = true }
-                        .controlSize(.small)
-                        .help(t(.memoryAppHelp))
-                    Button(t(.memoryClear)) { clearMemory(onClearAppMemory) }
-                        .controlSize(.small)
-                        .disabled((memory?.appMemory ?? 0) == 0)
+                settingsDivider
+                SettingsRow(t(.memoryAppLabel), help: t(.memoryAppHelp)) {
+                    HStack(spacing: 8) {
+                        memoryDetail(appDetail)
+                        Button(t(.memoryAppsManage)) { showApps = true }
+                            .controlSize(.small)
+                        Button(t(.memoryClear)) { clearMemory(onClearAppMemory) }
+                            .controlSize(.small)
+                            .disabled((memory?.appMemory ?? 0) == 0)
+                    }
                 }
-
-                HStack(spacing: 10) {
-                    Text(t(.memoryFinderLabel))
-                    Text(memory?.finderPath.map(abbreviate) ?? t(.memoryNone))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Button(t(.memoryClear)) { clearMemory(onClearFinderMemory) }
-                        .controlSize(.small)
-                        .disabled(memory?.finderPath == nil)
-                        .help(t(.memoryFinderHelp))
+                settingsDivider
+                SettingsRow(t(.memoryFinderLabel), help: t(.memoryFinderHelp)) {
+                    HStack(spacing: 8) {
+                        memoryDetail(memory?.finderPath.map(abbreviate) ?? t(.memoryNone))
+                        Button(t(.memoryClear)) { clearMemory(onClearFinderMemory) }
+                            .controlSize(.small)
+                            .disabled(memory?.finderPath == nil)
+                    }
                 }
             }
-
-            Section {
-                HStack(spacing: 10) {
-                    Picker(t(.memoryRetentionLabel), selection: $retentionDays) {
-                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 7)).tag(7)
-                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 30)).tag(30)
-                        Text(L10n.format(.memoryRetentionDaysFormat, language: language, 90)).tag(90)
-                        Text(t(.memoryRetentionForeverFormat)).tag(0)
-                    }
-                    .pickerStyle(.menu)
-                    Spacer()
-                    Button(t(.memoryPruneNow)) {
-                        onPruneHistory(retentionDays)
-                        memory = loadMemory()
-                        note = t(.memoryPruneDone)
-                    }
-                    .controlSize(.small)
-                    .disabled(retentionDays == 0)
-
-                    Button(t(.memoryExport)) { exportMemory() }
+            SettingsCard {
+                SettingsRow(t(.memoryRetentionLabel)) {
+                    HStack(spacing: 8) {
+                        Picker("", selection: liveBinding("historyRetentionDays", $retentionDays)) {
+                            Text(L10n.format(.memoryRetentionDaysFormat, language: language, 7)).tag(7)
+                            Text(L10n.format(.memoryRetentionDaysFormat, language: language, 30)).tag(30)
+                            Text(L10n.format(.memoryRetentionDaysFormat, language: language, 90)).tag(90)
+                            Text(t(.memoryRetentionForeverFormat)).tag(0)
+                        }
+                        .labelsHidden()
+                        .frame(width: 110)
+                        Button(t(.memoryPruneNow)) {
+                            onPruneHistory(retentionDays)
+                            memory = loadMemory()
+                            note = t(.memoryPruneDone)
+                        }
                         .controlSize(.small)
+                        .disabled(retentionDays == 0)
+                        Button(t(.memoryExport)) { exportMemory() }
+                            .controlSize(.small)
+                    }
                 }
             }
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
+    }
+
+    private func memoryDetail(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: 250, alignment: .trailing)
     }
 
     /// 从 Finder 侧边栏收藏文件导入；解析失败必须给出可读提示。
@@ -519,24 +586,27 @@ struct SettingsView: View {
     // MARK: - Permissions
 
     private var permissionsPage: some View {
-        Form {
-            Section {
+        settingsPane {
+            SettingsCard {
                 permissionRow(title: t(.permissionsAccessibility),
                               detail: t(.permissionsDetailAccessibility),
                               granted: axTrusted,
                               action: { Permissions.requestAccessibilityPrompt() },
                               openSettings: { Permissions.openAccessibilitySettings() })
                     .help(t(.permissionsHelp))
+                settingsDivider
                 permissionRow(title: t(.permissionsInput),
                               detail: t(.permissionsDetailInput),
                               granted: postEventTrusted,
                               action: { _ = Permissions.requestPostEventPrompt() },
                               openSettings: { Permissions.openInputMonitoringSettings() })
                     .help(t(.permissionsHelp))
+                settingsDivider
                 fdaPermissionRow
+                    .padding(.vertical, 2)
             }
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
     }
 
     /// “文件与文件夹访问（可选）”：三态 + 代价/收益，不把可选权限写成必选项。
@@ -618,22 +688,33 @@ struct SettingsView: View {
     // MARK: - Diagnostics
 
     private var diagnosticsPage: some View {
-        Form {
-            Section {
-                Toggle(t(.diagnosticsLogging), isOn: $diagnosticsEnabled)
-                    .help(t(.diagnosticsLoggingHelp))
-                Button(t(.diagnosticsTest)) { onTestPanel() }
-                Button(t(.diagnosticsDiagnose)) { onDiagnose() }
-                Button(t(.diagnosticsLogs)) {
-                    NSWorkspace.shared.open(Diagnostics.shared.logFileURL.deletingLastPathComponent())
+        settingsPane {
+            SettingsCard {
+                SettingsRow(t(.diagnosticsLogging), help: t(.diagnosticsLoggingHelp)) {
+                    Toggle("", isOn: $diagnosticsEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.diagnosticsLogging))
                 }
-                Button(t(.diagnosticsClear), role: .destructive) {
-                    showClearConfirm = true
+                settingsDivider
+                HStack(spacing: 8) {
+                    Button(t(.diagnosticsTest)) { onTestPanel() }
+                    Button(t(.diagnosticsDiagnose)) { onDiagnose() }
+                    Button(t(.diagnosticsLogs)) {
+                        NSWorkspace.shared.open(Diagnostics.shared.logFileURL.deletingLastPathComponent())
+                    }
+                    Button(t(.diagnosticsClear), role: .destructive) {
+                        showClearConfirm = true
+                    }
+                    .help(t(.diagnosticsClearHelp))
+                    Spacer()
                 }
-                .help(t(.diagnosticsClearHelp))
+                .controlSize(.small)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
             }
+            Spacer(minLength: 0)
         }
-        .formStyle(.grouped)
     }
 
     // MARK: - Footer / helpers
@@ -680,12 +761,86 @@ struct SettingsView: View {
         memory = loadMemory()
         note = t(.memoryCleared)
     }
+
+    // MARK: - 紧凑布局
+
+    /// 每页统一的内边距，保证一屏放得下、不滚动。
+    private func settingsPane<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) { content() }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var settingsDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.07))
+            .frame(height: 1)
+            .padding(.leading, 12)
+    }
+}
+
+/// 设置页的分组卡片：替代 grouped Form，让行高与间距可控。
+private struct SettingsCard<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08))
+            )
+    }
+}
+
+/// 一行设置：左侧标签、右侧原生控件，行高与左内边距统一。
+private struct SettingsRow<Control: View>: View {
+    private let label: String
+    private let help: String?
+    private let control: Control
+
+    init(_ label: String, help: String? = nil, @ViewBuilder control: () -> Control) {
+        self.label = label
+        self.help = help
+        self.control = control()
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if let help {
+            row.help(help)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            Text(label).lineLimit(1)
+            Spacer(minLength: 12)
+            control
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 29)
+    }
 }
 
 /// 排除目录与后缀：从 Behavior/Search 拆出来的独立子页，两列并列，默认项一屏可见。
 private struct ExclusionsSheet: View {
     let language: AppLanguage
     let onClose: () -> Void
+    /// 排除规则变化后立刻刷新当前面板候选。
+    var onChange: () -> Void = {}
 
     @State private var excludedFolders: [String] = []
     @State private var excludedExtensions: [String] = []
@@ -799,6 +954,7 @@ private struct ExclusionsSheet: View {
         reload()
         newFolderEntry = ""
         note = L10n.format(.exclusionsAddedFolderFormat, language: language, value)
+        onChange()
     }
 
     private func removeFolder(_ entry: String) {
@@ -806,6 +962,7 @@ private struct ExclusionsSheet: View {
         store.folders = store.folders.filter { $0 != entry }
         reload()
         note = L10n.format(.exclusionsRemovedFolderFormat, language: language, entry)
+        onChange()
     }
 
     private func addExtension() {
@@ -821,6 +978,7 @@ private struct ExclusionsSheet: View {
         reload()
         newExtensionEntry = ""
         note = L10n.format(.exclusionsAddedExtensionFormat, language: language, value)
+        onChange()
     }
 
     private func removeExtension(_ entry: String) {
@@ -828,6 +986,7 @@ private struct ExclusionsSheet: View {
         store.extensions = store.extensions.filter { $0 != entry }
         reload()
         note = L10n.format(.exclusionsRemovedExtensionFormat, language: language, entry)
+        onChange()
     }
 }
 
