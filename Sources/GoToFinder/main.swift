@@ -86,6 +86,18 @@ if arguments.contains("--probe-hotkeys") {
 } else if arguments.contains("--check-permissions") {
     print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
     exit(Permissions.accessibilityTrusted ? 0 : 3)
+} else if arguments.contains("--probe-number-input") {
+    // 设置页数值框的边界行为：非法输入一律回退到上一个有效值，不写坏值。
+    for range in [1...1440, 0...16] {
+        let fallback = range.lowerBound == 0 ? 0 : 30
+        for raw in ["abc", "-5", "99999", ""] {
+            let accepted = NumericInput.parse(raw, in: range)
+            let resolved = NumericInput.resolvedText(raw, in: range, fallback: fallback)
+            print("number input range=\(range.lowerBound)...\(range.upperBound) "
+                + "raw=\"\(raw)\" accepted=\(accepted.map(String.init) ?? "nil") resolved=\(resolved)")
+        }
+    }
+    exit(0)
 } else if arguments.contains("--login-item") {
     let action = argumentValue(for: "--login-item", in: arguments) ?? "status"
     switch action {
