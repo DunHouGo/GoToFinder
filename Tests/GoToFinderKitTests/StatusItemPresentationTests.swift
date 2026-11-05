@@ -4,10 +4,21 @@ import GoToFinderKit
 /// 菜单栏图标呈现：SF Symbol 失效时必须回退到 AppIcon 或文字，且永远不会出现“宽度 0 的空白项”。
 enum StatusItemPresentationTests {
     static func register(_ suite: TestSuite) {
+        suite.test("the menu bar uses the app icon's own mark so the two icons match") {
+            let presentation = StatusItemPresentationPolicy.decide(
+                symbolName: "folder.badge.gearshape",
+                symbolAvailable: true,
+                appGlyphAvailable: true,
+                appIconAvailable: true)
+            try expectEqual(presentation.icon, .appGlyph, "优先用与应用图标同款的字形")
+            try expectEqual(presentation.isTemplate, true, "菜单栏图标仍必须是 template")
+        }
+
         suite.test("invalid symbol falls back to the app icon") {
             let presentation = StatusItemPresentationPolicy.decide(
                 symbolName: "no.such.symbol",
                 symbolAvailable: false,
+                appGlyphAvailable: false,
                 appIconAvailable: true)
             try expectEqual(presentation.icon, .appIcon, "icon")
             try expectEqual(presentation.title, "", "title")
@@ -17,6 +28,7 @@ enum StatusItemPresentationTests {
             let presentation = StatusItemPresentationPolicy.decide(
                 symbolName: "no.such.symbol",
                 symbolAvailable: false,
+                appGlyphAvailable: false,
                 appIconAvailable: false)
             try expectEqual(presentation.icon, .text("GF"), "icon")
             try expectEqual(presentation.title, "GF", "title")
@@ -26,6 +38,7 @@ enum StatusItemPresentationTests {
             let presentation = StatusItemPresentationPolicy.decide(
                 symbolName: "folder",
                 symbolAvailable: true,
+                appGlyphAvailable: false,
                 appIconAvailable: true)
             try expectEqual(presentation.icon, .symbol(name: "folder"), "icon")
             try expectEqual(presentation.isTemplate, true, "template")

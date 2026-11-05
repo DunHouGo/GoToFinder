@@ -3,6 +3,8 @@ import Foundation
 /// 菜单栏图标实际可用的来源。菜单栏里最容易“装了但看不见”的情况是
 /// SF Symbol 取不到、或图像与标题都为空导致宽度塌成 0。
 public enum StatusItemIconChoice: Equatable, Sendable {
+    /// 用应用图标同款字形（文件夹 + 跳转箭头）画出的 template 图，菜单栏与应用图标视觉一致。
+    case appGlyph
     case symbol(name: String)
     case appIcon
     case text(String)
@@ -27,7 +29,11 @@ public enum StatusItemPresentationPolicy {
 
     public static func decide(symbolName: String,
                               symbolAvailable: Bool,
+                              appGlyphAvailable: Bool = false,
                               appIconAvailable: Bool) -> StatusItemPresentation {
+        if appGlyphAvailable {
+            return StatusItemPresentation(icon: .appGlyph, isTemplate: true, title: "")
+        }
         if symbolAvailable {
             return StatusItemPresentation(icon: .symbol(name: symbolName),
                                           isTemplate: true,

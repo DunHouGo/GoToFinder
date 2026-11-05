@@ -146,19 +146,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
-        // 图标三级兜底：SF Symbol → 打包的 AppIcon（18pt template）→ 文字 "GF"。
+        // 图标优先级：应用图标同款字形（文件夹 + 箭头）→ SF Symbol → 打包的 AppIcon → 文字 "GF"。
         // 任一级取不到时都必须保证 status item 有内容，否则宽度塌成 0 就完全看不见。
         let symbolName = "folder.badge.gearshape"
         let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "GoToFinder")
             ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "GoToFinder")
+        let glyphImage = StatusItemGlyph.image()
         let appIconImage = Self.statusItemAppIcon()
         let presentation = StatusItemPresentationPolicy.decide(
             symbolName: symbolName,
             symbolAvailable: symbolImage != nil,
+            appGlyphAvailable: glyphImage != nil,
             appIconAvailable: appIconImage != nil)
 
         let image: NSImage?
         switch presentation.icon {
+        case .appGlyph: image = glyphImage
         case .symbol: image = symbolImage
         case .appIcon: image = appIconImage
         case .text: image = nil
