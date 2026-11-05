@@ -69,3 +69,9 @@ dist/
 *.log
 *.png
 .swiftpm/
+# 探针截图输出目录（OverlayBarProbe 本地生成，仅供展示，不入库）
+artifacts/
+# 本地截图缓存
+.screenshots/
+# 编辑器本地配置
+.vscode/
