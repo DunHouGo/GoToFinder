@@ -294,6 +294,13 @@ final class OverlayController {
         if let expansion = expansionWindow, expansion.isVisible, expansion.level != target {
             expansion.level = target
         }
+        orderExpansionAboveBar()
+    }
+
+    /// 展开面板始终压在横栏之上；两窗几何上不相交，这里只决定跨 App 的叠层。
+    func orderExpansionAboveBar() {
+        guard let window, let expansion = expansionWindow, expansion.isVisible else { return }
+        expansion.order(.above, relativeTo: window.windowNumber)
     }
 
     /// 面板所在 App 在前台：把浮层排到面板窗口正上方。
@@ -717,6 +724,7 @@ final class OverlayController {
                 expansion.animator().alphaValue = 1
             }
         }
+        orderExpansionAboveBar()
         note("expansion show rows=\(model.expansionRows.count) "
             + "direction=\(layout.direction) frame=\(target) visibleRows=\(layout.visibleRows)")
     }
@@ -745,7 +753,11 @@ final class OverlayController {
         host.rowRectsProvider = { [weak self] in self?.model.expansionRowFrames ?? [] }
         host.onRowClick = { [weak self] index in self?.activateExpansionRow(at: index) }
         host.onRowHover = { [weak self] index in
-            if self?.model.hoveredExpansionIndex != index { self?.model.hoveredExpansionIndex = index }
+            guard let self, self.model.hoveredExpansionIndex != index else { return }
+            // 鼠标第一次进入展开面板时把它重新抬到横栏之上，不等 150ms 轮询。
+            let entering = self.model.hoveredExpansionIndex == nil
+            self.model.hoveredExpansionIndex = index
+            if entering { self.orderExpansionAboveBar() }
         }
         panel.acceptsMouseMovedEvents = true
         let hosting = NSHostingView(rootView: BarExpansionView(model: model))
@@ -797,6 +809,8 @@ final class OverlayController {
         guard rows.indices.contains(index) else { return }
         model.expansionIndex = index
         model.focusedElement = .expansionRow(index)
+        // 点击展开行时顺手把二次面板重新抬到横栏之上，不等 150ms 轮询。
+        orderExpansionAboveBar()
         note("mouse: expansion row=\(index) name=\(rows[index].name)")
         activateExpansion(rows[index])
     }

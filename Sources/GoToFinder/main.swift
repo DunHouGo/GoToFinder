@@ -41,6 +41,11 @@ if arguments.contains("--probe-hotkeys") {
                             focusInput: arguments.contains("--focus"),
                             liveData: arguments.contains("--live"))
     }
+} else if arguments.contains("--probe-expansion-zorder") {
+    MainActor.assumeIsolated {
+        ExpansionZOrderProbe.run(seconds: Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 10,
+                                 shotPrefix: argumentValue(for: "--shot", in: arguments))
+    }
 } else if arguments.contains("--probe-focus-chain") {
     MainActor.assumeIsolated {
         OverlayFocusProbe.run(useSyntheticKeys: arguments.contains("--synthetic"),
@@ -216,14 +221,17 @@ if arguments.contains("--probe-hotkeys") {
 } else if arguments.contains("--zorder-cover-window") {
     let raw = argumentValue(for: "--zorder-cover-window", in: arguments) ?? ""
     let parts = raw.split(separator: ",").compactMap { Double($0) }
-    guard parts.count == 6 else {
-        print("usage: GoToFinder --zorder-cover-window x,y,w,h,level,seconds")
+    guard parts.count >= 6 else {
+        print("usage: GoToFinder --zorder-cover-window x,y,w,h,level,seconds[,aboveWindow][,activate]")
         exit(2)
     }
+    let above = parts.count > 6 ? Int(parts[6]) : nil
+    let activate = parts.count > 7 ? parts[7] != 0 : true
     MainActor.assumeIsolated {
         OverlayZOrderProbe.coverWindow(frame: CGRect(x: parts[0], y: parts[1],
                                                      width: parts[2], height: parts[3]),
-                                      level: Int(parts[4]), seconds: parts[5])
+                                      level: Int(parts[4]), seconds: parts[5],
+                                      above: above, activate: activate)
     }
 } else if arguments.contains("--probe-occlusion") {
     let application = NSApplication.shared

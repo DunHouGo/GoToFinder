@@ -157,6 +157,12 @@ enum OverlayZOrderProbe {
 
     /// 子进程：在指定区域铺一个与面板同层的窗口，并把自己激活成前台 App。
     static func coverWindow(frame: CGRect, level: Int, seconds: Double) -> Never {
+        coverWindow(frame: frame, level: level, seconds: seconds, above: nil, activate: true)
+    }
+
+    /// `above` 非空时把窗口排到该窗口正上方（不激活自己），用来模拟“同一个 App 的文档窗”。
+    static func coverWindow(frame: CGRect, level: Int, seconds: Double,
+                            above: Int?, activate: Bool) -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless],
@@ -165,10 +171,18 @@ enum OverlayZOrderProbe {
         window.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.9)
         window.isOpaque = false
         window.hasShadow = false
-        window.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
+        if let above, above > 0 {
+            // 只插进窗口栈，不抢 front，避免把“面板 App 在前台”的判定改成别的 App。
+            window.order(.above, relativeTo: above)
+        } else {
+            window.orderFrontRegardless()
+        }
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         print("cover window pid=\(getpid()) number=\(window.windowNumber) "
-            + "frame=\(frame) level=\(level) "
+            + "frame=\(frame) level=\(level) above=\(above.map(String.init) ?? "-") "
+            + "activate=\(activate) "
             + "frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-")")
         fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }

@@ -84,13 +84,34 @@ final class OverlayZOrderMonitor {
         case .abovePanel, .sameLevelRestack:
             pending = nil
             alignLevel(decision.level, window: window)
+            let barIndex = onScreen.firstIndex(where: { $0.windowNumber == window.windowNumber })
+            let expansion = overlay?.expansionWindow
+            let expansionVisible = expansion?.isVisible ?? false
+            let expansionIndex = expansion.flatMap { window in
+                onScreen.firstIndex(where: { $0.windowNumber == window.windowNumber })
+            }
+            // 组内顺序：展开窗必须在横栏之上。别的 App 在前台时也成立（只是整组仍在该 App 之下），
+            // 否则展开窗被面板/文档窗压住、横栏却还在最上面，就会出现交叉覆盖。
+            if expansionVisible, let barIndex, (expansionIndex ?? Int.max) >= barIndex {
+                overlay?.orderExpansionAboveBar()
+                Diagnostics.shared.log("zorder expansion restacked above bar "
+                    + "bar=\(barIndex) exp=\(expansionIndex.map(String.init) ?? "-")")
+            }
             guard case .abovePanel = decision.order else { return }
-            // 只有浮层已经不在面板上方时才重排，避免每 150ms 打扰窗口栈。
+            // 横栏与展开面板都已在面板上方才收手；只看横栏会漏掉展开窗掉队的情况。
             let panelIndex = onScreenPanel.flatMap { panel in
                 onScreen.firstIndex(where: { $0.windowNumber == panel.windowNumber })
             }
-            let overlayIndex = onScreen.firstIndex(where: { $0.windowNumber == window.windowNumber })
-            if let panelIndex, let overlayIndex, overlayIndex < panelIndex { return }
+            // 横栏已就位时只修组内顺序（上面已处理），不再把横栏重插到面板正上方：
+            // 那样会让夹在横栏和面板之间的文档窗跑到横栏前面，反而压住展开面板。
+            if let barIndex, let panelIndex, barIndex < panelIndex {
+                return
+            }
+            if OverlayWindowStack.isStacked(expansion: expansionIndex, bar: barIndex,
+                                            panel: panelIndex,
+                                            expansionVisible: expansionVisible) {
+                return
+            }
             overlay?.orderOverlayAbovePanel(relativeTo: onScreenPanel?.windowNumber)
             Diagnostics.shared.log("zorder restack overlay above panel pid=\(panelPID) "
                 + "panelNumber=\(onScreenPanel?.windowNumber ?? -1) "
