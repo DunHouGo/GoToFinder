@@ -104,8 +104,9 @@ struct SettingsView: View {
             }
             .padding(.top, 6)
 
-            Divider()
-            footerNote
+            if let note {
+                footerNote(note)
+            }
         }
         .frame(width: 660, height: 360)
         .onAppear {
@@ -481,7 +482,7 @@ struct SettingsView: View {
                 SettingsRow(t(.memoryRecentLabel), help: t(.memoryRecentHelp)) {
                     HStack(spacing: 8) {
                         memoryDetail(recentDetail)
-                        Button(t(.memoryClear)) { clearMemory(onClearRecent) }
+                        Button(t(.memoryClear), role: .destructive) { clearMemory(onClearRecent) }
                             .controlSize(.small)
                             .disabled((memory?.recentFolders ?? 0) == 0)
                     }
@@ -492,7 +493,7 @@ struct SettingsView: View {
                         memoryDetail(appDetail)
                         Button(t(.memoryAppsManage)) { showApps = true }
                             .controlSize(.small)
-                        Button(t(.memoryClear)) { clearMemory(onClearAppMemory) }
+                        Button(t(.memoryClear), role: .destructive) { clearMemory(onClearAppMemory) }
                             .controlSize(.small)
                             .disabled((memory?.appMemory ?? 0) == 0)
                     }
@@ -501,7 +502,7 @@ struct SettingsView: View {
                 SettingsRow(t(.memoryFinderLabel), help: t(.memoryFinderHelp)) {
                     HStack(spacing: 8) {
                         memoryDetail(memory?.finderPath.map(abbreviate) ?? t(.memoryNone))
-                        Button(t(.memoryClear)) { clearMemory(onClearFinderMemory) }
+                        Button(t(.memoryClear), role: .destructive) { clearMemory(onClearFinderMemory) }
                             .controlSize(.small)
                             .disabled(memory?.finderPath == nil)
                     }
@@ -652,7 +653,9 @@ struct SettingsView: View {
             Spacer(minLength: 8)
             HStack(spacing: 6) {
                 if let request {
+                    // 每页只有一个主操作：未授权时「请求权限」用默认按钮样式，其余保持次级。
                     Button(t(.permissionsRequest)) { request() }
+                        .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                 }
                 if let settings {
@@ -701,19 +704,18 @@ struct SettingsView: View {
 
     // MARK: - Footer / helpers
 
-    private var footerNote: some View {
+    /// Settings 窗口没有系统底栏：提示只在产生反馈时出现，且不再用 Divider 切成工具栏。
+    private func footerNote(_ note: String) -> some View {
         HStack(spacing: 6) {
-            if let note {
-                Image(systemName: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(note)
-            }
+            Image(systemName: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(note)
             Spacer()
         }
         .frame(height: 26)
@@ -774,13 +776,10 @@ private struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content }
             .padding(.vertical, 3)
+            // macOS 设置的分组卡片是「无边框圆角块」，靠底色与间距分组，不再加一圈描边。
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08))
             )
     }
 }
