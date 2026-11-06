@@ -130,7 +130,8 @@ public struct OverlayBarCornerRadii: Equatable, Sendable {
 /// chip 视觉与几何的唯一来源；App 层只读 token 渲染，不在视图里另写一套颜色。
 public enum OverlayChipStyle {
     public static let hoverFadeDuration: TimeInterval = 0.12
-    public static let minHitHeight: CGFloat = 24
+    /// HIG：macOS 默认控件 28pt，所有可点 chip 都不得低于它。
+    public static let minHitHeight: CGFloat = OverlayMetrics.minimumHitTarget
     public static let horizontalPadding: CGFloat = 8
     public static let verticalPadding: CGFloat = 4
     public static let cornerRadius: CGFloat = 6
@@ -251,10 +252,11 @@ public enum OverlayBarLayout {
     }
 
     /// 按可用宽度估算能放几个 chip：App 徽标 / 搜索框 / 快捷键 / 两个按钮与间距先扣掉，
-    /// 剩下的宽度按单个 chip 约 88pt 计算。宽度不足时至少保留当前目录，其余进 `+N`。
+    /// 剩下的宽度按单个 chip 约 104pt 计算（13pt 正文 + 11pt“当前”徽标 + 图标与内边距）。
+    /// 宽度不足时至少保留当前目录，其余进 `+N`。
     public static func chipLimit(availableWidth: CGFloat) -> Int {
         let reserved: CGFloat = 132 + 80 + 44 + 40 + 48
-        let perChip: CGFloat = 88
+        let perChip: CGFloat = 104
         return max(1, Int((availableWidth - reserved) / perChip))
     }
 
@@ -265,16 +267,20 @@ public enum OverlayBarLayout {
 
     /// 没有当前目录时不提供 Pin / Copy；`Set as default` 只在有面板且尚未设为默认时出现。
     public static func menuActions(context: OverlayBarMenuContext) -> [OverlayBarMenuAction] {
-        var actions: [OverlayBarMenuAction] = [.settings]
+        menuGroups(context: context).flatMap { $0 }
+    }
+
+    /// 分组顺序：对象操作 → 路径工具 → 窗口命令（设置、关闭），组间插入分隔线。
+    public static func menuGroups(context: OverlayBarMenuContext) -> [[OverlayBarMenuAction]] {
+        var organize: [OverlayBarMenuAction] = []
         if context.hasCurrentPath {
-            actions.append(context.isFavorite ? .unpinCurrentFolder : .pinCurrentFolder)
+            organize.append(context.isFavorite ? .unpinCurrentFolder : .pinCurrentFolder)
             if context.hasPanel, !context.isDefaultForApp {
-                actions.append(.setCurrentAsDefault)
+                organize.append(.setCurrentAsDefault)
             }
-            actions.append(.copyPath)
         }
-        actions.append(.closeOverlay)
-        return actions
+        let pathTools: [OverlayBarMenuAction] = context.hasCurrentPath ? [.copyPath] : []
+        return [organize, pathTools, [.settings, .closeOverlay]].filter { !$0.isEmpty }
     }
 
     /// 按优先级生成完整 chip 列表；同路径只保留第一次出现，`query` 只过滤非当前 chip。

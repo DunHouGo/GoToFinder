@@ -546,6 +546,26 @@ public struct OverlayView: View {
     @State private var languageTick = 0
     /// 每次按键的短促强调：背景变亮 80ms，让输入有即时反馈。
     @State private var queryPulse = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 表面 token：深色外观沿用深灰 HUD，浅色外观翻成浅色玻璃。
+    private var surface: OverlaySurfaceTokens {
+        OverlaySurfaceStyle.tokens(tone: colorScheme == .dark ? .dark : .light,
+                                   increaseContrast: colorSchemeContrast == .increased)
+    }
+
+    /// 浮层窗口恒为非 key（`canBecomeKey = false`），选中态因此只能用中性色。
+    private var chrome: OverlayChromeTokens {
+        OverlayWindowChrome.tokens(isKey: false,
+                                   increaseContrast: colorSchemeContrast == .increased)
+    }
+
+    /// 文字/图标基色随表面反转。
+    private var ink: Color { surface.ink == .light ? .white : .black }
+
+    private var animationScale: Double { reduceMotion ? 0 : 1 }
 
     private func t(_ key: L10nKey) -> String {
         _ = languageTick
@@ -606,10 +626,12 @@ public struct OverlayView: View {
         }
         .frame(width: 320, height: 348)
         .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
+                                    style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
+                             style: .continuous)
+                .strokeBorder(Color.primary.opacity(chrome.surfaceBorderOpacity), lineWidth: 0.5)
         )
         .shadow(color: Color.black.opacity(0.16), radius: 10, y: 4)
     }
@@ -621,12 +643,12 @@ public struct OverlayView: View {
         RoundedRectangle(cornerRadius: BarOverlayVisualStyle.barCornerRadius, style: .continuous)
     }
 
-    /// 参考图的深色表面：先模糊，再压一层近黑底，最后叠很轻的白，得到深灰卡片。
+    /// 深色外观：模糊 + 近黑底 + 轻白；浅色外观：模糊 + 轻黑底 + 高白，文字同步转深色。
     private var barSurface: some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(Color.black.opacity(0.58))
-            Rectangle().fill(Color.white.opacity(BarOverlayVisualStyle.barFillWhite))
+            Rectangle().fill(Color.black.opacity(surface.scrimBlack))
+            Rectangle().fill(Color.white.opacity(surface.fillWhite))
         }
     }
 
@@ -652,24 +674,24 @@ public struct OverlayView: View {
         .background(barSurface)
         .clipShape(barCornerShape)
         .overlay(barCornerShape.strokeBorder(
-            Color.white.opacity(BarOverlayVisualStyle.surfaceBorderOpacity), lineWidth: 1))
+            ink.opacity(surface.borderOpacity), lineWidth: 1))
         .shadow(color: Color.black.opacity(0.28), radius: 10, y: 4)
     }
 
     /// 横栏最左侧的 App 徽标：白字首字母 + 圆角方块，对应参考图里搜索框左边的方块图标。
     private var barAppBadge: some View {
         Text(BarOverlayVisualStyle.appBadgeInitial(name: barAppName))
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.92))
+            .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
+            .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
             .frame(width: BarOverlayVisualStyle.appBadgeSize,
                    height: BarOverlayVisualStyle.appBadgeSize)
-            .background(Color.white.opacity(0.14),
+            .background(ink.opacity(0.14),
                         in: RoundedRectangle(cornerRadius: BarOverlayVisualStyle.appBadgeCornerRadius,
                                              style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: BarOverlayVisualStyle.appBadgeCornerRadius,
                                  style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+                    .strokeBorder(ink.opacity(chrome.surfaceBorderOpacity), lineWidth: 0.5)
             )
             .help(barAppName ?? "GoToFinder")
     }
@@ -692,20 +714,20 @@ public struct OverlayView: View {
             measureTextWidth: { Self.textWidth($0, weight: model.query.isEmpty ? .regular : .medium) })
         return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.50))
+                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .medium))
+                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
             ZStack(alignment: .leading) {
                 if caret.showsPlaceholder {
                     Text(caret.placeholder)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.white.opacity(0.38))
+                        .font(.system(size: OverlayTypography.size(for: .body)))
+                        .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
                         .lineLimit(1)
                         .padding(.leading, caret.placeholderX)
                 }
                 if !model.query.isEmpty {
                     Text(model.query)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.92))
+                        .font(.system(size: OverlayTypography.size(for: .body), weight: .medium))
+                        .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.leading, BarInputCaretModel.horizontalPadding)
@@ -714,7 +736,7 @@ public struct OverlayView: View {
                     TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
                         let elapsed = context.date.timeIntervalSince1970
                         RoundedRectangle(cornerRadius: 0.8)
-                            .fill(Color.white.opacity(0.85))
+                            .fill(ink.opacity(0.85))
                             .frame(width: BarInputCaretModel.caretWidth, height: 12)
                             .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.35)
                     }
@@ -725,18 +747,20 @@ public struct OverlayView: View {
             .clipped()
         }
         .padding(.horizontal, 8)
-        .frame(width: 190, height: 26, alignment: .leading)
-        // 参考图里输入区平时没有药丸/边框，只有真正聚焦时浮出一层很轻的白底。
+        .frame(width: 190, height: OverlayMetrics.minimumHitTarget, alignment: .leading)
+        // 参考图里输入区平时没有药丸/边框，只有真正聚焦时浮出一层很轻的底。
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.white.opacity(queryPulse ? 0.10 : (model.inputFocused ? 0.06 : 0)))
+                .fill(ink.opacity(queryPulse ? 0.10 : (model.inputFocused ? 0.06 : 0)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.white.opacity(model.inputFocused ? 0.10 : 0), lineWidth: 0.5)
+                .strokeBorder(ink.opacity(model.inputFocused ? 0.10 : 0), lineWidth: 0.5)
         )
-        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.inputFocused)
-        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration), value: model.query)
+        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration * animationScale),
+                   value: model.inputFocused)
+        .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration * animationScale),
+                   value: model.query)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -755,7 +779,7 @@ public struct OverlayView: View {
     /// 与 SwiftUI `Text` 同一字体测量排版宽度，光标不写死坐标。
     private static func textWidth(_ text: String,
                                   weight: NSFont.Weight) -> Double {
-        let font = NSFont.systemFont(ofSize: 11.5, weight: weight)
+        let font = NSFont.systemFont(ofSize: OverlayTypography.bodySize, weight: weight)
         return Double((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
@@ -763,11 +787,12 @@ public struct OverlayView: View {
     private var barShortcutHint: some View {
         HStack(spacing: 6) {
             Text(t(.overlayBarShortcutLabel))
-                .font(.system(size: 10))
-                .foregroundStyle(Color.white.opacity(0.38))
+                .font(.system(size: OverlayTypography.size(for: .caption)))
+                .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
             Text(OverlayBarLayout.shortcutHint)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(Color.white.opacity(0.55))
+                .font(.system(size: OverlayTypography.size(for: .caption), weight: .medium,
+                              design: .monospaced))
+                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
         }
         .fixedSize()
     }
@@ -780,7 +805,7 @@ public struct OverlayView: View {
                 // 参考图里当前项之后有一根竖分隔线，把“当前”与其它位置隔开。
                 if chip.isCurrent, offset + 1 < set.visible.count {
                     Rectangle()
-                        .fill(Color.white.opacity(BarOverlayVisualStyle.dividerOpacity))
+                        .fill(ink.opacity(chrome.dividerOpacity))
                         .frame(width: 1, height: 16)
                         .padding(.horizontal, 2)
                 }
@@ -801,9 +826,13 @@ public struct OverlayView: View {
                                             isSelected: isSelected)
         let presentation = BarOverlayVisualStyle.chipPresentation(isCurrent: chip.isCurrent)
         // 当前项有一层静态浅底，其余 chip 只有 hover/按下/键盘选中时才出现底色。
+        // 选中态用中性 token：浮层窗口不是 key window，不能用强调色假装焦点。
         let fill = max(presentation.showsCurrentLabel
                        ? BarOverlayVisualStyle.currentChipFillOpacity : 0,
-                       BarOverlayVisualStyle.chipFillOpacity(visual))
+                       visual == .selected ? chrome.selectionFillOpacity
+                                           : BarOverlayVisualStyle.chipFillOpacity(visual))
+        let borderOpacity = visual == .selected ? chrome.selectionBorderOpacity
+                                                : BarOverlayVisualStyle.chipBorderOpacity(visual)
         return HStack(spacing: 5) {
             if presentation.showsStatusDot {
                 Circle()
@@ -811,32 +840,38 @@ public struct OverlayView: View {
                     .frame(width: 6, height: 6)
             } else {
                 Image(systemName: barChipIcon(chip.kind))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.96, green: 0.74, blue: 0.30))
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(Color.orange)
             }
             Text(chip.title)
-                .font(.system(size: 11.5, weight: chip.isCurrent ? .medium : .regular))
-                .foregroundStyle(Color.white.opacity(chip.isCurrent ? 0.92 : 0.82))
+                .font(.system(size: OverlayTypography.size(for: .body),
+                              weight: chip.isCurrent ? .medium : .regular))
+                .foregroundStyle(ink.opacity(chip.isCurrent ? surface.primaryTextOpacity
+                                                            : surface.secondaryTextOpacity))
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                // 宽度不足时截断目录名，而不是让“当前”徽标被裁掉。
+                .truncationMode(.tail)
             if presentation.showsCurrentLabel {
                 Text(t(.overlayBarCurrent))
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Color.white.opacity(0.42))
+                    .font(.system(size: OverlayTypography.size(for: .caption)))
+                    .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
+                    .fixedSize()
+                    .layoutPriority(1)
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, 8)
         .frame(minHeight: OverlayChipStyle.minHitHeight)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.white.opacity(fill))
+                .fill(ink.opacity(fill))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color.white.opacity(BarOverlayVisualStyle.chipBorderOpacity(visual)),
-                              lineWidth: 0.5)
+                .strokeBorder(ink.opacity(borderOpacity),
+                              lineWidth: visual == .selected ? 1 : 0.5)
         )
-        .animation(.easeOut(duration: OverlayChipStyle.hoverFadeDuration), value: isHovered)
+        .animation(.easeOut(duration: OverlayChipStyle.hoverFadeDuration * animationScale),
+                   value: isHovered)
         .contentShape(RoundedRectangle(cornerRadius: 6))
         .onHover { hovering in
             hoveredChipID = hovering ? chip.id : nil
@@ -856,6 +891,11 @@ public struct OverlayView: View {
             }
         )
         .help(chip.path)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(chip.isCurrent
+                                 ? "\(chip.title), \(t(.overlayBarCurrent))"
+                                 : chip.title))
+        .accessibilityValue(Text(abbreviated(chip.path)))
     }
 
     /// 参考图里磁盘/卷用磁盘图标，其余都是黄色文件夹；当前项用绿点替代图标。
@@ -872,10 +912,14 @@ public struct OverlayView: View {
         let context = model.barMenuContext
         let item = model.jumpItem(forOverlayID: chip.id) ?? model.currentFolderSuggestion()
         if let item {
-            let actions = OverlayContextMenu.actions(for: item, context: context)
-            ForEach(actions, id: \.self) { action in
-                Button(action.title(language: L10n.currentLanguage(), appName: context.appName)) {
-                    perform(action, item: item, context: context)
+            let groups = OverlayContextMenu.groups(for: item, context: context)
+            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                if index > 0 { Divider() }
+                ForEach(group, id: \.self) { action in
+                    Button(action.title(language: L10n.currentLanguage(),
+                                        appName: context.appName)) {
+                        perform(action, item: item, context: context)
+                    }
                 }
             }
         }
@@ -901,14 +945,16 @@ public struct OverlayView: View {
 
     private func barOverflowButton(count: Int) -> some View {
         Text("+\(count)")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.55))
-            .padding(.horizontal, 7)
-            .frame(minHeight: OverlayChipStyle.minHitHeight)
-            .background(Color.white.opacity(0.06),
+            .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+            .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+            .padding(.horizontal, 8)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(ink.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
+            .accessibilityLabel(Text(t(.overlayBarMore)))
+            .accessibilityValue(Text("\(count)"))
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -921,11 +967,13 @@ public struct OverlayView: View {
 
     private var barGearButton: some View {
         Image(systemName: "gearshape.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.50))
-            .frame(width: 18, height: 18)
+            .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+            .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+            .frame(width: OverlayMetrics.minimumHitTarget,
+                   height: OverlayMetrics.minimumHitTarget)
             .contentShape(Rectangle())
             .help(t(.menuSettings))
+            .accessibilityLabel(Text(t(.menuSettings)))
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -938,11 +986,13 @@ public struct OverlayView: View {
 
     private var barMenuButton: some View {
         Image(systemName: "ellipsis")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.50))
-            .frame(width: 16, height: 18)
+            .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+            .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+            .frame(width: OverlayMetrics.minimumHitTarget,
+                   height: OverlayMetrics.minimumHitTarget)
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
+            .accessibilityLabel(Text(t(.overlayBarMore)))
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -981,12 +1031,12 @@ public struct OverlayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if model.isSearching {
-                        section("RESULTS", items: sections.favorites)
+                        section(t(.overlaySectionResults), items: sections.favorites)
                     } else {
-                        section("FINDER SIDEBAR", items: sections.finderSidebar)
-                        section("FAVORITES", items: sections.favorites)
-                        section("THIS APP", items: sections.app)
-                        section("RECENT", items: sections.recent)
+                        section(t(.overlaySectionFinderSidebar), items: sections.finderSidebar)
+                        section(t(.overlaySectionFavorites), items: sections.favorites)
+                        section(t(.overlaySectionApp), items: sections.app)
+                        section(t(.overlaySectionRecent), items: sections.recent)
                     }
                 }
                 .padding(.horizontal, 9)
@@ -1002,33 +1052,34 @@ public struct OverlayView: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5)
+        Rectangle().fill(Color.primary.opacity(chrome.dividerOpacity)).frame(height: 0.5)
     }
 
     private var header: some View {
         HStack(spacing: 7) {
             Image(systemName: "folder.fill")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                 .foregroundStyle(.secondary)
             Text(headerTitle)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                 .lineLimit(1)
             Text("\(model.visibleItems.count)")
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: OverlayTypography.size(for: .secondary), design: .monospaced))
                 .foregroundStyle(.tertiary)
             Spacer()
             if model.isSearching {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 9))
+                        .font(.system(size: OverlayTypography.size(for: .secondary)))
                     Text(model.query)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      design: .monospaced))
                         .lineLimit(1)
                     Button {
                         model.clearQuery()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 9))
+                            .font(.system(size: OverlayTypography.size(for: .secondary)))
                     }
                     .buttonStyle(.borderless)
                 }
@@ -1039,8 +1090,7 @@ public struct OverlayView: View {
             }
             if let kind = model.panel?.kind {
                 Text(kind.displayName)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .tracking(0.6)
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color.accentColor.opacity(0.14), in: Capsule())
@@ -1049,7 +1099,7 @@ public struct OverlayView: View {
             gearButton
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, 6)
     }
 
     private var headerTitle: String {
@@ -1064,13 +1114,15 @@ public struct OverlayView: View {
             model.onOpenSettings?()
         } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 18, height: 18)
+                .frame(width: OverlayMetrics.minimumHitTarget,
+                       height: OverlayMetrics.minimumHitTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .help(t(.menuSettings))
+        .accessibilityLabel(Text(t(.menuSettings)))
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -1086,9 +1138,9 @@ public struct OverlayView: View {
             ProgressView()
                 .controlSize(.small)
             Text(t(.overlayLoading))
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: OverlayTypography.size(for: .body), weight: .medium))
             Text(t(.overlayLoadingSubtitle))
-                .font(.system(size: 10.5))
+                .font(.system(size: OverlayTypography.size(for: .secondary)))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -1104,16 +1156,16 @@ public struct OverlayView: View {
             Text(model.isSearching
                  ? L10n.format(.overlayEmptySearchFormat, model.query)
                  : t(.overlayEmptyNoApp))
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: OverlayTypography.size(for: .body), weight: .medium))
                 .multilineTextAlignment(.center)
             Text(model.isSearching ? t(.overlayEmptyHintSearch) : t(.overlayEmptyHintNoHistory))
-                .font(.system(size: 10.5))
+                .font(.system(size: OverlayTypography.size(for: .secondary)))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if model.isSearching {
                 Button(t(.overlayClearFilter)) { model.clearQuery() }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
             }
         }
         .padding(.horizontal, 24)
@@ -1126,7 +1178,7 @@ public struct OverlayView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.system(size: 10.5))
+                .font(.system(size: OverlayTypography.size(for: .secondary)))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1144,15 +1196,16 @@ public struct OverlayView: View {
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t(.overlayIneffective))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                     .foregroundStyle(.red)
                 Text(info.message)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                 if let path = info.path {
                     Text(path)
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      design: .monospaced))
                         .foregroundStyle(.tertiary)
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -1163,12 +1216,13 @@ public struct OverlayView: View {
                 if OverlayStateMachine.retryPath(for: info) != nil {
                     Button(t(.overlayRetry)) { model.retry() }
                         .buttonStyle(.borderless)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      weight: .semibold))
                 }
                 if let path = info.path {
                     Button(t(.overlayCopyPath)) { model.onCopyPath?(path) }
                         .buttonStyle(.borderless)
-                        .font(.system(size: 10))
+                        .font(.system(size: OverlayTypography.size(for: .secondary)))
                 }
             }
         }
@@ -1189,14 +1243,15 @@ public struct OverlayView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.system(size: 9, weight: .semibold))
-                        .tracking(1.1)
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      weight: .semibold))
                         .foregroundStyle(.secondary)
                     Rectangle()
-                        .fill(Color.primary.opacity(0.08))
+                        .fill(Color.primary.opacity(chrome.dividerOpacity))
                         .frame(height: 0.5)
                     Text("\(items.count)")
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      design: .monospaced))
                         .foregroundStyle(.tertiary)
                 }
                 ForEach(items) { item in
@@ -1229,7 +1284,7 @@ public struct OverlayView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(item.displayName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                         .lineLimit(1)
                         .foregroundStyle(item.isMissing ? AnyShapeStyle(.secondary)
                                           : AnyShapeStyle(.primary))
@@ -1239,7 +1294,7 @@ public struct OverlayView: View {
                     }
                 }
                 Text(item.isMissing ? t(.overlayMissingFolder) : abbreviated(item.path))
-                    .font(.system(size: 10.5))
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
                     .foregroundStyle(item.isMissing ? AnyShapeStyle(.tertiary)
                                       : AnyShapeStyle(.secondary))
                     .lineLimit(1)
@@ -1248,32 +1303,35 @@ public struct OverlayView: View {
             Spacer(minLength: 0)
             if !item.isMissing {
                 Text(relative(item.lastVisited))
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: OverlayTypography.size(for: .secondary), design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
         }
         .padding(.horizontal, 7)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
+        .frame(minHeight: OverlayMetrics.minimumHitTarget)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(rowBackground(selected: selected, hovered: hovered, pressed: pressed))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor.opacity(0.35) : Color.clear,
-                              lineWidth: 0.75)
+                .strokeBorder(selected ? Color.primary.opacity(chrome.selectionBorderOpacity)
+                                       : Color.clear,
+                              lineWidth: 1)
         )
         .overlay(alignment: .leading) {
+            // 非 key 窗口的选择指示条用中性色，避免看起来像 key window 的强调色选中。
             if selected {
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(Color.accentColor)
+                    .fill(Color.primary.opacity(0.55))
                     .frame(width: 2.5, height: 18)
                     .padding(.leading, 1)
             }
         }
         .opacity(item.isMissing ? 0.55 : 1)
-        .scaleEffect(pressed ? 0.988 : 1)
-        .animation(.easeOut(duration: 0.08), value: selected)
+        .scaleEffect(reduceMotion ? 1 : (pressed ? 0.988 : 1))
+        .animation(.easeOut(duration: 0.08 * animationScale), value: selected)
         .contentShape(Rectangle())
         .onHover { hovering in hoveredID = hovering ? item.id : nil }
         .simultaneousGesture(
@@ -1284,9 +1342,14 @@ public struct OverlayView: View {
         )
         .contextMenu {
             let context = model.barMenuContext
-            ForEach(OverlayContextMenu.actions(for: item, context: context), id: \.rawValue) { action in
-                Button(action.title(language: L10n.currentLanguage(), appName: context.appName)) {
-                    perform(action, on: item)
+            let groups = OverlayContextMenu.groups(for: item, context: context)
+            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                if index > 0 { Divider() }
+                ForEach(group, id: \.rawValue) { action in
+                    Button(action.title(language: L10n.currentLanguage(),
+                                        appName: context.appName)) {
+                        perform(action, on: item)
+                    }
                 }
             }
         }
@@ -1325,12 +1388,13 @@ public struct OverlayView: View {
                         .foregroundStyle(Color.accentColor)
                         .font(.system(size: 11))
                     Text(status)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: OverlayTypography.size(for: .secondary)))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                     if model.undo != nil {
                         Text(L10n.t(.overlayUndoAutoJump))
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: OverlayTypography.size(for: .secondary),
+                                          weight: .medium))
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
@@ -1352,18 +1416,15 @@ public struct OverlayView: View {
             } else if model.failure == nil, let item = model.selectedItem {
                 if !item.isMissing {
                     Text(item.path)
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: OverlayTypography.size(for: .secondary),
+                                      design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Text(hint)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                hintText
             } else {
-                Text(hint)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                hintText
             }
         }
         .padding(.horizontal, 10)
@@ -1375,16 +1436,26 @@ public struct OverlayView: View {
         model.footerHint
     }
 
+    /// 提示语最多两行：文案里已按 300pt 预算主动折行，这里兜底防第三行。
+    private var hintText: some View {
+        Text(hint)
+            .font(.system(size: OverlayTypography.size(for: .caption)))
+            .foregroundStyle(.tertiary)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func statusIcon(_ status: String) -> String {
         model.statusProgress ? "arrow.right.circle.fill" : "checkmark.circle.fill"
     }
 
     private func rowBackground(selected: Bool, hovered: Bool, pressed: Bool) -> Color {
         if selected {
-            return Color.accentColor.opacity(pressed ? 0.24 : 0.14)
+            return Color.primary.opacity(pressed ? chrome.selectionFillOpacity + 0.06
+                                                : chrome.selectionFillOpacity)
         }
         if pressed { return Color.primary.opacity(0.10) }
-        if hovered { return Color.primary.opacity(0.05) }
+        if hovered { return Color.primary.opacity(chrome.hoverFillOpacity) }
         return Color.clear
     }
 
@@ -1417,11 +1488,10 @@ public struct OverlayView: View {
 
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 8, weight: .semibold))
-            .tracking(0.5)
-            .padding(.horizontal, 4)
+            .font(.system(size: OverlayTypography.size(for: .badge), weight: .semibold))
+            .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 3))
+            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
             .foregroundStyle(color)
     }
 

@@ -61,6 +61,20 @@ final class ExpansionClickHostView: NSView {
 /// 查询非空时从横栏展开的结果面板：Folders / Files 两组，数量为 0 的组不占位。
 struct BarExpansionView: View {
     @ObservedObject var model: OverlayModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var surface: OverlaySurfaceTokens {
+        OverlaySurfaceStyle.tokens(tone: colorScheme == .dark ? .dark : .light,
+                                   increaseContrast: colorSchemeContrast == .increased)
+    }
+
+    private var chrome: OverlayChromeTokens {
+        OverlayWindowChrome.tokens(isKey: false,
+                                   increaseContrast: colorSchemeContrast == .increased)
+    }
+
+    private var ink: Color { surface.ink == .light ? .white : .black }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,19 +85,18 @@ struct BarExpansionView: View {
         .background(panelSurface)
         .overlay(
             RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius)
-                .strokeBorder(Color.white.opacity(BarOverlayVisualStyle.panelBorderOpacity),
-                              lineWidth: 0.5)
+                .strokeBorder(ink.opacity(surface.borderOpacity), lineWidth: 0.5)
         )
         .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
                                     style: .continuous))
     }
 
-    /// 参考图的深色卡片：模糊 + 近黑底 + 一层很轻的白，比横栏略亮一级。
+    /// 深色外观：模糊 + 近黑底 + 轻白；浅色外观翻成浅色玻璃，比横栏略亮一级。
     private var panelSurface: some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(Color.black.opacity(0.52))
-            Rectangle().fill(Color.white.opacity(BarOverlayVisualStyle.panelFillWhite))
+            Rectangle().fill(Color.black.opacity(surface.scrimBlack))
+            Rectangle().fill(Color.white.opacity(surface.fillWhite))
         }
     }
 
@@ -114,10 +127,10 @@ struct BarExpansionView: View {
                                                isLoading: model.isLoading)
         return HStack(spacing: 8) {
             Image(systemName: kind == .loading ? "hourglass" : "magnifyingglass")
-                .foregroundStyle(Color.white.opacity(BarOverlayVisualStyle.secondaryTextOpacity))
+                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
             Text(kind == .loading ? L10n.t(.overlayResultsLoading) : L10n.t(.overlayResultsNoMatch))
-                .font(.system(size: 12))
-                .foregroundStyle(Color.white.opacity(BarOverlayVisualStyle.secondaryTextOpacity))
+                .font(.system(size: OverlayTypography.size(for: .body)))
+                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
             Spacer()
         }
         .padding(.horizontal, BarOverlayVisualStyle.rowHorizontalPadding)
@@ -128,8 +141,8 @@ struct BarExpansionView: View {
     private func sectionHeader(_ kind: BarExpansionSectionKind) -> some View {
         HStack(spacing: 0) {
             Text(BarOverlayVisualStyle.sectionTitle(kind, language: L10n.currentLanguage()))
-                .font(.system(size: BarOverlayVisualStyle.sectionHeaderFontSize))
-                .foregroundStyle(Color.white.opacity(BarOverlayVisualStyle.secondaryTextOpacity))
+                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
             Spacer(minLength: 0)
         }
         .padding(.horizontal, BarOverlayVisualStyle.rowHorizontalPadding)
@@ -158,13 +171,17 @@ struct BarExpansionView: View {
             Image(systemName: row.icon)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(row.kind == .folder
-                                 ? Color(red: 0.96, green: 0.74, blue: 0.30)
-                                 : Color.white.opacity(BarOverlayVisualStyle.secondaryTextOpacity))
+                                 ? (surface.ink == .light
+                                    ? Color(red: 0.96, green: 0.74, blue: 0.30)
+                                    : Color(red: 0.72, green: 0.50, blue: 0.05))
+                                 : ink.opacity(surface.secondaryTextOpacity))
                 .frame(width: BarOverlayVisualStyle.rowIconColumnWidth)
             highlighted(row.name)
                 .font(.system(size: BarOverlayVisualStyle.rowNameFontSize,
                               weight: row.kind == .folder ? .medium : .regular))
-                .foregroundStyle(Color.white.opacity(row.kind == .folder ? 0.92 : 0.78))
+                .foregroundStyle(ink.opacity(row.kind == .folder
+                                             ? surface.primaryTextOpacity
+                                             : surface.secondaryTextOpacity))
                 .lineLimit(1)
             Spacer(minLength: 8)
             trailingMetadata(row)
@@ -173,12 +190,12 @@ struct BarExpansionView: View {
         .frame(height: BarExpansionLayout.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.white.opacity(BarOverlayVisualStyle.rowFillOpacity(emphasis)))
+                .fill(ink.opacity(BarOverlayVisualStyle.rowFillOpacity(emphasis)))
                 .padding(.horizontal, 6)
         )
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(Color.white.opacity(BarOverlayVisualStyle.rowDividerOpacity))
+                .fill(ink.opacity(chrome.dividerOpacity))
                 .frame(height: 0.5)
                 .padding(.leading, 40)
         }
@@ -199,6 +216,17 @@ struct BarExpansionView: View {
             model.expansionIndex = index
             activate(row)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(row.name))
+        .accessibilityValue(Text(accessibilityValue(for: row)))
+        .accessibilityAddTraits(emphasis == .selected ? [.isSelected] : [])
+    }
+
+    private func accessibilityValue(for row: BarResultRow) -> String {
+        switch row {
+        case .folder(let item): return pathTail(item.path)
+        case .file(let item): return item.sizeText ?? ""
+        }
     }
 
     @ViewBuilder
@@ -207,7 +235,7 @@ struct BarExpansionView: View {
         case .folder(let item):
             Text(pathTail(item.path))
                 .font(.system(size: BarOverlayVisualStyle.rowPathFontSize))
-                .foregroundStyle(Color.white.opacity(BarOverlayVisualStyle.tertiaryTextOpacity))
+                .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
                 .lineLimit(1)
                 .truncationMode(.middle)
         case .file(let item):
@@ -220,7 +248,7 @@ struct BarExpansionView: View {
                     Text(time).font(.system(size: BarOverlayVisualStyle.rowPathFontSize))
                 }
             }
-            .foregroundStyle(Color.white.opacity(BarOverlayVisualStyle.tertiaryTextOpacity))
+            .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
         }
     }
 
@@ -236,7 +264,9 @@ struct BarExpansionView: View {
               let range = Range(match, in: name) else { return Text(name) }
         return Text(String(name[..<range.lowerBound]))
             + Text(String(name[range])).bold()
-                .foregroundColor(Color(red: 0.98, green: 0.79, blue: 0.38))
+                .foregroundColor(surface.ink == .light
+                                 ? Color(red: 0.98, green: 0.79, blue: 0.38)
+                                 : Color(red: 0.62, green: 0.40, blue: 0.02))
             + Text(String(name[range.upperBound...]))
     }
 

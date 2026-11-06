@@ -29,7 +29,7 @@ enum LocalizationTests {
             try expectEqual(L10n.t(.tabGeneral, language: .zhHans), "通用", "中文 tab")
             try expectEqual(L10n.t(.tabGeneral, language: .en), "General", "英文 tab")
             try expectEqual(L10n.t(.overlayFooterGlobalSingle, language: .zhHans),
-                            "单击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭", "中文提示")
+                            "单击在 Finder 中打开该目录 · ↑↓ 选择\nReturn 打开 · Esc 关闭", "中文提示")
             try expect(L10n.t(.overlayFooterGlobalSingle, language: .en).contains("Finder"), "英文提示")
         }
 

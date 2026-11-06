@@ -58,6 +58,12 @@ final class OverlayController {
     let model = OverlayModel()
     /// 输入事件日志（探针用）；正式运行时只写 Diagnostics。
     var inputLog: ((String) -> Void)?
+    /// 截图探针用：强制横栏/侧栏形态；正式运行恒为 nil，仍按用户设置解析。
+    var placementModeOverride: OverlayPlacementMode?
+    /// HIG：开启「减弱动态效果」时，展开/收起面板直接落位。
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
     /// 双击 Ctrl（可选）触发的快速搜索入口，由 AppCoordinator 接线。
     var onQuickSearch: (() -> Void)?
     /// 撤销自动跳转：AppCoordinator 把面板跳回原目录。
@@ -579,7 +585,7 @@ final class OverlayController {
             self?.handleOverlayClick(at: point, clickCount: clickCount)
         }
         host.wantsLayer = true
-        host.layer?.cornerRadius = 12
+        host.layer?.cornerRadius = BarOverlayVisualStyle.panelCornerRadius
         host.layer?.masksToBounds = true
         panel.contentView = host
         window = panel
@@ -623,7 +629,8 @@ final class OverlayController {
         let expansion = ensureExpansionWindow()
         if expansion.isVisible {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = BarSearchFeedback.panelTransitionDuration
+                context.duration = OverlayMotion.duration(BarSearchFeedback.panelTransitionDuration,
+                                                          reduceMotion: reduceMotion)
                 expansion.animator().setFrame(target, display: true)
                 expansion.animator().alphaValue = 1
             }
@@ -632,7 +639,8 @@ final class OverlayController {
             expansion.alphaValue = 0
             expansion.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = BarSearchFeedback.panelTransitionDuration
+                context.duration = OverlayMotion.duration(BarSearchFeedback.panelTransitionDuration,
+                                                          reduceMotion: reduceMotion)
                 expansion.animator().alphaValue = 1
             }
         }
@@ -690,7 +698,8 @@ final class OverlayController {
             return
         }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = BarSearchFeedback.panelTransitionDuration
+            context.duration = OverlayMotion.duration(BarSearchFeedback.panelTransitionDuration,
+                                                      reduceMotion: reduceMotion)
             expansion.animator().alphaValue = 0
         }, completionHandler: {
             expansion.orderOut(nil)
@@ -842,7 +851,7 @@ final class OverlayController {
         let screens = NSScreen.screens.map {
             ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
-        let mode = AppSettings().overlayPlacementMode
+        let mode = placementModeOverride ?? AppSettings().overlayPlacementMode
         let gap = CGFloat(AppSettings().overlayBarGap)
         let placement = OverlayPlacement.barFrame(mode: mode, axPanelFrame: axFrame,
                                                   mainScreenHeight: mainHeight,
@@ -853,8 +862,9 @@ final class OverlayController {
         // 移动时不做重绘，内容本身没有变化。
         // 尺寸变化（面板最大化/缩放、bottom↔top 翻转）由同一份 frame 实时跟随。
         panel.setFrame(placement.frame, display: false)
-        // 侧栏保留 12pt 圆角；横栏四角由 SwiftUI 统一绘制，窗口层不再二次裁剪。
-        panel.contentView?.layer?.cornerRadius = placement.resolvedMode == .side ? 12 : 0
+        // 侧栏与横栏共用同一套圆角，避免窗口层和 SwiftUI 层两次裁剪不一致。
+        panel.contentView?.layer?.cornerRadius = placement.resolvedMode == .side
+            ? BarOverlayVisualStyle.panelCornerRadius : 0
         Diagnostics.shared.log("overlay placement mode=\(mode.rawValue) "
             + "resolved=\(placement.resolvedMode.rawValue) frame=\(placement.frame)")
     }
@@ -862,20 +872,23 @@ final class OverlayController {
     // MARK: - 横栏溢出菜单
 
     /// 非 key 浮层里 SwiftUI Menu 不可靠，统一弹原生 NSMenu。
-    private func showBarMenu() {
+    func showBarMenu() {
         let context = model.barMenuContext
-        let actions = OverlayBarLayout.menuActions(context: context)
+        let groups = OverlayBarLayout.menuGroups(context: context)
         let menu = NSMenu()
         barMenuTargets = []
-        for action in actions {
-            let target = MenuActionTarget { [weak self] in self?.performBarMenu(action) }
-            barMenuTargets.append(target)
-            let item = NSMenuItem(title: action.title(language: L10n.currentLanguage(),
-                                                      context: context),
-                                  action: #selector(MenuActionTarget.fire),
-                                  keyEquivalent: "")
-            item.target = target
-            menu.addItem(item)
+        for (index, group) in groups.enumerated() {
+            if index > 0 { menu.addItem(.separator()) }
+            for action in group {
+                let target = MenuActionTarget { [weak self] in self?.performBarMenu(action) }
+                barMenuTargets.append(target)
+                let item = NSMenuItem(title: action.title(language: L10n.currentLanguage(),
+                                                          context: context),
+                                      action: #selector(MenuActionTarget.fire),
+                                      keyEquivalent: "")
+                item.target = target
+                menu.addItem(item)
+            }
         }
         popUp(menu)
     }
@@ -896,8 +909,6 @@ final class OverlayController {
                                   action: #selector(MenuActionTarget.fire),
                                   keyEquivalent: "")
             item.target = target
-            item.image = NSImage(systemSymbolName: OverlayChipStyle.icon(for: chip.kind),
-                                 accessibilityDescription: nil)
             item.toolTip = chip.path
             menu.addItem(item)
         }

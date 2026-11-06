@@ -25,6 +25,13 @@ enum OverlayBarLayoutTests {
             try expectEqual(chips.dropFirst().map(\.isCurrent), [false, false, false, false], "其余不是当前")
         }
 
+        suite.test("chip limit leaves room for 13pt names and the current-folder badge") {
+            // 13pt 正文 + 11pt“当前”徽标后，单 chip 约 104pt；估算偏小会把当前 chip 裁掉。
+            try expectEqual(OverlayBarLayout.chipLimit(availableWidth: 720), 3, "720pt 横栏")
+            try expectEqual(OverlayBarLayout.chipLimit(availableWidth: 900), 5, "900pt 横栏")
+            try expectEqual(OverlayBarLayout.chipLimit(availableWidth: 400), 1, "再窄也保留当前目录")
+        }
+
         suite.test("this app group follows the panel app, or the frontmost app without a panel") {
             try expectEqual(OverlayBarLayout.thisAppName(panelApp: "Preview", frontmostApp: "Finder"),
                             "Preview", "有面板取面板 App")
@@ -165,26 +172,26 @@ enum OverlayBarLayoutTests {
                                               appName: "Preview", isFavorite: false,
                                               isDefaultForApp: false)
             try expectEqual(OverlayBarLayout.menuActions(context: panel),
-                            [.settings, .pinCurrentFolder, .setCurrentAsDefault,
-                             .copyPath, .closeOverlay], "有面板 / 非收藏 / 非默认")
+                            [.pinCurrentFolder, .setCurrentAsDefault,
+                             .copyPath, .settings, .closeOverlay], "有面板 / 非收藏 / 非默认")
 
             var favorited = panel
             favorited.isFavorite = true
             try expectEqual(OverlayBarLayout.menuActions(context: favorited),
-                            [.settings, .unpinCurrentFolder, .setCurrentAsDefault,
-                             .copyPath, .closeOverlay], "已是收藏 → Unpin")
+                            [.unpinCurrentFolder, .setCurrentAsDefault,
+                             .copyPath, .settings, .closeOverlay], "已是收藏 → Unpin")
 
             var alreadyDefault = favorited
             alreadyDefault.isDefaultForApp = true
             try expectEqual(OverlayBarLayout.menuActions(context: alreadyDefault),
-                            [.settings, .unpinCurrentFolder, .copyPath, .closeOverlay],
+                            [.unpinCurrentFolder, .copyPath, .settings, .closeOverlay],
                             "已是默认 → 不再重复设置")
 
             let global = OverlayBarMenuContext(hasCurrentPath: true, hasPanel: false,
                                                appName: nil, isFavorite: false,
                                                isDefaultForApp: false)
             try expectEqual(OverlayBarLayout.menuActions(context: global),
-                            [.settings, .pinCurrentFolder, .copyPath, .closeOverlay],
+                            [.pinCurrentFolder, .copyPath, .settings, .closeOverlay],
                             "无面板不提供 App 默认目录")
 
             let noCurrent = OverlayBarMenuContext(hasCurrentPath: false, hasPanel: true,

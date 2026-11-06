@@ -110,6 +110,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayUnavailableFormat, overlayIneffective, overlayRetry, overlayCopyPath
     case overlaySettingsHelp, overlayMissingFolder
     case contextRemoveFromList, contextRevealInFinder
+    case contextPin, contextUnpin, contextSetAsDefault, contextSetAsDefaultFormat
     case overlayFailureClosed, overlayFailureClosedRetry, overlayFailureAuto, overlayFailureJump
     case overlayFailureNoFinderDirectory
     case overlayStatusNoFavoriteFormat
@@ -131,6 +132,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayResultsFolders, overlayResultsFiles, overlayResultsNoMatch
     case overlayResultsLoading, overlayJumpedParentFolder, overlayFilenameSelectedFormat
     case overlaySectionCurrent, overlaySectionRecent, overlaySectionFavorites, overlaySectionApp
+    case overlaySectionFinderSidebar, overlaySectionResults
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
     case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
@@ -373,6 +375,10 @@ public enum L10n {
         case .overlaySettingsHelp: return "设置…"
         case .overlayMissingFolder: return "目录不存在"
         case .contextRemoveFromList: return "从列表移除"
+        case .contextPin: return "收藏此文件夹"
+        case .contextUnpin: return "取消收藏"
+        case .contextSetAsDefault: return "设为默认目录"
+        case .contextSetAsDefaultFormat: return "设为 %@ 的默认目录"
         case .contextRevealInFinder: return "在 Finder 中显示"
         case .overlayFailureClosed: return "对话框已关闭，无法跳转。"
         case .overlayFailureNoFinderDirectory: return "Finder 当前目录不可用。"
@@ -395,10 +401,10 @@ public enum L10n {
         case .overlaySecureInputSkip: return "安全输入已开启，已跳过自动跳转"
         case .overlayPermissionLostFormat: return "跳转已暂停：%@（浮层只读）"
         case .overlayPermissionRestored: return "权限已恢复，可以继续跳转"
-        case .overlayFooterPanelSingle: return "单击跳转 · ↑↓ 选择 · Return 打开 · 输入即过滤 · Esc 清空/关闭"
-        case .overlayFooterPanelDouble: return "单击选中 · 双击跳转 · ↑↓ 选择 · 输入即过滤 · Esc 清空/关闭"
-        case .overlayFooterGlobalSingle: return "单击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
-        case .overlayFooterGlobalDouble: return "单击选中 · 双击在 Finder 中打开该目录 · ↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .overlayFooterPanelSingle: return "单击跳转 · ↑↓ 选择 · Return 打开 · Esc 关闭"
+        case .overlayFooterPanelDouble: return "单击选中 · 双击跳转 · ↑↓ 选择 · Esc 关闭"
+        case .overlayFooterGlobalSingle: return "单击在 Finder 中打开该目录 · ↑↓ 选择\nReturn 打开 · Esc 关闭"
+        case .overlayFooterGlobalDouble: return "单击选中 · 双击在 Finder 中打开该目录\n↑↓ 选择 · Return 打开 · Esc 关闭"
         case .overlayPlacement: return "浮层位置"
         case .overlayPlacementHelp: return "自动：优先贴到对话框下方；下方空间不足时贴到上方；上下都不够时回到侧栏。"
         case .placementAuto: return "自动"
@@ -428,6 +434,8 @@ public enum L10n {
         case .overlaySectionRecent: return "最近访问"
         case .overlaySectionFavorites: return "收藏"
         case .overlaySectionApp: return "此 App"
+        case .overlaySectionFinderSidebar: return "访达边栏"
+        case .overlaySectionResults: return "结果"
         case .quickEmptyNoResults: return "没有匹配的目录"
         case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
@@ -644,6 +652,10 @@ public enum L10n {
         case .overlaySettingsHelp: return "Settings…"
         case .overlayMissingFolder: return "Folder not found"
         case .contextRemoveFromList: return "Remove from list"
+        case .contextPin: return "Pin as favorite"
+        case .contextUnpin: return "Unpin"
+        case .contextSetAsDefault: return "Set as default"
+        case .contextSetAsDefaultFormat: return "Set as default for %@"
         case .contextRevealInFinder: return "Reveal in Finder"
         case .overlayFailureClosed: return "The dialog closed; cannot jump."
         case .overlayFailureNoFinderDirectory: return "Finder's current directory is unavailable."
@@ -666,10 +678,10 @@ public enum L10n {
         case .overlaySecureInputSkip: return "Secure Input is on; auto-jump skipped"
         case .overlayPermissionLostFormat: return "Jumping paused: %@ (overlay is read-only)"
         case .overlayPermissionRestored: return "Permission restored; jumping is available again"
-        case .overlayFooterPanelSingle: return "Click to jump · ↑↓ select · Return open · type to filter · Esc clear/close"
-        case .overlayFooterPanelDouble: return "Click to select · double-click to jump · ↑↓ select · type to filter · Esc clear/close"
-        case .overlayFooterGlobalSingle: return "Click to open this folder in Finder · ↑↓ select · Return open · Esc close"
-        case .overlayFooterGlobalDouble: return "Click to select · double-click to open in Finder · ↑↓ select · Return open · Esc close"
+        case .overlayFooterPanelSingle: return "Click to jump · ↑↓ select\nReturn open · Esc close"
+        case .overlayFooterPanelDouble: return "Click to select · double-click to jump\n↑↓ select · Esc close"
+        case .overlayFooterGlobalSingle: return "Click to open this folder in Finder\n↑↓ select · Return open · Esc close"
+        case .overlayFooterGlobalDouble: return "Click to select · double-click opens Finder\n↑↓ select · Return open · Esc close"
         case .overlayPlacement: return "Overlay position"
         case .overlayPlacementHelp: return "Automatic: below the dialog when it fits; above when the bottom is blocked; the sidebar when neither fits."
         case .placementAuto: return "Automatic"
@@ -699,6 +711,8 @@ public enum L10n {
         case .overlaySectionRecent: return "Recent"
         case .overlaySectionFavorites: return "Favorites"
         case .overlaySectionApp: return "This app"
+        case .overlaySectionFinderSidebar: return "Finder Sidebar"
+        case .overlaySectionResults: return "Results"
         case .quickEmptyNoResults: return "No matching folders"
         case .quickEmptySearchFormat: return "No folders match “%@”"
         case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."
