@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var coordinator: AppCoordinator?
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
+    /// 退出项引用：动态分组要插到它前面的分隔线处，保证“退出”始终是最末一项。
+    private weak var statusQuitItem: NSMenuItem?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var testPanel: NSOpenPanel?
@@ -68,10 +70,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NotificationCenter.default.addObserver(self, selector: #selector(languageDidChange),
                                                name: L10n.didChangeNotification, object: nil)
 
-        // 自检入口（--test-dialog / --open-settings / --show-onboarding / --show-quick-search / --show-overlay）
+        // 截图探针：只改本进程外观，不动系统深色模式。
+        if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) {
+            let value = String(flag.dropFirst("--appearance=".count))
+            NSApp.appearance = NSAppearance(named: value == "dark" ? .darkAqua : .aqua)
+        }
+
+        // 自检入口（--test-dialog / --open-settings / --show-onboarding / --show-quick-search / --show-overlay / --show-bar）
         // 不弹引导，避免遮挡界面截图。
         let automationFlags = ["--test-dialog", "--open-settings", "--show-onboarding",
-                               "--show-quick-search", "--show-overlay", "--dump-status-items"]
+                               "--show-quick-search", "--show-overlay", "--show-bar",
+                               "--dump-status-items", "--show-status-menu", "--show-bar-menu"]
         let isAutomation = automationFlags.contains { CommandLine.arguments.contains($0) }
 
         if !isAutomation {
@@ -107,6 +116,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else if CommandLine.arguments.contains("--show-overlay") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.coordinator?.toggleGlobalOverlay()
+            }
+        } else if CommandLine.arguments.contains("--show-bar") {
+            let expanded = CommandLine.arguments.contains("--bar-expanded")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.showBarProbe(expanded: expanded)
+            }
+        } else if CommandLine.arguments.contains("--show-status-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                self?.showStatusMenuProbe()
+            }
+        } else if CommandLine.arguments.contains("--show-bar-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.showBarProbe(expanded: false)
+                // 让菜单具备面板上下文：分组菜单才会出现“整理 / 路径工具”。
+                self?.coordinator?.overlay.model.currentFolderPath = "/Users/dunhou"
+                self?.coordinator?.overlay.model.globalAppName = "Finder"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                    self?.coordinator?.overlay.showBarMenu()
+                }
             }
         }
 
@@ -176,34 +204,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let menu = NSMenu()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        for entry in AppMenu.items(version: version) {
+        // 顺序、分组、版本号与热键状态全部由 `AppMenu` 决定；这里只做 NSMenu 接线。
+        for entry in AppMenu.items(version: version,
+                                   hotkeyStatus: coordinator?.hotkeyMenuStatusText()) {
+            if entry.isSeparator {
+                menu.addItem(.separator())
+                continue
+            }
             if let action = entry.action {
-                let menuItem = NSMenuItem(title: entry.title, action: selector(for: action),
+                let menuItem = NSMenuItem(title: entry.title,
+                                          action: selector(for: action),
                                           keyEquivalent: key(for: action))
                 menuItem.target = self
                 menu.addItem(menuItem)
+                if action == .quit { statusQuitItem = menuItem }
             } else {
-                // 版本号：只展示，不可点击。
+                // 版本号 / 热键状态：只展示，不可点击。
                 let menuItem = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
                 menuItem.isEnabled = false
                 menu.addItem(menuItem)
             }
         }
-        // 热键真实状态：失败/兜底时在菜单里可见，不再是静默无反应。
-        if let text = coordinator?.hotkeyMenuStatusText() {
-            let statusEntry = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-            statusEntry.isEnabled = false
-            menu.addItem(statusEntry)
-        }
-        menu.addItem(.separator())
-        let testItem = NSMenuItem(title: L10n.t(.menuTestDialog),
-                                  action: #selector(openTestDialog), keyEquivalent: "")
-        testItem.target = self
-        menu.addItem(testItem)
-        let diagnoseItem = NSMenuItem(title: L10n.t(.menuDiagnose),
-                                      action: #selector(diagnosePanel), keyEquivalent: "")
-        diagnoseItem.target = self
-        menu.addItem(diagnoseItem)
         menu.delegate = self
 
         // 左键唤起快速搜索浮层（与 ⌥G 一致），右键弹这条菜单：
@@ -282,6 +303,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// 截图探针：构造一份可复现的横栏（带真实分组数据），不改用户设置。
+    private func showBarProbe(expanded: Bool) {
+        guard let coordinator else { return }
+        coordinator.overlay.placementModeOverride = .bottom
+        let visible = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let panelFrame = CGRect(x: visible.midX - 360, y: visible.minY + 160,
+                                width: 720, height: 440)
+        let panel = PanelInfo(pid: 0, bundleID: "probe", appName: "Preview", kind: .save,
+                              frame: panelFrame, identifier: "probe", title: "Save")
+        let now = Date()
+        let items = [
+            FolderSuggestion(id: 1, path: "/Users/dunhou/Documents", displayName: "Documents",
+                             score: 3, visitCount: 18, lastVisited: now,
+                             isFavorite: true, isAppMemory: false, isMissing: false,
+                             isFinderSidebar: false),
+            FolderSuggestion(id: 2, path: "/Users/dunhou/Downloads", displayName: "Downloads",
+                             score: 2, visitCount: 9, lastVisited: now.addingTimeInterval(-3600),
+                             isFavorite: true, isAppMemory: false, isMissing: false,
+                             isFinderSidebar: false),
+            FolderSuggestion(id: 3, path: "/Users/dunhou/dev/GoToFinder", displayName: "GoToFinder",
+                             score: 1, visitCount: 5, lastVisited: now.addingTimeInterval(-86400),
+                             isFavorite: false, isAppMemory: true, isMissing: false,
+                             isFinderSidebar: false),
+        ]
+        _ = coordinator.overlay.show(panelInfo: panel, items: items, reason: "probe")
+        if expanded {
+            coordinator.overlay.model.query = "o"
+            coordinator.overlay.model.inputFocused = true
+            coordinator.overlay.model.onResultsChanged?()
+        }
+    }
+
+    /// 截图探针：把状态栏菜单按真实位置弹出，供截图；不改任何菜单内容。
+    private func showStatusMenuProbe() {
+        guard let menu = statusMenu, let button = statusItem?.button else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: button)
+    }
+
     /// `--dump-status-items`：打印本进程状态项数量、按钮 frame、图标尺寸、isVisible、是否在屏幕内。
     private func dumpStatusItems() {
         var lines: [String] = []
@@ -346,7 +405,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let sections = QuickMenuBuilder.sections(favorites: coordinator?.favoriteRows() ?? [],
                                                 recent: coordinator?.recentRows() ?? [])
-        for section in sections {
+        guard !sections.isEmpty else { return }
+        // 插在“退出”前的分隔线处：退出永远是最后一项（HIG 菜单惯例）。
+        let isSeparator = menu.items.map(\.isSeparatorItem)
+        guard let quitIndex = statusQuitItem.flatMap({ menu.items.firstIndex(of: $0) }),
+              let boundary = StatusMenuOrdering.quickSectionInsertionIndex(
+                  isSeparator: isSeparator, before: quitIndex) else { return }
+
+        let leadingSeparator = NSMenuItem.separator()
+        leadingSeparator.tag = Self.quickMenuTag
+        menu.insertItem(leadingSeparator, at: boundary)
+
+        for (offset, section) in sections.enumerated() {
             let parent = NSMenuItem(title: section.isFavorites ? L10n.t(.menuFavorites) : L10n.t(.menuRecent),
                                     action: nil, keyEquivalent: "")
             parent.tag = Self.quickMenuTag
@@ -359,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 submenu.addItem(item)
             }
             parent.submenu = submenu
-            menu.addItem(parent)
+            menu.insertItem(parent, at: boundary + 1 + offset)
         }
     }
 
@@ -386,6 +456,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .openSettings: return #selector(openSettings)
         case .openLogs: return #selector(openLogsFolder)
         case .cleanupPanels: return #selector(cleanupPanels)
+        case .testDialog: return #selector(openTestDialog)
+        case .diagnose: return #selector(diagnosePanel)
         case .quit: return #selector(quit)
         }
     }

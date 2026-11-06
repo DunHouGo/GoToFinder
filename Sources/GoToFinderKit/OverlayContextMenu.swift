@@ -22,14 +22,16 @@ public enum OverlayContextAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// Pin / Unpin 按既有偏好保持英文；其余菜单项跟随 App 语言。
+    /// 菜单项文案跟随 App 语言；`Set as default for <App>` 需要 App 名。
     public func title(language: AppLanguage? = nil, appName: String? = nil) -> String {
         switch self {
-        case .pin, .unpin, .setAsDefault:
-            if self == .setAsDefault, let appName {
-                return "Set as default for \(appName)"
+        case .pin: return L10n.t(.contextPin, language: language)
+        case .unpin: return L10n.t(.contextUnpin, language: language)
+        case .setAsDefault:
+            if let appName {
+                return L10n.format(.contextSetAsDefaultFormat, language: language, appName)
             }
-            return title
+            return L10n.t(.contextSetAsDefault, language: language)
         case .removeFromRecent: return L10n.t(.contextRemoveFromList, language: language)
         case .copyPath: return L10n.t(.overlayCopyPath, language: language)
         case .revealInFinder: return L10n.t(.contextRevealInFinder, language: language)
@@ -47,17 +49,22 @@ public enum OverlayContextMenu {
     /// `Set as default for <App>` 只在有面板时出现；其它菜单项与旧行为一致。
     public static func actions(for item: FolderSuggestion,
                                context: OverlayBarMenuContext?) -> [OverlayContextAction] {
-        var actions: [OverlayContextAction] = [
-            item.isFavorite ? .unpin : .pin,
-        ]
+        groups(for: item, context: context).flatMap { $0 }
+    }
+
+    /// 分组顺序：整理 → 清理 → 路径工具 → 设置。组间由调用方插入分隔线，
+    /// 符合菜单按功能分组、设置类固定在末尾的惯例。
+    public static func groups(for item: FolderSuggestion,
+                              context: OverlayBarMenuContext?) -> [[OverlayContextAction]] {
+        var organize: [OverlayContextAction] = [item.isFavorite ? .unpin : .pin]
         if let context, context.hasPanel {
-            actions.append(.setAsDefault)
+            organize.append(.setAsDefault)
         }
         // Finder 侧边栏条目不是“最近访问”记录，删它只会是空操作。
-        if !item.isFinderSidebar { actions.append(.removeFromRecent) }
-        actions.append(.copyPath)
-        if !item.isMissing { actions.append(.revealInFinder) }
-        actions.append(.settings)
-        return actions
+        let cleanup: [OverlayContextAction] = item.isFinderSidebar ? [] : [.removeFromRecent]
+        var locate: [OverlayContextAction] = [.copyPath]
+        if !item.isMissing { locate.append(.revealInFinder) }
+
+        return [organize, cleanup, locate, [.settings]].filter { !$0.isEmpty }
     }
 }
