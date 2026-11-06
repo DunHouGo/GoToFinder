@@ -43,6 +43,10 @@ public enum OverlayKeyCommand: Equatable, Sendable {
     case pageDown
     case nextGroup
     case previousGroup
+    /// Tab / Shift+Tab：浮层自己的焦点链（搜索框 → chips → 齿轮 → 省略号 → 展开行）。
+    /// 与列表分组的 nextGroup 不同，焦点链不移动列表选中项。
+    case focusNext
+    case focusPrevious
     /// 浮层内搜索：可打印字符与退格。
     case text(String)
     case deleteBackward
@@ -103,7 +107,7 @@ public enum OverlayKeyCommand: Equatable, Sendable {
         case 119: return .end         // End
         case 116: return .pageUp      // PageUp
         case 121: return .pageDown    // PageDown
-        case 48: return .nextGroup    // Tab
+        case 48: return .focusNext    // Tab（Shift 由 tap 层翻译成 focusPrevious）
         default: return nil
         }
     }
@@ -379,7 +383,7 @@ public enum OverlayKeyboard {
         case .previousGroup:
             return groupTarget(current: index, count: count, starts: groupStarts, forward: false)
         case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward,
-             .jumpFinder, .favorite, .preview:
+             .jumpFinder, .favorite, .preview, .focusNext, .focusPrevious:
             return nil
         }
     }

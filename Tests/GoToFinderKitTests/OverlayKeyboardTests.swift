@@ -46,7 +46,7 @@ enum OverlayKeyboardTests {
             try expectEqual(OverlayKeyCommand.map(keyCode: 119), .end, "End")
             try expectEqual(OverlayKeyCommand.map(keyCode: 116), .pageUp, "PageUp")
             try expectEqual(OverlayKeyCommand.map(keyCode: 121), .pageDown, "PageDown")
-            try expectEqual(OverlayKeyCommand.map(keyCode: 48), .nextGroup, "Tab")
+            try expectEqual(OverlayKeyCommand.map(keyCode: 48), .focusNext, "Tab 走焦点链")
         }
 
         suite.test("Return pressed twice inside the window jumps once") {

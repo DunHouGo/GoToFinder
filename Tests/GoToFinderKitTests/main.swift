@@ -73,5 +73,6 @@ HIGContrastTests.register(suite("HIGContrast"))
 OverlayMenuGroupingTests.register(suite("OverlayMenuGrouping"))
 OverlayMotionTests.register(suite("OverlayMotion"))
 OverlayFooterCopyTests.register(suite("OverlayFooterCopy"))
+OverlayFocusChainTests.register(suite("OverlayFocusChain"))
 
 await runAllSuites()

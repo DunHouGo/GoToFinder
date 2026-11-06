@@ -41,6 +41,13 @@ if arguments.contains("--probe-hotkeys") {
                             focusInput: arguments.contains("--focus"),
                             liveData: arguments.contains("--live"))
     }
+} else if arguments.contains("--probe-focus-chain") {
+    MainActor.assumeIsolated {
+        OverlayFocusProbe.run(useSyntheticKeys: arguments.contains("--synthetic"),
+                              hold: arguments.contains("--hold"),
+                              focus: argumentValue(for: "--focus", in: arguments),
+                              appearance: argumentValue(for: "--appearance", in: arguments))
+    }
 } else if arguments.contains("--probe-overlay-input") {
     let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 15
     let auto = arguments.contains("--auto")

@@ -61,6 +61,7 @@ final class ExpansionClickHostView: NSView {
 /// 查询非空时从横栏展开的结果面板：Folders / Files 两组，数量为 0 的组不占位。
 struct BarExpansionView: View {
     @ObservedObject var model: OverlayModel
+    @AccessibilityFocusState private var accessibilityFocus: OverlayFocusElement?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -89,6 +90,9 @@ struct BarExpansionView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
                                     style: .continuous))
+        .onChange(of: model.focusedElement) { _, focus in
+            accessibilityFocus = focus
+        }
     }
 
     /// 深色外观：模糊 + 近黑底 + 轻白；浅色外观翻成浅色玻璃，比横栏略亮一级。
@@ -214,12 +218,24 @@ struct BarExpansionView: View {
         }
         .onTapGesture {
             model.expansionIndex = index
+            model.focusedElement = .expansionRow(index)
             activate(row)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(row.name))
         .accessibilityValue(Text(accessibilityValue(for: row)))
         .accessibilityAddTraits(emphasis == .selected ? [.isSelected] : [])
+        .accessibilityFocused($accessibilityFocus, equals: .expansionRow(index))
+        .overlay {
+            if model.focusedElement == .expansionRow(index) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(ink.opacity(OverlayFocusRing.strokeOpacity(
+                        increaseContrast: colorSchemeContrast == .increased)),
+                                  lineWidth: OverlayFocusRing.lineWidth)
+                    .padding(.horizontal, 6)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private func accessibilityValue(for row: BarResultRow) -> String {

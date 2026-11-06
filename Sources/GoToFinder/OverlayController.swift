@@ -55,6 +55,8 @@ final class OverlayController {
     private var clickGuardUntil: CFAbsoluteTime = 0
     /// Return 长按/重复只跳一次。
     private var returnGate = ReturnPressGate(window: 0.4)
+    /// 最近一次文本输入时间：这之后的一小段静默期内 Tab 让给对话框（保护“输入即搜”）。
+    private var lastTextInputAt: CFAbsoluteTime = -.greatestFiniteMagnitude
     let model = OverlayModel()
     /// 输入事件日志（探针用）；正式运行时只写 Diagnostics。
     var inputLog: ((String) -> Void)?
@@ -266,6 +268,7 @@ final class OverlayController {
         removeFocusMonitor()
         hideExpansion(animated: false)
         model.inputFocused = false
+        model.focusedElement = nil
         model.setFileItems([])
         window?.orderOut(nil)
         model.panel = nil
@@ -395,7 +398,7 @@ final class OverlayController {
     /// Return 的消费边界见 `OverlayKeyPolicy.consumesReturn`：
     /// 用户已经选过行 → 一次即跳；否则只有面板焦点不在文本输入框时才接管。
     /// Esc 两段式：先清空过滤，过滤已空才关浮层。
-    private func handleKey(_ command: OverlayKeyCommand) -> Bool {
+    func handleKey(_ command: OverlayKeyCommand) -> Bool {
         // 设置窗口是 key window 时，键盘归设置页；浮层只是“陪看”，不能吞键。
         guard !passthroughKeys else {
             note("key: \(command) passthrough settings-window")
@@ -404,6 +407,15 @@ final class OverlayController {
         let visible = isVisible
         let items = model.visibleItems
         let hasItems = !items.isEmpty
+        // 焦点链激活：空格/Return 只作用于当前焦点元素，绝不回落到列表选中项。
+        // 搜索框返回 .beginTextInput（置输入态）后继续走既有 jump/preview 语义，
+        // 所以 Return 在搜索框上仍是“立即跳转”，在 chip 上只跳该 chip。
+        if let focus = model.focusedElement,
+           let action = OverlayFocusActivation.action(for: focus, command: command) {
+            let consumed = performFocusAction(action)
+            note("key: \(command) focus=\(focus.debugName) action=\(action) consumed=\(consumed)")
+            if consumed { return true }
+        }
         switch command {
         case .moveUp, .moveDown:
             if model.isExpansionVisible {
@@ -429,13 +441,34 @@ final class OverlayController {
             return true
         case .text(let text):
             guard visible else { return false }
+            lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.appendQuery(text)
             note("key: text=\(text) query=\(model.query) visible=\(model.visibleItems.count)")
             return true
         case .deleteBackward:
             guard visible, !model.query.isEmpty else { return false }
+            lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.deleteBackward()
             note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
+            return true
+        case .focusNext, .focusPrevious:
+            // Tab 只在一段“空闲窗口”里接管：浮层可见、没在输入、不是只读浮层。
+            // 用户一旦打过字（查询非空或刚按过键），Tab 立刻让回给对话框，保护输入即搜。
+            let recentlyTyped = CFAbsoluteTimeGetCurrent() - lastTextInputAt < OverlayFocusGate.typingGrace
+            let typing = model.isSearching || recentlyTyped
+            let consumes = OverlayFocusGate.consumesTab(isVisible: visible,
+                                                        isTextInputActive: typing,
+                                                        isReadOnly: model.readOnlyMessage != nil)
+            note("key: \(command) consumed=\(consumes) visible=\(visible) typing=\(typing) "
+                + "query=\"\(model.query)\"")
+            guard consumes else { return false }
+            let chain = model.focusChain
+            guard let next = OverlayFocusChain.advance(from: model.focusedElement,
+                                                       forward: command == .focusNext, in: chain) else {
+                return false
+            }
+            model.focusedElement = next
+            note("focus=\(next.debugName) chain=\(chain.map(\.debugName).joined(separator: ">"))")
             return true
         case .jumpFinder:
             guard visible, model.sessionMode == .panel else { return false }
@@ -507,6 +540,46 @@ final class OverlayController {
                 hide(reason: "esc from overlay (file panel stays open)")
                 return true
             }
+        }
+    }
+
+    /// 焦点链激活的落点。返回 true 表示按键已被消费；
+    /// 返回 false 表示置完输入态后继续走既有语义（搜索框上的 Return 仍立即跳转）。
+    @discardableResult
+    private func performFocusAction(_ action: OverlayFocusAction) -> Bool {
+        switch action {
+        case .beginTextInput:
+            model.focusedElement = .searchField
+            model.focusInput()
+            return false
+        case .openSettings:
+            model.onOpenSettings?()
+            return true
+        case .showOverflowMenu:
+            showBarMenu()
+            return true
+        case .jumpChip(let id):
+            // 只读浮层不接管激活键：让按键继续落到面板。
+            if model.sessionMode == .panel, let notice = model.readOnlyMessage {
+                note("focus jump not consumed (read-only overlay: \(notice))")
+                return false
+            }
+            guard let item = model.jumpItem(forOverlayID: id) else { return false }
+            if item.isMissing {
+                model.showUnavailable(item)
+            } else {
+                model.jump(item)
+            }
+            return true
+        case .openRow(let index):
+            guard model.expansionRows.indices.contains(index) else { return false }
+            if model.sessionMode == .panel, let notice = model.readOnlyMessage {
+                note("focus row not consumed (read-only overlay: \(notice))")
+                return false
+            }
+            model.expansionIndex = index
+            activateExpansion(model.expansionRows[index])
+            return true
         }
     }
 
@@ -723,6 +796,7 @@ final class OverlayController {
         let rows = model.expansionRows
         guard rows.indices.contains(index) else { return }
         model.expansionIndex = index
+        model.focusedElement = .expansionRow(index)
         note("mouse: expansion row=\(index) name=\(rows[index].name)")
         activateExpansion(rows[index])
     }
@@ -736,6 +810,7 @@ final class OverlayController {
         if model.isBarMode, model.barOverflowRect.width > 0,
            model.barOverflowRect.contains(point) {
             note("mouse: click point=\(point) hitBarOverflow=true")
+            model.focusedElement = .overflow
             showOverflowMenu()
             return
         }
@@ -747,6 +822,7 @@ final class OverlayController {
                                               input: model.isBarMode ? model.barInputRect : nil)
         if case .menu = hit {
             note("mouse: click point=\(point) hitBarMenu=true")
+            model.focusedElement = .overflow
             showBarMenu()
             return
         }
@@ -757,12 +833,14 @@ final class OverlayController {
         }
         if case .gear = hit {
             note("mouse: click point=\(point) clickCount=\(clickCount) hitGear=true")
+            model.focusedElement = .gear
             model.onOpenSettings?()
             return
         }
         if case .input = hit {
             // 点输入区：进入输入态并立即展开二级面板，绝不触发 chip/行跳转。
             note("mouse: click point=\(point) hitInput=true")
+            model.focusedElement = .searchField
             model.focusInput()
             return
         }
@@ -770,6 +848,10 @@ final class OverlayController {
               let item = model.jumpItem(forOverlayID: id) else {
             note("mouse: click point=\(point) clickCount=\(clickCount) hitRow=nil rows=\(rows.count)")
             return
+        }
+        // 点击 chip 后焦点落到该 chip（点击即落焦），Tab 从这里继续走。
+        if model.isBarMode, model.barChips.contains(where: { $0.id == id }) {
+            model.focusedElement = .chip(id)
         }
         if model.sessionMode == .panel, let notice = model.readOnlyMessage {
             note("mouse: click ignored (read-only overlay: \(notice)) item=\(item.id)")

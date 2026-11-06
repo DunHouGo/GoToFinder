@@ -85,9 +85,9 @@ final class OverlayKeyTap {
                 tap.onEvent?("key: code=\(keyCode) command=text consumed=\(consumed)")
                 return consumed ? nil : Unmanaged.passUnretained(event)
             }
-            // Shift+Tab 反向切分组；其余导航键行为不变。
-            let command: OverlayKeyCommand = (mapped == .nextGroup && event.flags.contains(.maskShift))
-                ? .previousGroup : mapped
+            // Shift+Tab 反向走浮层焦点链；其余导航键行为不变。
+            let command: OverlayKeyCommand = (mapped == .focusNext && modifiers.contains(.shift))
+                ? .focusPrevious : mapped
             let consumed = tap.handler?(command) == true
             tap.onEvent?("key: code=\(keyCode) command=\(command) consumed=\(consumed)")
             // 已消费：不再送到前台 App 的文件对话框。

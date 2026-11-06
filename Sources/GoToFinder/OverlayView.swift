@@ -105,6 +105,19 @@ public final class OverlayModel: ObservableObject {
 
     /// 横栏输入区是否处于真正的输入态：只有这时才画光标；浮层刚出现/鼠标 hover chip 时为 false。
     @Published public var inputFocused = false
+    /// 键盘焦点链当前元素（OV-9）。浮层不是 key window，Tab 由 CGEvent tap 接管，
+    /// 焦点只能由我们自己维护；`nil` 表示还没进入焦点链，不画焦点环。
+    @Published public var focusedElement: OverlayFocusElement?
+
+    /// Tab 的遍历顺序：搜索框 → 当前 chip → 其余 chip → 齿轮 → 省略号 → 展开行。
+    /// 展开面板只有在可见时才入链，避免焦点落到看不见的行上。
+    public var focusChain: [OverlayFocusElement] {
+        OverlayFocusChain.elements(
+            chipIDs: isBarMode ? barChips.map(\.id) : [],
+            hasGear: true,
+            hasOverflow: isBarMode,
+            expansionRowCount: isExpansionVisible ? expansionRows.count : 0)
+    }
     /// 当前目录一层扫描出的文件（只在有查询时展示，不做全盘索引）。
     @Published public var fileItems: [SearchResultItem] = []
     /// 二次弹出面板里键盘选中的行（与 chips 的 selectedID 独立）。
@@ -538,6 +551,45 @@ public final class OverlayModel: ObservableObject {
     }
 }
 
+/// 焦点环渲染参数：非 key 窗口用中性色（不借强调蓝），Increase Contrast 时加重。
+struct OverlayFocusRingStyle {
+    let ink: Color
+    let increaseContrast: Bool
+    let reduceMotion: Bool
+
+    var strokeColor: Color {
+        ink.opacity(OverlayFocusRing.strokeOpacity(increaseContrast: increaseContrast))
+    }
+}
+
+private struct OverlayFocusRingModifier: ViewModifier {
+    let isFocused: Bool
+    let style: OverlayFocusRingStyle
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(style.strokeColor, lineWidth: OverlayFocusRing.lineWidth)
+                        .padding(-2)
+                        .allowsHitTesting(false)
+                }
+            }
+            // Reduce Motion 下直接切换，不靠动画表达焦点。
+            .animation(style.reduceMotion ? nil : .easeOut(duration: 0.12), value: isFocused)
+    }
+}
+
+extension View {
+    func overlayFocusRing(_ isFocused: Bool, style: OverlayFocusRingStyle,
+                          cornerRadius: CGFloat = OverlayFocusRing.cornerRadius) -> some View {
+        modifier(OverlayFocusRingModifier(isFocused: isFocused, style: style,
+                                          cornerRadius: cornerRadius))
+    }
+}
+
 public struct OverlayView: View {
     @ObservedObject var model: OverlayModel
     @State private var hoveredID: Int64?
@@ -546,6 +598,8 @@ public struct OverlayView: View {
     @State private var languageTick = 0
     /// 每次按键的短促强调：背景变亮 80ms，让输入有即时反馈。
     @State private var queryPulse = false
+    /// 焦点链变化时同步 VoiceOver 焦点；非 key 窗口能否真正跟随由探针/实录验证。
+    @AccessibilityFocusState private var accessibilityFocus: OverlayFocusElement?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -566,6 +620,13 @@ public struct OverlayView: View {
     private var ink: Color { surface.ink == .light ? .white : .black }
 
     private var animationScale: Double { reduceMotion ? 0 : 1 }
+
+    /// 焦点环参数：非 key 窗口用中性色，不借强调蓝；画在控件外侧，避免挤变形。
+    private func focusRingStyle() -> OverlayFocusRingStyle {
+        OverlayFocusRingStyle(ink: ink,
+                              increaseContrast: colorSchemeContrast == .increased,
+                              reduceMotion: reduceMotion)
+    }
 
     private func t(_ key: L10nKey) -> String {
         _ = languageTick
@@ -608,6 +669,9 @@ public struct OverlayView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
             languageTick += 1
+        }
+        .onChange(of: model.focusedElement) { _, focus in
+            accessibilityFocus = focus
         }
     }
 
@@ -768,6 +832,12 @@ public struct OverlayView: View {
                     value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace)))
             }
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(t(.overlayBarPlaceholder)))
+        .accessibilityValue(Text(model.query))
+        .accessibilityFocused($accessibilityFocus, equals: .searchField)
+        .overlayFocusRing(model.focusedElement == .searchField, style: focusRingStyle(),
+                          cornerRadius: 9)
         .onChange(of: model.query) { _ in
             queryPulse = true
             DispatchQueue.main.asyncAfter(deadline: .now() + BarSearchFeedback.keyEmphasisDuration) {
@@ -896,6 +966,8 @@ public struct OverlayView: View {
                                  ? "\(chip.title), \(t(.overlayBarCurrent))"
                                  : chip.title))
         .accessibilityValue(Text(abbreviated(chip.path)))
+        .accessibilityFocused($accessibilityFocus, equals: .chip(chip.id))
+        .overlayFocusRing(model.focusedElement == .chip(chip.id), style: focusRingStyle())
     }
 
     /// 参考图里磁盘/卷用磁盘图标，其余都是黄色文件夹；当前项用绿点替代图标。
@@ -955,6 +1027,8 @@ public struct OverlayView: View {
             .help(t(.overlayBarMore))
             .accessibilityLabel(Text(t(.overlayBarMore)))
             .accessibilityValue(Text("\(count)"))
+            .accessibilityFocused($accessibilityFocus, equals: .overflow)
+            .overlayFocusRing(model.focusedElement == .overflow, style: focusRingStyle())
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -974,6 +1048,8 @@ public struct OverlayView: View {
             .contentShape(Rectangle())
             .help(t(.menuSettings))
             .accessibilityLabel(Text(t(.menuSettings)))
+            .accessibilityFocused($accessibilityFocus, equals: .gear)
+            .overlayFocusRing(model.focusedElement == .gear, style: focusRingStyle())
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -993,6 +1069,8 @@ public struct OverlayView: View {
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
             .accessibilityLabel(Text(t(.overlayBarMore)))
+            .accessibilityFocused($accessibilityFocus, equals: .overflow)
+            .overlayFocusRing(model.focusedElement == .overflow, style: focusRingStyle())
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(

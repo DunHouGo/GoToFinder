@@ -32,6 +32,8 @@ enum OverlayInputProbe {
         var jumpCheckpoints: [String: Int] = [:]
         var coalesced = 0
         var autoScheduled = false
+        /// OV-9 焦点链每一步的 `focus=`，最后汇总成 PASS/FAIL。
+        var focusObservations: [String] = []
         let startedAt = CFAbsoluteTimeGetCurrent()
 
         func log(_ text: String) {
@@ -166,9 +168,70 @@ enum OverlayInputProbe {
                         + "(expect \(jumpsBefore), 齿轮不跳转)")
                 }
             }
+            // 5) OV-9 键盘焦点链：切到横栏模式，用合成 Tab/Shift+Tab 走一圈。
+            //    横栏模式才有 chip / 齿轮 / 省略号 / 展开行；输入态让展开面板可见，行才会入链。
             DispatchQueue.main.asyncAfter(deadline: .now() + 13.0) {
-                finish(controller: controller, livePanel: livePanel, jumpRequests: jumpRequests,
-                       checkpoints: jumpCheckpoints, coalesced: coalesced)
+                controller.placementModeOverride = .bottom
+                controller.model.currentFolderPath = home
+                let panel = livePanel ?? fallbackPanel
+                _ = controller.show(panelInfo: panel, items: items, reason: "probe-focus")
+                controller.model.clickMode = .singleJump
+                controller.model.focusInput()
+                let chain = controller.model.focusChain
+                log("focus: chain=" + chain.map(\.debugName).joined(separator: ">"))
+
+                let forwardCount = chain.count
+                for step in 0..<(forwardCount * 2) {
+                    let shift = step >= forwardCount
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6 + Double(step) * 0.5) {
+                        if step == 0 { controller.model.focusedElement = nil }
+                        postKey(48, flags: shift ? [.maskShift] : [])
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                            let focus = controller.model.focusedElement?.debugName ?? "nil"
+                            if !shift { focusObservations.append(focus) }
+                            log("focus: step=\(step) key=\(shift ? "shiftTab" : "tab") focus=\(focus)")
+                        }
+                    }
+                }
+
+                let tail = 0.6 + Double(forwardCount * 2) * 0.5 + 0.4
+                // 激活分派：齿轮上空格 → 设置；chip 上 Return → 只跳该 chip；展开行上 Return → 打开该行。
+                DispatchQueue.main.asyncAfter(deadline: .now() + tail) {
+                    controller.model.focusedElement = .gear
+                    log("focus activate: gear + space")
+                    postKey(49)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + tail + 0.9) {
+                    if let chip = controller.model.barChips.first {
+                        controller.model.focusedElement = .chip(chip.id)
+                        jumpCheckpoints["focusChipJumpsBefore"] = jumpRequests
+                        log("focus activate: chip(\(chip.id)) + return")
+                        postKey(36)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + tail + 1.7) {
+                    if !controller.model.expansionRows.isEmpty {
+                        controller.model.focusedElement = .expansionRow(0)
+                        log("focus activate: expansionRow(0) + return")
+                        postKey(36)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + tail + 2.9) {
+                    let sawSearch = focusObservations.contains("searchField")
+                    let sawChip = focusObservations.contains { $0.hasPrefix("chip(") }
+                    let sawGear = focusObservations.contains("gear")
+                    let sawOverflow = focusObservations.contains("overflow")
+                    let sawRow = focusObservations.contains { $0.hasPrefix("expansionRow(") }
+                    print("---- probe focus chain result ----")
+                    print("focus chain steps=\(focusObservations) "
+                        + "search=\(sawSearch) chip=\(sawChip) gear=\(sawGear) "
+                        + "overflow=\(sawOverflow) row=\(sawRow)")
+                    print((sawSearch && sawChip && sawGear && sawOverflow)
+                        ? "PASS: focus chain reaches every surface"
+                        : "FAIL: focus chain missed a surface (见上方 focus: step= 行)")
+                    finish(controller: controller, livePanel: livePanel, jumpRequests: jumpRequests,
+                           checkpoints: jumpCheckpoints, coalesced: coalesced)
+                }
             }
         }
 
