@@ -31,13 +31,13 @@ public enum StatusItemPresentationPolicy {
                               symbolAvailable: Bool,
                               appGlyphAvailable: Bool = false,
                               appIconAvailable: Bool) -> StatusItemPresentation {
-        if appGlyphAvailable {
-            return StatusItemPresentation(icon: .appGlyph, isTemplate: true, title: "")
-        }
         if symbolAvailable {
             return StatusItemPresentation(icon: .symbol(name: symbolName),
                                           isTemplate: true,
                                           title: "")
+        }
+        if appGlyphAvailable {
+            return StatusItemPresentation(icon: .appGlyph, isTemplate: true, title: "")
         }
         if appIconAvailable {
             return StatusItemPresentation(icon: .appIcon, isTemplate: true, title: "")

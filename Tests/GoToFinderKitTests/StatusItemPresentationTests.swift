@@ -4,13 +4,24 @@ import GoToFinderKit
 /// 菜单栏图标呈现：SF Symbol 失效时必须回退到 AppIcon 或文字，且永远不会出现“宽度 0 的空白项”。
 enum StatusItemPresentationTests {
     static func register(_ suite: TestSuite) {
-        suite.test("the menu bar uses the app icon's own mark so the two icons match") {
+        suite.test("the menu bar prefers the system symbol") {
             let presentation = StatusItemPresentationPolicy.decide(
                 symbolName: "folder.badge.gearshape",
                 symbolAvailable: true,
                 appGlyphAvailable: true,
                 appIconAvailable: true)
-            try expectEqual(presentation.icon, .appGlyph, "优先用与应用图标同款的字形")
+            try expectEqual(presentation.icon, .symbol(name: "folder.badge.gearshape"),
+                            "SF Symbol 按 Apple 度量设计，优先直接使用")
+            try expectEqual(presentation.isTemplate, true, "菜单栏图标仍必须是 template")
+        }
+
+        suite.test("the app glyph is the first fallback when the symbol is unavailable") {
+            let presentation = StatusItemPresentationPolicy.decide(
+                symbolName: "no.such.symbol",
+                symbolAvailable: false,
+                appGlyphAvailable: true,
+                appIconAvailable: true)
+            try expectEqual(presentation.icon, .appGlyph, "符号取不到时用与应用图标同款的字形")
             try expectEqual(presentation.isTemplate, true, "菜单栏图标仍必须是 template")
         }
 

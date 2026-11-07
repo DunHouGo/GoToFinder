@@ -174,11 +174,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
-        // 图标优先级：应用图标同款字形（文件夹 + 箭头）→ SF Symbol → 打包的 AppIcon → 文字 "GF"。
-        // 任一级取不到时都必须保证 status item 有内容，否则宽度塌成 0 就完全看不见。
+        // 图标优先级：SF Symbol（按 Apple 度量设计的方形 template）→ 应用图标同款字形
+        // → 打包的 AppIcon → 文字 "GF"。每一级都必须产出 18×18 方形画布，
+        // 任一级取不到时也要保证 status item 有内容，否则宽度塌成 0 就完全看不见。
         let symbolName = "folder.badge.gearshape"
-        let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "GoToFinder")
-            ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "GoToFinder")
+        let symbolImage = Self.statusItemSymbolImage(symbolName)
         let glyphImage = StatusItemGlyph.image()
         let appIconImage = Self.statusItemAppIcon()
         let presentation = StatusItemPresentationPolicy.decide(
@@ -189,15 +189,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let image: NSImage?
         switch presentation.icon {
-        case .appGlyph: image = glyphImage
         case .symbol: image = symbolImage
+        case .appGlyph: image = glyphImage
         case .appIcon: image = appIconImage
         case .text: image = nil
         }
-        // 三级兜底全部走同一条尺寸规则：高 18pt、按原比例算宽，避免只有 SF Symbol 变大。
-        if let image {
-            let target = StatusItemIconSizing.size(for: image.size)
-            if image.size != target { image.size = target }
+        // 规范不变式：`NSImage.size` 必须是 18×18 正方形；状态项宽度由系统排版得出，
+        // 这里不碰 button/item 的 frame。各来源已在生成时做 aspect-fit，这里只复核尺寸。
+        if let image, image.size != StatusItemIconSizing.square {
+            image.size = StatusItemIconSizing.square
         }
         image?.isTemplate = presentation.isTemplate
         let button = item.button
@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         button?.title = presentation.title
         button?.font = {
             if case .text = presentation.icon {
-                return NSFont.systemFont(ofSize: StatusItemIconSizing.targetHeight)
+                return NSFont.systemFont(ofSize: StatusItemIconSizing.side)
             }
             return nil
         }()
@@ -263,7 +263,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// SF Symbol 失败时用打包的 AppIcon 缩成 18pt template 图；再失败返回 nil（由文字兜底）。
+    /// SF Symbol 直接作为 template 使用：只把系统给的原图等比放进 18×18 方形画布并居中。
+    /// 不用 `SymbolConfiguration(pointSize: 18)` —— 实测它会把 `folder.badge.gearshape`
+    /// 放大成 27×21pt，画布变成非方形，违反状态项 18×18 的规范。
+    private static func statusItemSymbolImage(_ name: String) -> NSImage? {
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "GoToFinder")
+            ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "GoToFinder")
+        guard let symbol else { return nil }
+        let fitted = StatusItemIconSizing.fittedRect(for: symbol.size)
+        let image = NSImage(size: StatusItemIconSizing.square)
+        image.lockFocus()
+        defer { image.unlockFocus() }
+        symbol.draw(in: fitted, from: .zero, operation: .sourceOver, fraction: 1)
+        image.isTemplate = true
+        return image
+    }
+
+    /// SF Symbol 失败时用打包的 AppIcon 缩成 18×18 template 图；再失败返回 nil（由文字兜底）。
     private static func statusItemAppIcon() -> NSImage? {
         let icon = NSImage(named: NSImage.applicationIconName)
             ?? Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
@@ -271,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ?? NSImage(named: "AppIcon")
         guard let icon else { return nil }
         let copy = icon.copy() as? NSImage ?? icon
-        copy.size = NSSize(width: 18, height: 18)
+        copy.size = StatusItemIconSizing.square
         copy.isTemplate = true
         return copy
     }

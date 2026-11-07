@@ -4,26 +4,23 @@ import GoToFinderKit
 /// 菜单栏图标：与应用图标（Dock 里那颗蓝色图标）同款字形 —— 白色文件夹 + 跳转箭头，
 /// 只是菜单栏按惯例保持单色 template（深色菜单栏显示白色、浅色菜单栏自动反色）。
 enum StatusItemGlyph {
-    /// 排版基准尺寸；真正输出会按墨迹包围盒缩放到 18pt 高。
-    static let referenceSize: CGFloat = 18
-
     static func image() -> NSImage? {
-        let metrics = StatusItemGlyphMetrics(size: referenceSize)
+        let metrics = StatusItemGlyphMetrics(size: StatusItemIconSizing.side)
         let ink = metrics.inkBounds
         guard ink.width > 0, ink.height > 0 else { return nil }
 
-        // 文件夹字形在 18×18 画布里只占约一半高度，直接输出会和相邻系统图标差一圈。
-        // 等比放大到「墨迹高 18pt」，画布宽度按字形原比例（约 22pt），不做拉伸。
-        let target = StatusItemIconSizing.size(for: ink.size)
-        let scale = target.height / ink.height
-        let canvas = NSSize(width: ink.width * scale, height: target.height)
-        let image = NSImage(size: canvas)
+        // 画布固定 18×18；字形墨迹按原比例 aspect-fit 并居中，不拉伸、不改画布比例。
+        let fitted = StatusItemIconSizing.fittedRect(for: ink.size)
+        let scale = fitted.width / ink.width
+
+        let image = NSImage(size: StatusItemIconSizing.square)
         image.lockFocus()
         defer { image.unlockFocus() }
 
         guard let context = NSGraphicsContext.current?.cgContext else { return nil }
         context.scaleBy(x: scale, y: scale)
-        context.translateBy(x: -ink.minX, y: -ink.minY)
+        context.translateBy(x: fitted.minX / scale - ink.minX,
+                            y: fitted.minY / scale - ink.minY)
         draw(metrics)
 
         image.isTemplate = true
