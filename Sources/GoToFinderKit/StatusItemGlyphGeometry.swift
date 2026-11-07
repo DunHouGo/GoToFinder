@@ -14,6 +14,17 @@ public struct StatusItemGlyphMetrics: Equatable, Sendable {
     public let cornerRadius: CGFloat
     public let arrowCornerRadius: CGFloat
 
+    /// 真正有墨迹的包围盒（文件夹主体 + 标签页 + 箭头）。
+    /// 画布是正方形，但字形只占其中一部分高度；菜单栏要按这份“实际视觉尺寸”缩放，
+    /// 否则 18pt 画布里的图标看起来只有系统图标的一半高。
+    public var inkBounds: CGRect {
+        var bounds = body.union(tab).union(arrowShaft)
+        for point in arrowHead {
+            bounds = bounds.union(CGRect(x: point.x, y: point.y, width: 0, height: 0))
+        }
+        return bounds
+    }
+
     /// - Parameters:
     ///   - size: 画布边长（菜单栏用 18pt）。
     ///   - insetRatio: 圆角方块相对画布的内缩。应用图标是 0.085（图标留白）；

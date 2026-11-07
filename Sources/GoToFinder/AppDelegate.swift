@@ -194,10 +194,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .appIcon: image = appIconImage
         case .text: image = nil
         }
+        // 三级兜底全部走同一条尺寸规则：高 18pt、按原比例算宽，避免只有 SF Symbol 变大。
+        if let image {
+            let target = StatusItemIconSizing.size(for: image.size)
+            if image.size != target { image.size = target }
+        }
         image?.isTemplate = presentation.isTemplate
         let button = item.button
         button?.image = image
         button?.title = presentation.title
+        button?.font = {
+            if case .text = presentation.icon {
+                return NSFont.systemFont(ofSize: StatusItemIconSizing.targetHeight)
+            }
+            return nil
+        }()
         button?.imagePosition = image == nil ? .noImage
             : (presentation.title.isEmpty ? .imageOnly : .imageLeft)
         button?.toolTip = "GoToFinder"
