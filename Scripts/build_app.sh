@@ -30,6 +30,8 @@ VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resour
 BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Resources/Info.plist)"
 
 echo "==> swift build -c $CONFIG --product GoToFinder"
+source Scripts/sdk.sh
+gf_select_sdk
 swift build -c "$CONFIG" --product GoToFinder
 
 BIN=".build/$CONFIG/GoToFinder"

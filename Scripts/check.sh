@@ -6,8 +6,12 @@
 #   ./Scripts/check.sh --list                # 列出所有用例（suite.case）
 #
 # 失败时脚本最后一行是 "CHECK FAILED: ..."，可直接粘进报告。
+# SDK 探测见 Scripts/sdk.sh（默认 SDK 的 SwiftUI 宏插件缺失时自动回退）。
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+
+source Scripts/sdk.sh
+gf_select_sdk
 
 echo "== swift build =="
 if ! swift build; then
