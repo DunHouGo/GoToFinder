@@ -11,6 +11,9 @@ public enum OverlayPlacementMode: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    /// 只有横栏形态（auto/bottom/top）会用到“与面板的间距”；侧栏形态忽略该值。
+    public var usesDialogGap: Bool { self != .side }
+
     public static let defaultValue: OverlayPlacementMode = .auto
 }
 

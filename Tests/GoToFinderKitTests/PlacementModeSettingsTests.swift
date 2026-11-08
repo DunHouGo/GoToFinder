@@ -31,5 +31,12 @@ enum PlacementModeSettingsTests {
             try expectEqual(OverlayPlacementMode.allCases, [.auto, .bottom, .top, .side], "四种模式")
             try expectEqual(OverlayPlacementMode.defaultValue, .auto, "默认值")
         }
+
+        suite.test("dialog gap only applies to bar placements") {
+            try expectEqual(OverlayPlacementMode.auto.usesDialogGap, true, "auto 可能落到横栏")
+            try expectEqual(OverlayPlacementMode.bottom.usesDialogGap, true, "bottom")
+            try expectEqual(OverlayPlacementMode.top.usesDialogGap, true, "top")
+            try expectEqual(OverlayPlacementMode.side.usesDialogGap, false, "侧栏不使用间距")
+        }
     }
 }

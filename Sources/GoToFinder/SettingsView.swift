@@ -218,13 +218,6 @@ struct SettingsView: View {
                         .accessibilityLabel(t(.showInDock))
                 }
                 settingsDivider
-                SettingsRow(t(.showFinderSidebar), help: t(.showFinderSidebarHelp)) {
-                    Toggle("", isOn: liveBinding("showFinderSidebar", $showFinderSidebar))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityLabel(t(.showFinderSidebar))
-                }
-                settingsDivider
                 SettingsRow(t(.versionLabel)) {
                     Text(appVersion).foregroundStyle(.secondary)
                 }
@@ -235,6 +228,10 @@ struct SettingsView: View {
 
     private var overlaySurfaceTone: OverlaySurfaceTone {
         colorScheme == .dark ? .dark : .light
+    }
+
+    private var placementMode: OverlayPlacementMode {
+        OverlayPlacementMode(rawValue: placementModeRaw) ?? .defaultValue
     }
 
     /// 不透明度下限由当前外观与 Increase Contrast 反算，不是固定 50%。
@@ -369,17 +366,19 @@ struct SettingsView: View {
                     .frame(width: 170)
                 }
                 settingsDivider
-                NumberSliderRow(label: t(.overlayBarGapLabel),
-                                help: t(.overlayBarGapHelp),
-                                unit: t(.pointsUnit),
-                                value: overlayBarGap,
-                                range: 0...16,
-                                step: 1) { newValue in
-                    overlayBarGap = newValue
-                    // 松手提交，浮层立即按新间距重排。
-                    onSettingChanged("overlayBarGap")
+                if placementMode.usesDialogGap {
+                    NumberSliderRow(label: t(.overlayBarGapLabel),
+                                    help: t(.overlayBarGapHelp),
+                                    unit: t(.pointsUnit),
+                                    value: overlayBarGap,
+                                    range: 0...16,
+                                    step: 1) { newValue in
+                        overlayBarGap = newValue
+                        // 松手提交，浮层立即按新间距重排。
+                        onSettingChanged("overlayBarGap")
+                    }
+                    settingsDivider
                 }
-                settingsDivider
                 NumberSliderRow(label: t(.overlayOpacity),
                                 help: t(.overlayOpacityHelp),
                                 unit: t(.percentUnit),
@@ -392,18 +391,11 @@ struct SettingsView: View {
                     onSettingChanged("overlaySurfaceOpacityPercent")
                 }
                 settingsDivider
-                SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
-                    Toggle("", isOn: $showAddressBar)
+                SettingsRow(t(.showFinderSidebar), help: t(.showFinderSidebarHelp)) {
+                    Toggle("", isOn: liveBinding("showFinderSidebar", $showFinderSidebar))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .accessibilityLabel(t(.addressBar))
-                }
-                settingsDivider
-                SettingsRow(t(.typeToFilter), help: t(.typeToFilterHelp)) {
-                    Toggle("", isOn: $typeToFilterPanel)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityLabel(t(.typeToFilter))
+                        .accessibilityLabel(t(.showFinderSidebar))
                 }
             }
             Spacer(minLength: 0)
@@ -444,6 +436,13 @@ struct SettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .accessibilityLabel(t(.doubleControl))
+                }
+                settingsDivider
+                SettingsRow(t(.typeToFilter), help: t(.typeToFilterHelp)) {
+                    Toggle("", isOn: $typeToFilterPanel)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.typeToFilter))
                 }
                 settingsDivider
                 SettingsRow(L10n.format(.scanDepthFormat, language: language, quickSearchScanDepth),
@@ -712,6 +711,14 @@ struct SettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .accessibilityLabel(t(.diagnosticsLogging))
+                }
+                settingsDivider
+                // 兼容/诊断用：常规路径是零表单选中侧边栏，只有排查或特殊目录才需要表单。
+                SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
+                    Toggle("", isOn: $showAddressBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.addressBar))
                 }
                 settingsDivider
                 HStack(spacing: 8) {
