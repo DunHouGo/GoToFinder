@@ -9,7 +9,7 @@ enum StatusItemGlyph {
         let ink = metrics.inkBounds
         guard ink.width > 0, ink.height > 0 else { return nil }
 
-        // 画布固定 18×18；字形墨迹按“标定绘制高度 14.5pt”缩放并居中，不拉伸。
+        // 画布固定 18×18；字形墨迹按“标定绘制高度 14.25pt”缩放并居中，不拉伸。
         let fitted = StatusItemIconSizing.inkRect(forInk: ink.size)
         let scale = fitted.width / ink.width
 

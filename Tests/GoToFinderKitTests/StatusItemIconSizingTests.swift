@@ -31,26 +31,27 @@ enum StatusItemIconSizingTests {
                             "邻居墨迹实测上限为 13.5pt")
 
             // SF Symbol 的墨迹边界含约 1px 抗锯齿边：按 13.5pt 绘制，@2x 实测只有 25px；
-            // 按 14.5pt 绘制实测 27px，才和邻居真正对齐。所以缩放基准是绘制高度 14.5pt。
-            try expectEqual(StatusItemIconSizing.inkDrawHeight, 14.5, accuracy: 1e-6,
-                            "绘制高度取标定后的 14.5pt，使 @2x 实测达到 27px")
+            // 逐档实测 14.0pt→26px、14.25pt→27px、14.5pt→28px，取 14.25pt 与最高的邻居齐平
+            // （勿扰 27px，电池/控制中心 26px）。这就是缩放基准，不是墨迹实测值本身。
+            try expectEqual(StatusItemIconSizing.inkDrawHeight, 14.25, accuracy: 1e-6,
+                            "绘制高度取标定后的 14.25pt，使 @2x 实测达到 27px")
             try expectGreaterThanOrEqual(StatusItemIconSizing.inkDrawHeight,
                                          StatusItemIconSizing.neighborInkHeight,
                                          "绘制高度不能低于邻居实测高度")
-            try expectEqual(StatusItemIconSizing.minimumInkHeightRatio, 14.5 / 18.0,
-                            accuracy: 1e-6, "墨迹高度至少是画布的 80%")
+            try expectEqual(StatusItemIconSizing.minimumInkHeightRatio, 14.25 / 18.0,
+                            accuracy: 1e-6, "墨迹高度至少是画布的 79%")
 
             // 实际选用的 folder / folder.fill：实测墨迹 14.5×12pt（宽高比 1.21）。
             let folder = StatusItemIconSizing.inkRect(forInk: CGSize(width: 14.5, height: 12))
-            try expectEqual(folder.height, 14.5, accuracy: 0.01, "墨迹高度对齐邻居的 27px")
+            try expectEqual(folder.height, 14.25, accuracy: 0.01, "墨迹高度对齐邻居的 27px")
             try expectLessThanOrEqual(folder.width, 18, "不越出正方形画布")
             try expectEqual(folder.midX, 9, accuracy: 1e-6, "墨迹水平居中")
             try expectEqual(folder.midY, 9, accuracy: 1e-6, "墨迹垂直居中")
-            try expectGreaterThanOrEqual(folder.height / StatusItemIconSizing.side, 0.80,
-                                         "墨迹高度至少占画布 80%")
+            try expectGreaterThanOrEqual(folder.height / StatusItemIconSizing.side, 0.79,
+                                         "墨迹高度至少占画布 79%")
 
             // 旧符号 folder.badge.gearshape 实测墨迹 17.125×12.125pt（宽高比 1.41）。
-            // 在 18pt 正方形内最多只有 14.5pt 高（画布 80.6%），达不到 14.5pt 的绘制基准。
+            // 在 18pt 正方形内最多只有 12.74pt 高（画布 70.8%），达不到 14.25pt 的绘制基准。
             try expectEqual(StatusItemIconSizing.reachesNeighborInkHeight(
                                 inkAspect: 17.125 / 12.125), false,
                             "1.41 的宽符号无法在正方形内达到邻居视觉高度，应换符号")
@@ -71,8 +72,8 @@ enum StatusItemIconSizingTests {
             try expectEqual(wide.width / wide.height, 4, accuracy: 1e-6, "不得单轴拉伸")
 
             let tall = StatusItemIconSizing.inkRect(forInk: CGSize(width: 10, height: 40))
-            try expectEqual(tall.height, 14.5, accuracy: 1e-6, "高图仍以标定墨迹高度为准")
-            try expectEqual(tall.width, 3.625, accuracy: 1e-6, "宽图按 1:4 原比例")
+            try expectEqual(tall.height, 14.25, accuracy: 1e-6, "高图仍以标定墨迹高度为准")
+            try expectEqual(tall.width, 3.5625, accuracy: 1e-6, "宽图按 1:4 原比例")
             try expectEqual(tall.height / tall.width, 4, accuracy: 1e-6, "不得单轴拉伸")
         }
 
@@ -96,7 +97,7 @@ enum StatusItemIconSizingTests {
             let fitted = StatusItemIconSizing.inkRect(forInk: ink.size)
 
             try expectGreaterThanOrEqual(ink.width, ink.height, "文件夹字形横向比纵向宽")
-            try expectEqual(fitted.height, 14.5, accuracy: 0.01, "备用字形同样对齐邻居")
+            try expectEqual(fitted.height, 14.25, accuracy: 0.01, "备用字形同样对齐邻居")
             try expectLessThanOrEqual(fitted.width, 18, "不越出画布")
             try expectGreaterThanOrEqual(fitted.minY, 0, "不越出画布下边")
             try expectEqual(fitted.midX, 9, accuracy: 1e-6, "墨迹水平居中")
