@@ -233,5 +233,66 @@ enum OverlayFooterCopyTests {
                 }
             }
         }
+
+        suite.test("footer shows only shortcut symbols; the sentence moves to tooltip/VoiceOver") {
+            for mode in [OverlaySessionMode.panel, .global] {
+                for click in [OverlayClickMode.singleJump, .doubleJump] {
+                    for language in [AppLanguage.zhHans, .en] {
+                        let hint = OverlayHint.footerKeys(mode: mode, clickMode: click,
+                                                          hasItems: true, readOnly: false,
+                                                          language: language)
+                        let full = OverlayHint.footer(mode: mode, clickMode: click,
+                                                      language: language)
+                        try expectEqual(hint.accessibilityText, full,
+                                        "tooltip 与无障碍 label 仍须完整朗读整句")
+                        try expect(!hint.keys.isEmpty, "有可用交互时必须至少给一个快捷键")
+                        for key in hint.keys {
+                            try expect(key.rangeOfCharacter(from: .letters) == nil,
+                                       "只显示快捷键符号，不显示文字：\(key)")
+                            try expect(!key.unicodeScalars.contains {
+                                (0x4E00...0x9FFF).contains($0.value)
+                            }, "不得混入中文：\(key)")
+                        }
+                        try expect(hint.keys.contains("⎋"), "任何可用状态都能 Esc 关闭")
+                    }
+                }
+            }
+        }
+
+        suite.test("footer keys follow the actions that are actually available") {
+            let panelSingle = OverlayHint.footerKeys(mode: .panel, clickMode: .singleJump,
+                                                     language: .zhHans)
+            try expectEqual(panelSingle.keys, ["↑↓", "↩", "⎋"], "单击模式：选择 / Return / Esc")
+
+            let panelDouble = OverlayHint.footerKeys(mode: .panel, clickMode: .doubleJump,
+                                                     language: .zhHans)
+            try expectEqual(panelDouble.keys, ["↑↓", "⎋"], "双击模式下没有 Return")
+
+            let off = OverlayHint.footerKeys(mode: .panel, clickMode: .off, language: .zhHans)
+            try expectEqual(off.keys, [], "关闭点击跳转后不显示任何快捷键")
+            try expectEqual(off.accessibilityText, "")
+
+            let readOnly = OverlayHint.footerKeys(mode: .panel, clickMode: .singleJump,
+                                                  readOnly: true, language: .zhHans)
+            try expectEqual(readOnly.keys, ["↑↓", "⎋"], "只读态没有 Return")
+
+            let empty = OverlayHint.footerKeys(mode: .panel, clickMode: .singleJump,
+                                               hasItems: false, language: .zhHans)
+            try expectEqual(empty.keys, ["⎋"], "空态只剩 Esc")
+            try expectEqual(empty.accessibilityText,
+                            OverlayHint.footer(mode: .panel, clickMode: .singleJump,
+                                               language: .zhHans),
+                            "空态仍用完整句子做无障碍说明")
+        }
+
+        suite.test("bar shortcut keeps only the key symbol") {
+            for language in [AppLanguage.zhHans, .en] {
+                let hint = OverlayHint.barShortcut(language: language)
+                try expectEqual(hint.keys, ["⌘⇧G"], "横栏只显示快捷键")
+                let label = L10n.t(.overlayBarShortcutLabel, language: language)
+                try expectEqual(hint.accessibilityText, "\(label) ⌘⇧G",
+                                "解释文字（前往 / Go to）进 tooltip")
+            }
+        }
     }
 }

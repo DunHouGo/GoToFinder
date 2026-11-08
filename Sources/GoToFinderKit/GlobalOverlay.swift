@@ -80,6 +80,20 @@ public enum OverlaySessionMode: String, Equatable, Sendable {
     }
 }
 
+/// 页脚视觉提示：`keys` 只放快捷键符号（`↑↓` / `↩` / `⎋`），
+/// 完整解释放进 `accessibilityText`（悬停 tooltip + VoiceOver 朗读）。
+public struct OverlayFooterHint: Equatable, Sendable {
+    public let keys: [String]
+    public let accessibilityText: String
+
+    public init(keys: [String], accessibilityText: String) {
+        self.keys = keys
+        self.accessibilityText = accessibilityText
+    }
+
+    public var isVisible: Bool { !keys.isEmpty }
+}
+
 /// 底部提示的唯一来源：无面板时明确写出“在 Finder 中打开”。
 public enum OverlayHint {
     public static func footer(mode: OverlaySessionMode, clickMode: OverlayClickMode,
@@ -98,6 +112,36 @@ public enum OverlayHint {
             case .off: return ""
             }
         }
+    }
+
+    /// 视觉提示只给当前真正可用的快捷键符号；解释文字保留在无障碍 label / tooltip。
+    /// - `hasItems == false`：空态没有可选/可打开的条目，只留 Esc。
+    /// - `readOnly == true`：权限被撤销后 Return 被拦截，只留选择与 Esc。
+    /// - 双击模式：单击只选中、不打开，因此不显示 Return。
+    public static func footerKeys(mode: OverlaySessionMode, clickMode: OverlayClickMode,
+                                  hasItems: Bool = true, readOnly: Bool = false,
+                                  language: AppLanguage? = nil) -> OverlayFooterHint {
+        let text = footer(mode: mode, clickMode: clickMode, language: language)
+        guard clickMode != .off else {
+            return OverlayFooterHint(keys: [], accessibilityText: text)
+        }
+        var keys: [String] = []
+        if hasItems {
+            keys.append("↑↓")
+            if !readOnly, mode == .global || clickMode == .singleJump {
+                keys.append("↩")
+            }
+        }
+        keys.append("⎋")
+        return OverlayFooterHint(keys: keys, accessibilityText: text)
+    }
+
+    /// 横栏的“前往 ⌘⇧G”：视觉只留快捷键，文字（前往 / Go to）进 tooltip。
+    public static func barShortcut(language: AppLanguage? = nil) -> OverlayFooterHint {
+        OverlayFooterHint(
+            keys: [OverlayBarLayout.shortcutHint],
+            accessibilityText: "\(L10n.t(.overlayBarShortcutLabel, language: language)) "
+                + OverlayBarLayout.shortcutHint)
     }
 }
 

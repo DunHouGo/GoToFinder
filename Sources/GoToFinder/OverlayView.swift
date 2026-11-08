@@ -288,9 +288,12 @@ public final class OverlayModel: ObservableObject {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// 底部一行小字：无面板时明确写出“在 Finder 中打开该目录”。
-    public var footerHint: String {
-        OverlayHint.footer(mode: sessionMode, clickMode: clickMode, language: L10n.currentLanguage())
+    /// 页脚只显示当前可用的快捷键符号；完整解释在 `accessibilityText`（tooltip / VoiceOver）。
+    public var footerShortcut: OverlayFooterHint {
+        OverlayHint.footerKeys(mode: sessionMode, clickMode: clickMode,
+                               hasItems: !visibleItems.isEmpty,
+                               readOnly: readOnlyMessage != nil,
+                               language: L10n.currentLanguage())
     }
 
     public var selectedItem: FolderSuggestion? {
@@ -685,8 +688,10 @@ public struct OverlayView: View {
                 divider
             }
             stateContent
-            divider
-            footer
+            if showsFooter {
+                divider
+                footer
+            }
         }
         .frame(width: 320, height: 348)
         .background(.ultraThinMaterial)
@@ -853,18 +858,17 @@ public struct OverlayView: View {
         return Double((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    /// 参考图没有 keycap 盒子：快捷键退成一行浅灰文字，避免和右侧按钮抢注意力。
+    /// 参考图没有 keycap 盒子：只留浅灰快捷键符号；"前往" 文字进 tooltip / VoiceOver。
     private var barShortcutHint: some View {
-        HStack(spacing: 6) {
-            Text(t(.overlayBarShortcutLabel))
-                .font(.system(size: OverlayTypography.size(for: .caption)))
-                .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
-            Text(OverlayBarLayout.shortcutHint)
-                .font(.system(size: OverlayTypography.size(for: .caption), weight: .medium,
-                              design: .monospaced))
-                .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
-        }
-        .fixedSize()
+        let hint = OverlayHint.barShortcut(language: L10n.currentLanguage())
+        return Text(hint.keys.joined(separator: " "))
+            .font(.system(size: OverlayTypography.size(for: .caption), weight: .medium,
+                          design: .monospaced))
+            .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+            .fixedSize()
+            .help(hint.accessibilityText)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(hint.accessibilityText))
     }
 
     private func barChipsRow(limit: Int) -> some View {
@@ -1458,8 +1462,13 @@ public struct OverlayView: View {
         }
     }
 
+    /// 没有任何页脚内容（无状态、无选中项、也无可用快捷键）时整条隐藏，不留空条。
+    private var showsFooter: Bool {
+        model.status != nil || model.selectedItem != nil || model.footerShortcut.isVisible
+    }
+
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             if let status = model.status {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: statusIcon(status))
@@ -1490,7 +1499,7 @@ public struct OverlayView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 7)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
             } else if model.failure == nil, let item = model.selectedItem {
                 if !item.isMissing {
                     Text(item.path)
@@ -1500,27 +1509,32 @@ public struct OverlayView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                hintText
+                shortcutKeys
             } else {
-                hintText
+                shortcutKeys
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var hint: String {
-        model.footerHint
-    }
-
-    /// 提示语最多两行：文案里已按 300pt 预算主动折行，这里兜底防第三行。
-    private var hintText: some View {
-        Text(hint)
-            .font(.system(size: OverlayTypography.size(for: .caption)))
-            .foregroundStyle(.tertiary)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
+    /// 视觉上只有快捷键符号；整句解释放进悬停 tooltip 与 VoiceOver label。
+    /// 视觉省略不等于语义省略。
+    private var shortcutKeys: some View {
+        let hint = model.footerShortcut
+        return HStack(spacing: 8) {
+            ForEach(hint.keys, id: \.self) { key in
+                Text(key)
+                    .font(.system(size: OverlayTypography.size(for: .caption),
+                                  weight: .medium, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(height: 14)
+        .help(hint.accessibilityText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(hint.accessibilityText))
     }
 
     private func statusIcon(_ status: String) -> String {
