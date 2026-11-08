@@ -27,6 +27,13 @@ public struct StatusItemPresentation: Equatable, Sendable {
 public enum StatusItemPresentationPolicy {
     public static let fallbackTitle = "GF"
 
+    /// 菜单栏首选符号。实测墨迹 14.5×12pt（宽高比 1.21），
+    /// 能在 18pt 正方形内达到邻居系统图标的 13pt 墨迹高度；
+    /// 旧的 `folder.badge.gearshape` 墨迹宽高比 1.41，最多只能到 12.7pt，故换掉。
+    public static let preferredSymbolName = "folder.fill"
+    /// 首选符号的实测墨迹宽高比，供 `StatusItemIconSizing.reachesNeighborInkHeight` 校验。
+    public static let preferredSymbolInkAspect: CGFloat = 14.5 / 12
+
     public static func decide(symbolName: String,
                               symbolAvailable: Bool,
                               appGlyphAvailable: Bool = false,

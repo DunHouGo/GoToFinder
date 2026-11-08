@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // 图标优先级：SF Symbol（按 Apple 度量设计的方形 template）→ 应用图标同款字形
         // → 打包的 AppIcon → 文字 "GF"。每一级都必须产出 18×18 方形画布，
         // 任一级取不到时也要保证 status item 有内容，否则宽度塌成 0 就完全看不见。
-        let symbolName = "folder.badge.gearshape"
+        let symbolName = StatusItemPresentationPolicy.preferredSymbolName
         let symbolImage = Self.statusItemSymbolImage(symbolName)
         let glyphImage = StatusItemGlyph.image()
         let appIconImage = Self.statusItemAppIcon()
@@ -263,20 +263,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// SF Symbol 直接作为 template 使用：只把系统给的原图等比放进 18×18 方形画布并居中。
-    /// 不用 `SymbolConfiguration(pointSize: 18)` —— 实测它会把 `folder.badge.gearshape`
-    /// 放大成 27×21pt，画布变成非方形，违反状态项 18×18 的规范。
+    /// SF Symbol 直接作为 template 使用：按“墨迹高度对齐邻居 13pt”放进 18×18 方形画布。
+    /// 不用 `SymbolConfiguration(pointSize: 18)` —— 实测它会把符号放大成 27×21pt，
+    /// 画布变成非方形，违反状态项 18×18 的规范。
     private static func statusItemSymbolImage(_ name: String) -> NSImage? {
-        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "GoToFinder")
-            ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "GoToFinder")
-        guard let symbol else { return nil }
-        let fitted = StatusItemIconSizing.fittedRect(for: symbol.size)
-        let image = NSImage(size: StatusItemIconSizing.square)
-        image.lockFocus()
-        defer { image.unlockFocus() }
-        symbol.draw(in: fitted, from: .zero, operation: .sourceOver, fraction: 1)
-        image.isTemplate = true
-        return image
+        StatusItemSymbolIcon.image(named: name)
     }
 
     /// SF Symbol 失败时用打包的 AppIcon 缩成 18×18 template 图；再失败返回 nil（由文字兜底）。
@@ -387,7 +378,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             lines.append("screen: frame=\(frame.map(Self.describe) ?? "-") onScreen=\(onScreen) "
                 + "screens=\(NSScreen.screens.map { Self.describe($0.frame) }.joined(separator: " | "))")
             let imageInfo = image.map {
-                "size=\(Int($0.size.width))x\(Int($0.size.height)) template=\($0.isTemplate)"
+                "size=\(Int($0.size.width))x\(Int($0.size.height)) template=\($0.isTemplate) "
+                    + "reps=\($0.representations.map { "\($0.pixelsWide)x\($0.pixelsHigh)" }.joined(separator: ","))"
             } ?? "nil"
             lines.append("image: \(imageInfo) title=\"\(button.title)\" "
                 + "imagePosition=\(button.imagePosition.rawValue)")
