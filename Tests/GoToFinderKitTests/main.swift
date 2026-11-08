@@ -78,5 +78,6 @@ OverlayFooterCopyTests.register(suite("OverlayFooterCopy"))
 OverlayFocusChainTests.register(suite("OverlayFocusChain"))
 LatestRequestGateTests.register(suite("LatestRequestGate"))
 QuickSearchHIGTests.register(suite("QuickSearchHIG"))
+ResultRowContentTests.register(suite("ResultRowContent"))
 
 await runAllSuites()

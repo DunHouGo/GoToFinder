@@ -6,7 +6,6 @@ public enum QuickSearchTextRole: String, CaseIterable, Sendable {
     case input
     case rowName
     case rowPath
-    case badge
     case emptyTitle
     case scope
     case status
@@ -18,7 +17,7 @@ public enum QuickSearchTypography {
         switch role {
         case .input, .rowName, .emptyTitle:
             return OverlayTypography.bodySize
-        case .rowPath, .badge, .scope, .status, .footer:
+        case .rowPath, .scope, .status, .footer:
             return OverlayTypography.secondarySize
         }
     }

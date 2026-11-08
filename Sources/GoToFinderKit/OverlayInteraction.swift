@@ -257,15 +257,6 @@ public enum SuggestionSource: String, CaseIterable, Sendable {
         }
     }
 
-    public var badge: String {
-        switch self {
-        case .favorite: return "PINNED"
-        case .app: return "APP"
-        case .recent: return "RECENT"
-        case .finderSidebar: return "FINDER"
-        }
-    }
-
     public static func strongest(isFavorite: Bool, isAppMemory: Bool) -> SuggestionSource {
         if isFavorite { return .favorite }
         if isAppMemory { return .app }

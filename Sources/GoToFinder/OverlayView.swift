@@ -1359,23 +1359,32 @@ public struct OverlayView: View {
         let selected = item.id == model.selectedID
         let hovered = item.id == hoveredID
         let pressed = item.id == pressedID
-        let source = SuggestionRanking.source(for: item)
+        let text = ResultRowContent.folder(name: item.displayName,
+                                           path: abbreviated(item.path),
+                                           source: SuggestionRanking.source(for: item),
+                                           isMissing: item.isMissing)
+        let relativeText = item.isMissing ? "" : relative(item.lastVisited)
+        let trailingWidth = relativeText.isEmpty ? 0
+            : ResultRowLayout.monospacedWidth(relativeText,
+                                              fontSize: OverlayTypography.size(for: .secondary))
+        // 侧栏面板 320pt，列表左右各 9pt 内边距。
+        let nameWidth = ResultRowLayout.nameWidth(rowWidth: 320 - 18, trailingWidth: trailingWidth)
 
-        let content = HStack(spacing: 8) {
+        let content = HStack(spacing: ResultRowLayout.spacing) {
             folderIcon(item)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(item.displayName)
+                    Text(text.name)
                         .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                         .lineLimit(1)
                         .foregroundStyle(item.isMissing ? AnyShapeStyle(.secondary)
                                           : AnyShapeStyle(.primary))
-                    badge(source.badge, color: sourceColor(source))
-                    if item.isMissing {
-                        badge("MISSING", color: .red)
+                        .frame(maxWidth: nameWidth, alignment: .leading)
+                    if let stateBadge = text.badge {
+                        badge(stateBadge, color: .red)
                     }
                 }
-                Text(item.isMissing ? t(.overlayMissingFolder) : abbreviated(item.path))
+                Text(item.isMissing ? t(.overlayMissingFolder) : text.path)
                     .font(.system(size: OverlayTypography.size(for: .secondary)))
                     .foregroundStyle(item.isMissing ? AnyShapeStyle(.tertiary)
                                       : AnyShapeStyle(.secondary))
@@ -1383,13 +1392,14 @@ public struct OverlayView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            if !item.isMissing {
-                Text(relative(item.lastVisited))
+            if !relativeText.isEmpty {
+                Text(relativeText)
                     .font(.system(size: OverlayTypography.size(for: .secondary), design: .monospaced))
                     .foregroundStyle(.tertiary)
+                    .frame(minWidth: trailingWidth, alignment: .trailing)
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, ResultRowLayout.horizontalPadding)
         .padding(.vertical, 4)
         .frame(minHeight: OverlayMetrics.minimumHitTarget)
         .background(
@@ -1435,10 +1445,10 @@ public struct OverlayView: View {
                 }
             }
         }
-        .help(item.path)
+        .help(text.tooltip)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(item.displayName), \(abbreviated(item.path))"))
-        .accessibilityValue(Text(item.isMissing ? t(.overlayMissingFolder) : source.badge))
+        .accessibilityLabel(Text(text.accessibilityLabel()))
+        .accessibilityValue(Text(text.accessibilityValue))
         // 点击不在这里绑定：非 key 的 NSPanel 里 SwiftUI 手势收不到点击，
         // 由 OverlayController 在 AppKit 层用行矩形命中后调用 `model.handleClick`。
         return content
@@ -1549,15 +1559,6 @@ public struct OverlayView: View {
         if pressed { return Color.primary.opacity(0.10) }
         if hovered { return Color.primary.opacity(chrome.hoverFillOpacity) }
         return Color.clear
-    }
-
-    private func sourceColor(_ source: SuggestionSource) -> Color {
-        switch source {
-        case .favorite: return .orange
-        case .app: return .accentColor
-        case .recent: return Color(nsColor: .secondaryLabelColor)
-        case .finderSidebar: return .blue
-        }
     }
 
     private func folderIcon(_ item: FolderSuggestion) -> some View {

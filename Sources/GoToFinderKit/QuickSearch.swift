@@ -7,17 +7,6 @@ public enum QuickSource: String, CaseIterable, Sendable {
     case finder
     case application
 
-    /// 行内标记保持英文原词（与悬浮层一致）。
-    public var badge: String {
-        switch self {
-        case .favorite: return "FAVORITE"
-        case .app: return "APP"
-        case .recent: return "RECENT"
-        case .finder: return "FINDER"
-        case .application: return "LAUNCH"
-        }
-    }
-
     public var priority: Int {
         switch self {
         case .favorite: return 0

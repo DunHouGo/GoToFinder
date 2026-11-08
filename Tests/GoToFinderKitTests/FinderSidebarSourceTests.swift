@@ -101,7 +101,7 @@ enum FinderSidebarSourceTests {
                             "settings switch off hides the whole group")
         }
 
-        suite.test("finder sidebar is its own section with a FINDER badge, ahead of favorites") {
+        suite.test("finder sidebar is its own section ahead of favorites") {
             let sidebarItem = FolderSuggestion(id: -7, path: "/tmp/S", displayName: "S",
                                                score: 0, visitCount: 0, lastVisited: nil,
                                                isFavorite: false, isAppMemory: false,
@@ -114,7 +114,8 @@ enum FinderSidebarSourceTests {
             try expectEqual(sections.favorites.map(\.displayName), ["F"])
             try expectEqual(SuggestionGrouping.ordered([favorite, sidebarItem]).map(\.displayName), ["S", "F"],
                             "sidebar group renders first")
-            try expectEqual(SuggestionSource.finderSidebar.badge, "FINDER")
+            try expectEqual(SuggestionSource.finderSidebar.displayName(language: .en), "Finder Sidebar",
+                            "source lives in the section title / accessibility, not a row badge")
             try expectEqual(SuggestionRanking.source(for: sidebarItem), .finderSidebar)
         }
 

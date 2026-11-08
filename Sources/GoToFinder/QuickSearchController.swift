@@ -186,53 +186,37 @@ struct QuickSearchView: View {
     }
 
     private func row(_ result: QuickResult, selected: Bool) -> some View {
-        HStack(spacing: 8) {
+        let content = ResultRowContent.quick(result)
+        return HStack(spacing: ResultRowLayout.spacing) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: result.path))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 20, height: 20)
+                .frame(width: ResultRowLayout.iconWidth, height: ResultRowLayout.iconWidth)
             VStack(alignment: .leading, spacing: 1) {
-                Text(result.displayName)
+                Text(content.name)
                     .font(.system(size: QuickSearchTypography.size(for: .rowName),
                                   weight: .semibold))
                     .lineLimit(1)
-                Text((result.path as NSString).abbreviatingWithTildeInPath)
+                Text(content.path)
                     .font(.system(size: QuickSearchTypography.size(for: .rowPath)))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            Text(result.kind == .application ? t(.quickLaunchBadge) : result.source.badge)
-                .font(.system(size: QuickSearchTypography.size(for: .badge), weight: .semibold))
-                .tracking(0.5)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(badgeColor(result.source).opacity(0.13), in: RoundedRectangle(cornerRadius: 3))
-                .foregroundStyle(badgeColor(result.source))
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, ResultRowLayout.horizontalPadding)
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(selected ? Color.accentColor.opacity(0.14) : Color.clear)
         )
         .contentShape(Rectangle())
+        .help(content.tooltip)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(QuickSearchAccessibility.rowLabel(
-            name: result.displayName, source: result.source)))
-        .accessibilityValue(Text((result.path as NSString).abbreviatingWithTildeInPath))
+        .accessibilityLabel(Text(content.accessibilityLabel()))
+        .accessibilityValue(Text(content.accessibilityValue))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    private func badgeColor(_ source: QuickSource) -> Color {
-        switch source {
-        case .favorite: return .orange
-        case .app: return .accentColor
-        case .recent: return Color(nsColor: .secondaryLabelColor)
-        case .finder: return .blue
-        case .application: return .green
-        }
     }
 
     private var emptyResultsText: String {
@@ -396,10 +380,10 @@ final class QuickSearchController {
             Diagnostics.shared.log("quick search launch app path=\(path)")
         case .jumpToPanel(let path):
             coordinator?.activate(path: path)
-            Diagnostics.shared.log("quick search jump path=\(result.path) source=\(result.source.badge)")
+            Diagnostics.shared.log("quick search jump path=\(result.path) source=\(result.source.rawValue)")
         case .openInFinder(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
-            Diagnostics.shared.log("quick search open Finder path=\(result.path) source=\(result.source.badge)")
+            Diagnostics.shared.log("quick search open Finder path=\(result.path) source=\(result.source.rawValue)")
         }
     }
 
