@@ -1,11 +1,13 @@
 # GoToFinder HIG 差距清单
 
-审查日期 2026-11-06。依据为 Apple Human Interface Guidelines（本地快照核对日期 2026-10-09）：
-macOS 的 Typography、Layout、Hit targets、Selection、Menus、Settings、Accessibility（Increase Contrast /
-Reduce Motion / VoiceOver）章节。项目自身约束：正文 13pt、辅助文字 11pt、不得再小；可点击目标 ≥ 28pt。
+审查日期 2026-11-06，补审 2026-11-08（快速搜索面板）。依据为 Apple Human Interface Guidelines
+（本地快照核对日期 2026-10-09）：macOS 的 Typography、Layout、Hit targets、Selection、Menus、Settings、
+Accessibility（Increase Contrast / Reduce Motion / VoiceOver）章节。项目自身约束：正文 13pt、辅助文字
+11pt、不得再小；可点击目标 ≥ 28pt。
 
 审查对象：`Sources/GoToFinder/OverlayView.swift`、`BarExpansionView.swift`、`OverlayController.swift`、
-`SettingsView.swift`、`AppDelegate.swift`（状态栏菜单）、`Sources/GoToFinderKit/BarOverlayVisualStyle.swift`、
+`QuickSearchController.swift`（快速搜索面板，2026-11-08 补入）、`SettingsView.swift`、
+`AppDelegate.swift`（状态栏菜单）、`Sources/GoToFinderKit/BarOverlayVisualStyle.swift`、
 `OverlayBarLayout.swift`、`OverlayContextMenu.swift`、`AppChrome.swift`、`BarExpansionLayout.swift`。
 截图基线：`artifacts/overlay-bar-bottom.png`、`artifacts/overlay-bar-side.png`、
 `artifacts/settings/v2-after-*.png`。
@@ -56,6 +58,19 @@ Reduce Motion / VoiceOver）章节。项目自身约束：正文 13pt、辅助�
 | AX-2 | 二次面板行无 label | `BarExpansionView` 行只有文本节点 | 同上 | 行合并为一个元素，label = 名称，value = 类型/路径 | `BarExpansionView` | P1 |
 | AX-3 | Reduce Motion 未降级 | 展开面板淡入、hover 淡出、chip 动画固定时长 | Accessibility：开启「减弱动态效果」时应取消非必要动画 | 新增 `OverlayMotion.duration(_:reduceMotion:)`，Reduce Motion 时返回 0 | `OverlayView`、`BarExpansionView`、`OverlayController` | P1 |
 | AX-4 | 字号硬编码过小 | 见 OV-1（8pt / 9pt / 9.5pt / 10pt） | HIG：不要硬编码小于可读下限的字号 | 由 OV-1 一并解决 | 同 OV-1 | P1 |
+
+## 四·补、快速搜索面板（2026-11-08 补审）
+
+该面板此前不在审查对象里，导致 OV-1 / AX-4 的“字号已修”结论没有覆盖它。
+
+| 编号 | 条目 | 现状（补审前） | HIG 依据 | 改法 | 影响面 | 严重度 |
+| --- | --- | --- | --- | --- | --- | --- |
+| QS-1 | 字号绕过下限 | 输入框 15、行名 12.5、路径 10.5、空态标题 12、作用域 10.5、底栏 9.5、结果数 9、徽章 8、索引提示 10（全部硬编码） | 正文档 13pt、辅助文字下限 11pt | 新增 `QuickSearchTypography` 角色映射到 `OverlayTypography`：正文 13、辅助/徽章/底栏 11；`QuickSearchHIGTests` 守住 11pt 下限 | `QuickSearchController` | P1 |
+| QS-2 | 结果行无 VoiceOver 描述 | 行只有文本节点，读不出“来源”和“已选中” | Accessibility：每个可选项要有名称、值、选中 trait | 行合并为一个元素：label = `QuickSearchAccessibility.rowLabel`（名称 + 收藏/最近/此 App/Finder 当前目录/App），value = 路径，选中时加 `.isSelected`；底栏合并读“按键提示 + 结果数”，空态合并朗读 | `QuickSearchController`、`QuickSearchHIG.swift` | P1 |
+| QS-3 | 例外说明 | 搜索图标 14pt、空态图标 20pt、行图标 15pt | 11pt 下限针对文本；SF Symbol 图形不适用 | 保持图形尺寸，文本全部走 QS-1 的角色映射；本行即例外记录，不再留硬编码文本字号 | `QuickSearchController` | — |
+
+快速搜索面板没有分组标题（结果是单一平铺列表，来源由徽章和 VoiceOver label 表达），
+所以本次没有“分组标题无障碍”条目。
 
 ## 五、文案
 

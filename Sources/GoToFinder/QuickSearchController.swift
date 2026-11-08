@@ -97,7 +97,7 @@ struct QuickSearchView: View {
                           ? t(.quickSearchAppsPlaceholder) : t(.quickSearchFoldersPlaceholder),
                           text: $model.query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: QuickSearchTypography.size(for: .input), weight: .medium))
                     .focused($focused)
                     .onChange(of: model.query) { _, query in
                         if (query.hasPrefix("/") || query.hasPrefix("~")) && model.mode == .applications {
@@ -113,7 +113,8 @@ struct QuickSearchView: View {
                 .fixedSize()
                 if model.isIndexing {
                     Text(t(.quickIndexing))
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: QuickSearchTypography.size(for: .status),
+                                      design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -129,12 +130,14 @@ struct QuickSearchView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(.tertiary)
                         Text(emptyResultsText)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: QuickSearchTypography.size(for: .emptyTitle),
+                                          weight: .medium))
                         Text(t(.quickScope))
-                            .font(.system(size: 10.5))
+                            .font(.system(size: QuickSearchTypography.size(for: .scope)))
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement(children: .combine)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 2) {
@@ -153,15 +156,19 @@ struct QuickSearchView: View {
 
             HStack(spacing: 10) {
                 Text(t(.quickFooter))
-                    .font(.system(size: 9.5))
+                    .font(.system(size: QuickSearchTypography.size(for: .footer)))
                     .foregroundStyle(.tertiary)
                 Spacer()
                 Text("\(model.results.count)")
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: QuickSearchTypography.size(for: .footer),
+                                  design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(t(.quickFooter)))
+            .accessibilityValue(Text("\(model.results.count)"))
         }
         .frame(width: 560, height: 420)
         .background(.ultraThinMaterial)
@@ -186,17 +193,18 @@ struct QuickSearchView: View {
                 .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(result.displayName)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: QuickSearchTypography.size(for: .rowName),
+                                  weight: .semibold))
                     .lineLimit(1)
                 Text((result.path as NSString).abbreviatingWithTildeInPath)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: QuickSearchTypography.size(for: .rowPath)))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
             Text(result.kind == .application ? t(.quickLaunchBadge) : result.source.badge)
-                .font(.system(size: 8, weight: .semibold))
+                .font(.system(size: QuickSearchTypography.size(for: .badge), weight: .semibold))
                 .tracking(0.5)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 1)
@@ -210,6 +218,11 @@ struct QuickSearchView: View {
                 .fill(selected ? Color.accentColor.opacity(0.14) : Color.clear)
         )
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(QuickSearchAccessibility.rowLabel(
+            name: result.displayName, source: result.source)))
+        .accessibilityValue(Text((result.path as NSString).abbreviatingWithTildeInPath))
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private func badgeColor(_ source: QuickSource) -> Color {

@@ -138,6 +138,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
     case quickFoldersMode, quickApplicationsMode, quickLaunchBadge
     case quickApplicationsEmpty, quickApplicationsEmptySearchFormat
+    case quickSourceFinder, quickSourceApplication
     // 引导
     case onboardingTagline, onboardingIntro, onboardingAccessibilityDetail
     case onboardingInputDetail, onboardingPath, onboardingLocationChanged
@@ -448,6 +449,8 @@ public enum L10n {
         case .quickLaunchBadge: return "启动"
         case .quickApplicationsEmpty: return "没有匹配的 App"
         case .quickApplicationsEmptySearchFormat: return "没有匹配“%@”的 App"
+        case .quickSourceFinder: return "Finder 当前目录"
+        case .quickSourceApplication: return "App"
         case .onboardingTagline: return "让文件对话框记住你要去的地方"
         case .onboardingIntro: return "GoToFinder 需要两项系统权限。它不联网、不上传任何目录数据。"
         case .onboardingAccessibilityDetail: return "读取文件对话框，并把目录跳转过去。"
@@ -725,6 +728,8 @@ public enum L10n {
         case .quickLaunchBadge: return "LAUNCH"
         case .quickApplicationsEmpty: return "No matching apps"
         case .quickApplicationsEmptySearchFormat: return "No apps match “%@”"
+        case .quickSourceFinder: return "Finder folder"
+        case .quickSourceApplication: return "App"
         case .onboardingTagline: return "Make file dialogs remember where you want to go"
         case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
         case .onboardingAccessibilityDetail: return "Reads file dialogs and jumps them to a folder."
