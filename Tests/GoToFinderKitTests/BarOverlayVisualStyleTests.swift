@@ -45,6 +45,26 @@ enum BarOverlayVisualStyleTests {
             try expectEqual(BarOverlayVisualStyle.sectionTitle(.folders, language: .en), "Folders")
         }
 
+        suite.test("all section titles share the caption role and stay at or above 11pt") {
+            // 分段标题是辅助层级，不能和 13pt 正文抢层级；HIG 下限 11pt。
+            try expectEqual(OverlayTypography.sectionTitleSize,
+                            OverlayTypography.size(for: .caption),
+                            "所有分段标题统一走 caption 角色")
+            try expectGreaterThanOrEqual(OverlayTypography.sectionTitleSize,
+                                         OverlayTypography.minimumSize,
+                                         "caption 不得低于 11pt")
+            try expectEqual(BarOverlayVisualStyle.sectionHeaderFontSize,
+                            OverlayTypography.sectionTitleSize,
+                            "展开面板与侧栏共用同一字号")
+            for kind in BarExpansionSectionKind.allCases {
+                for language in [AppLanguage.zhHans, .en] {
+                    let title = BarOverlayVisualStyle.sectionTitle(kind, language: language)
+                    try expect(!title.trimmingCharacters(in: .whitespaces).isEmpty,
+                               "\(kind.rawValue) 在 \(language.rawValue) 下必须有标题")
+                }
+            }
+        }
+
         suite.test("reference metrics are compact and share one radius") {
             try expectEqual(BarOverlayVisualStyle.barCornerRadius, 10, accuracy: 0.001)
             try expectEqual(BarOverlayVisualStyle.panelCornerRadius, 10, accuracy: 0.001)

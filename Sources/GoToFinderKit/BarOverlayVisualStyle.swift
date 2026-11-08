@@ -40,7 +40,7 @@ public enum BarOverlayVisualStyle {
     public static let rowNameFontSize: CGFloat = OverlayTypography.bodySize
     public static let rowPathFontSize: CGFloat = OverlayTypography.secondarySize
     public static let rowDividerOpacity: Double = 0.10
-    public static let sectionHeaderFontSize: CGFloat = OverlayTypography.secondarySize
+    public static let sectionHeaderFontSize: CGFloat = OverlayTypography.sectionTitleSize
     public static let sectionHeaderTopPadding: CGFloat = 12
     public static let sectionHeaderBottomPadding: CGFloat = 6
 

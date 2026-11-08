@@ -1325,8 +1325,8 @@ public struct OverlayView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.system(size: OverlayTypography.size(for: .secondary),
-                                      weight: .semibold))
+                        .font(.system(size: OverlayTypography.sectionTitleSize,
+                                      weight: .medium))
                         .foregroundStyle(.secondary)
                     Rectangle()
                         .fill(Color.primary.opacity(chrome.dividerOpacity))
@@ -1580,10 +1580,10 @@ public struct OverlayView: View {
 
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: OverlayTypography.size(for: .badge), weight: .semibold))
-            .padding(.horizontal, 5)
+            .font(.system(size: OverlayTypography.size(for: .caption), weight: .medium))
+            .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 3))
             .foregroundStyle(color)
     }
 

@@ -145,7 +145,7 @@ struct BarExpansionView: View {
     private func sectionHeader(_ kind: BarExpansionSectionKind) -> some View {
         HStack(spacing: 0) {
             Text(BarOverlayVisualStyle.sectionTitle(kind, language: L10n.currentLanguage()))
-                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                .font(.system(size: OverlayTypography.sectionTitleSize, weight: .medium))
                 .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
             Spacer(minLength: 0)
         }

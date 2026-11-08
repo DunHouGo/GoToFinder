@@ -1,7 +1,7 @@
 import Foundation
 
 /// 二次面板的分段类型：空闲态用前四种，搜索态用后两种。
-public enum BarExpansionSectionKind: String, Equatable, Sendable {
+public enum BarExpansionSectionKind: String, CaseIterable, Equatable, Sendable {
     case current
     case recent
     case favorites

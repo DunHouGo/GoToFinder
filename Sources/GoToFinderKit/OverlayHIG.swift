@@ -21,6 +21,10 @@ public enum OverlayTypography {
     public static let secondarySize: CGFloat = 11
     public static let minimumSize: CGFloat = 11
 
+    /// 所有分段标题（CURRENT / RECENT / FAVORITES / THIS APP / FOLDERS / FILES，
+    /// 以及侧栏的收藏 / 最近访问）共用 caption 角色，属于辅助层级。
+    public static let sectionTitleSize: CGFloat = size(for: .caption)
+
     public static func size(for role: OverlayTextRole) -> CGFloat {
         switch role {
         case .body: return bodySize
