@@ -548,6 +548,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 self.coordinator?.applySettingsChange(key)
             },
+            onPreviewOverlayOpacity: { [weak self] percent in
+                // 拖动时只改内存模型做实时预览，UserDefaults 等松手才写。
+                self?.coordinator?.overlay.model.surfaceOpacity =
+                    OverlaySurfaceOpacity.opacity(percent: percent)
+            },
             initialTab: initialSettingsTab,
             initialBehaviorTab: CommandLine.arguments.contains("--behavior-tab=search") ? 1 : 0
         )

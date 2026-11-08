@@ -118,5 +118,17 @@ enum SettingsDefaultsTests {
             settings.historyRetentionDays = 0
             try expectEqual(settings.historyRetentionDays, 0, "0 means keep forever")
         }
+
+        suite.test("overlay surface opacity defaults to 100 percent and clamps") {
+            let defaults = UserDefaults(suiteName: "gtf-opacity-\(UUID().uuidString)")!
+            let settings = AppSettings(defaults: defaults)
+            try expectEqual(settings.overlaySurfaceOpacityPercent, 100, "默认维持当前观感")
+            settings.overlaySurfaceOpacityPercent = 80
+            try expectEqual(settings.overlaySurfaceOpacityPercent, 80, "取值持久化")
+            settings.overlaySurfaceOpacityPercent = 5
+            try expectEqual(settings.overlaySurfaceOpacityPercent, 50, "低于滑块范围夹到 50")
+            settings.overlaySurfaceOpacityPercent = 200
+            try expectEqual(settings.overlaySurfaceOpacityPercent, 100, "高于上限夹到 100")
+        }
     }
 }

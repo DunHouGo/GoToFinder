@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("overlayClickMode") private var clickModeRaw = OverlayClickMode.defaultValue.rawValue
     @AppStorage("overlayPlacementMode") private var placementModeRaw = OverlayPlacementMode.defaultValue.rawValue
     @AppStorage("overlayBarGap") private var overlayBarGap = 0
+    @AppStorage("overlaySurfaceOpacityPercent") private var surfaceOpacityPercent = 100
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
@@ -25,6 +26,8 @@ struct SettingsView: View {
 
     @State private var selectedTab = SettingsTab.general
     @State private var behaviorTab = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @State private var axTrusted = Permissions.accessibilityTrusted
     @State private var postEventTrusted = Permissions.postEventTrusted
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
@@ -64,6 +67,8 @@ struct SettingsView: View {
     var onSetShowInDock: (Bool) -> Void
     /// 写入 UserDefaults 后同步通知 App 层执行 `SettingsChangePlan`，不再依赖隐式通知。
     var onSettingChanged: (String) -> Void = { _ in }
+    /// 拖动滑竿时的实时预览：只改内存里的浮层模型，不写盘；松手才提交。
+    var onPreviewOverlayOpacity: (Int) -> Void = { _ in }
     var initialTab: SettingsTab = .general
     var initialBehaviorTab: Int = 0
 
@@ -228,6 +233,21 @@ struct SettingsView: View {
         }
     }
 
+    private var overlaySurfaceTone: OverlaySurfaceTone {
+        colorScheme == .dark ? .dark : .light
+    }
+
+    /// 不透明度下限由当前外观与 Increase Contrast 反算，不是固定 50%。
+    private var overlayOpacityMinimumPercent: Int {
+        OverlaySurfaceOpacity.minimumPercent(tone: overlaySurfaceTone,
+                                             increaseContrast: colorSchemeContrast == .increased)
+    }
+
+    /// 存储值可能低于当前外观的下限（例如换了深/浅外观），显示与提交都按新下限夹紧。
+    private var effectiveSurfaceOpacityPercent: Int {
+        min(max(surfaceOpacityPercent, overlayOpacityMinimumPercent), 100)
+    }
+
     private var languageBinding: Binding<String> {
         Binding(
             get: { languageRaw },
@@ -358,6 +378,18 @@ struct SettingsView: View {
                     overlayBarGap = newValue
                     // 松手提交，浮层立即按新间距重排。
                     onSettingChanged("overlayBarGap")
+                }
+                settingsDivider
+                NumberSliderRow(label: t(.overlayOpacity),
+                                help: t(.overlayOpacityHelp),
+                                unit: t(.percentUnit),
+                                value: effectiveSurfaceOpacityPercent,
+                                range: overlayOpacityMinimumPercent...100,
+                                step: 1,
+                                onPreview: { percent in onPreviewOverlayOpacity(percent) }) { newValue in
+                    surfaceOpacityPercent = newValue
+                    // 松手提交一次；经 SettingsChangePlan 立即重绘当前可见浮层。
+                    onSettingChanged("overlaySurfaceOpacityPercent")
                 }
                 settingsDivider
                 SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
@@ -818,6 +850,7 @@ private struct SettingsRow<Control: View>: View {
 
 /// 数值行：滑竿 + 可直接输入的数值框（等宽数字）。
 /// 拖动期间只更新显示，松手才通过 `onCommit` 写入并触发运行时动作；
+/// 需要“边拖边看”的项（例如浮层不透明度）额外提供 `onPreview`，它只改内存、不写盘。
 /// 输入框提交立即生效，非法输入回退到上一个有效值并闪红框（同时写一行诊断日志）。
 private struct NumberSliderRow: View {
     private let label: String
@@ -826,6 +859,7 @@ private struct NumberSliderRow: View {
     private let value: Int
     private let range: ClosedRange<Int>
     private let step: Int
+    private let onPreview: ((Int) -> Void)?
     private let onCommit: (Int) -> Void
 
     @State private var draft: String
@@ -835,13 +869,16 @@ private struct NumberSliderRow: View {
     @FocusState private var focused: Bool
 
     init(label: String, help: String, unit: String, value: Int,
-         range: ClosedRange<Int>, step: Int, onCommit: @escaping (Int) -> Void) {
+         range: ClosedRange<Int>, step: Int,
+         onPreview: ((Int) -> Void)? = nil,
+         onCommit: @escaping (Int) -> Void) {
         self.label = label
         self.help = help
         self.unit = unit
         self.value = value
         self.range = range
         self.step = step
+        self.onPreview = onPreview
         self.onCommit = onCommit
         _draft = State(initialValue: String(value))
         _sliderValue = State(initialValue: Double(value))
@@ -900,7 +937,11 @@ private struct NumberSliderRow: View {
         .help(help)
         .onChange(of: sliderValue) { _, newValue in
             // 拖动过程中的显示同步；不写 UserDefaults，也不触发重排。
-            if dragging { draft = String(Int(newValue)) }
+            if dragging {
+                let preview = NumericInput.commit(fromSlider: newValue, step: step, in: range)
+                draft = String(preview)
+                onPreview?(preview)
+            }
         }
         .onChange(of: value) { _, newValue in
             guard !dragging, !focused else { return }

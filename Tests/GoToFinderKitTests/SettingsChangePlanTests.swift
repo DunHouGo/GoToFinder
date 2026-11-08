@@ -38,6 +38,11 @@ enum SettingsChangePlanTests {
                             "retention")
         }
 
+        suite.test("surface opacity redraws the visible overlay") {
+            try expectEqual(SettingsChangePlan.effects(forKey: "overlaySurfaceOpacityPercent"),
+                            [.refreshOverlayAppearance], "opacity")
+        }
+
         suite.test("dock and language apply live") {
             try expectEqual(SettingsChangePlan.effects(forKey: "showInDock"), [.applyDockPolicy],
                             "dock")

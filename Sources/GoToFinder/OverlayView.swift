@@ -78,6 +78,9 @@ public final class OverlayModel: ObservableObject {
     /// 浮层内过滤词。
     @Published public var query = ""
     @Published public var clickMode: OverlayClickMode = .defaultValue
+    /// 表面背景不透明度（1 = 当前观感）。设置页拖动时直接改这里做实时预览，不写盘；
+    /// 视图再按当前深/浅外观与 Increase Contrast 夹到对比度下限。
+    @Published public var surfaceOpacity: Double = OverlaySurfaceOpacity.defaultValue
     /// 只有用户真的在浮层里选过行（方向键/点击/输入过滤）之后，Return 才归浮层消费。
     @Published public var selectionUserDriven = false
     /// 有面板 → 跳转面板；无面板 → 用 Finder 打开。
@@ -608,9 +611,18 @@ public struct OverlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 表面 token：深色外观沿用深灰 HUD，浅色外观翻成浅色玻璃。
+    /// 不透明度只作用于背景层，文字/图标/焦点环仍按原 token 全量绘制。
+    private var tone: OverlaySurfaceTone { colorScheme == .dark ? .dark : .light }
+
+    private var surfaceOpacity: Double {
+        OverlaySurfaceOpacity.clamped(model.surfaceOpacity, tone: tone,
+                                      increaseContrast: colorSchemeContrast == .increased)
+    }
+
     private var surface: OverlaySurfaceTokens {
-        OverlaySurfaceStyle.tokens(tone: colorScheme == .dark ? .dark : .light,
-                                   increaseContrast: colorSchemeContrast == .increased)
+        OverlaySurfaceStyle.tokens(tone: tone,
+                                   increaseContrast: colorSchemeContrast == .increased,
+                                   surfaceOpacity: surfaceOpacity)
     }
 
     /// 浮层窗口恒为非 key（`canBecomeKey = false`），选中态因此只能用中性色。
@@ -694,7 +706,7 @@ public struct OverlayView: View {
             }
         }
         .frame(width: 320, height: 348)
-        .background(.ultraThinMaterial)
+        .background(Rectangle().fill(.ultraThinMaterial).opacity(surfaceOpacity))
         .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
                                     style: .continuous))
         .overlay(
@@ -740,7 +752,7 @@ public struct OverlayView: View {
             .onAppear { model.barChipLimit = limit }
             .onChange(of: proxy.size.width) { _ in model.barChipLimit = limit }
         }
-        .background(barSurface)
+        .background(barSurface.opacity(surfaceOpacity))
         .clipShape(barCornerShape)
         .overlay(barCornerShape.strokeBorder(
             ink.opacity(surface.borderOpacity), lineWidth: 1))

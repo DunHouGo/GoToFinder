@@ -138,6 +138,8 @@ final class OverlayController {
               trace: LatencyTrace? = nil) -> String {
         let latency = trace ?? LatencyTrace(label: "panel", start: panelInfo.appearedAt)
         model.clickMode = AppSettings().overlayClickMode
+        model.surfaceOpacity = OverlaySurfaceOpacity.opacity(
+            percent: AppSettings().overlaySurfaceOpacityPercent)
         model.sessionMode = .panel
         model.globalAppName = nil
         model.panel = panelInfo
@@ -188,6 +190,8 @@ final class OverlayController {
     @discardableResult
     func showGlobal(appName: String?, items: [FolderSuggestion]) -> String {
         model.clickMode = AppSettings().overlayClickMode
+        model.surfaceOpacity = OverlaySurfaceOpacity.opacity(
+            percent: AppSettings().overlaySurfaceOpacityPercent)
         // 无面板浮层不贴任何对话框，始终保持旧的居中列表布局。
         model.placementMode = .side
         model.resolvedPlacement = .side

@@ -14,6 +14,8 @@ public enum SettingsLiveEffect: String, Equatable, Sendable, CaseIterable {
     case refreshPanelCandidates
     /// 按新的位置/间距重排当前浮层。
     case repositionOverlay
+    /// 按新的表面不透明度立即重绘当前浮层。
+    case refreshOverlayAppearance
     /// 点击方式改为「关闭」时立刻收起浮层。
     case applyClickMode
     /// 重新渲染文案（状态栏菜单、浮层、设置页）。
@@ -39,6 +41,8 @@ public enum SettingsChangePlan {
             return [.refreshPanelCandidates]
         case "overlayPlacementMode", "overlayBarGap":
             return [.repositionOverlay]
+        case "overlaySurfaceOpacityPercent":
+            return [.refreshOverlayAppearance]
         case "overlayClickMode":
             return [.applyClickMode]
         case "appLanguage":

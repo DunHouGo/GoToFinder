@@ -60,6 +60,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case openLoginItems, loginStatusFormat, versionLabel
     case autoJump, autoJumpHelp, targetPriority, freshnessFormat
     case freshnessLabel, overlayBarGapLabel, minutesUnit, pointsUnit
+    case overlayOpacity, overlayOpacityHelp, percentUnit
     case clickMode, addressBar, addressBarHelp
     case clickSingleJump, clickDoubleJump, clickOff
     case priorityFinderFirst, priorityAppMemoryFirst, priorityFinderOnly, priorityAppMemoryOnly
@@ -248,6 +249,9 @@ public enum L10n {
         case .freshnessFormat: return "Finder 目录时效 %d 分钟"
         case .freshnessLabel: return "Finder 目录时效"
         case .overlayBarGapLabel: return "与面板的间距"
+        case .overlayOpacity: return "浮层背景不透明度"
+        case .overlayOpacityHelp: return "只调整浮层背景，文字与图标保持不透明；下限按当前外观的对比度自动夹紧。"
+        case .percentUnit: return "%"
         case .minutesUnit: return "分钟"
         case .pointsUnit: return "pt"
         case .clickMode: return "点击方式"
@@ -527,6 +531,9 @@ public enum L10n {
         case .freshnessFormat: return "Finder folder freshness %d min"
         case .freshnessLabel: return "Finder folder freshness"
         case .overlayBarGapLabel: return "Gap from dialog"
+        case .overlayOpacity: return "Overlay background opacity"
+        case .overlayOpacityHelp: return "Adjusts the overlay background only; text and icons stay opaque. The lower bound follows the contrast of the current appearance."
+        case .percentUnit: return "%"
         case .minutesUnit: return "min"
         case .pointsUnit: return "pt"
         case .clickMode: return "Click mode"

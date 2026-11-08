@@ -67,7 +67,15 @@ struct BarExpansionView: View {
 
     private var surface: OverlaySurfaceTokens {
         OverlaySurfaceStyle.tokens(tone: colorScheme == .dark ? .dark : .light,
-                                   increaseContrast: colorSchemeContrast == .increased)
+                                   increaseContrast: colorSchemeContrast == .increased,
+                                   surfaceOpacity: surfaceOpacity)
+    }
+
+    /// 横栏与展开面板同源取值：都从 model 的同一份不透明度、按同一套下限夹紧。
+    private var surfaceOpacity: Double {
+        OverlaySurfaceOpacity.clamped(model.surfaceOpacity,
+                                      tone: colorScheme == .dark ? .dark : .light,
+                                      increaseContrast: colorSchemeContrast == .increased)
     }
 
     private var chrome: OverlayChromeTokens {
@@ -83,7 +91,7 @@ struct BarExpansionView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(panelSurface)
+        .background(panelSurface.opacity(surfaceOpacity))
         .overlay(
             RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius)
                 .strokeBorder(ink.opacity(surface.borderOpacity), lineWidth: 0.5)

@@ -237,6 +237,9 @@ final class AppCoordinator {
                 if let panel = tracker.current {
                     overlay.updatePosition(for: panel)
                 }
+            case .refreshOverlayAppearance:
+                overlay.model.surfaceOpacity = OverlaySurfaceOpacity.opacity(
+                    percent: settings.overlaySurfaceOpacityPercent)
             case .applyClickMode:
                 if settings.overlayClickMode == .off {
                     overlay.hide(reason: "settings: click mode off")

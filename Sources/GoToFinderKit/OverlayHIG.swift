@@ -147,8 +147,33 @@ public struct OverlaySurfaceTokens: Equatable, Sendable {
 
 /// 深色外观沿用原来的深灰 HUD；浅色外观翻成浅色玻璃并把文字改为深色。
 public enum OverlaySurfaceStyle {
+    /// `surfaceOpacity` 只缩放背景，不碰文字/图标透明度；1 表示维持当前观感。
+    /// 低于 1 时按“最坏底图”（与 ink 相反的全白/全黑）混入来推算等效亮度，
+    /// 供 `OverlaySurfaceOpacity` 判定对比度。
     public static func tokens(tone: OverlaySurfaceTone,
-                              increaseContrast: Bool) -> OverlaySurfaceTokens {
+                              increaseContrast: Bool,
+                              surfaceOpacity: Double = 1) -> OverlaySurfaceTokens {
+        let base = baseTokens(tone: tone, increaseContrast: increaseContrast)
+        guard surfaceOpacity < 1 else { return base }
+        let opacity = min(max(surfaceOpacity, 0), 1)
+        let backdrop: Double = tone == .dark ? 1 : 0
+        let background = opacity * base.backgroundLuminance + (1 - opacity) * backdrop
+        return OverlaySurfaceTokens(
+            ink: base.ink,
+            primaryTextOpacity: base.primaryTextOpacity,
+            secondaryTextOpacity: base.secondaryTextOpacity,
+            tertiaryTextOpacity: base.tertiaryTextOpacity,
+            fillWhite: base.fillWhite,
+            scrimBlack: base.scrimBlack,
+            borderOpacity: base.borderOpacity,
+            backgroundLuminance: background,
+            primaryTextLuminance: composite(ink: base.ink == .light ? 1 : 0,
+                                            opacity: base.primaryTextOpacity,
+                                            over: background))
+    }
+
+    private static func baseTokens(tone: OverlaySurfaceTone,
+                                   increaseContrast: Bool) -> OverlaySurfaceTokens {
         switch tone {
         case .dark:
             let primary = increaseContrast ? 0.98 : 0.92
@@ -204,6 +229,97 @@ public enum HIGContrast {
 
     public static func passesText(_ ratio: Double) -> Bool { ratio >= 4.5 }
     public static func passesLargeText(_ ratio: Double) -> Bool { ratio >= 3.0 }
+}
+
+// MARK: - 表面背景不透明度
+
+/// 浮层背景可调不透明度（1 = 当前观感）。下限不是拍脑袋的滑块端点，而是由对比度反算：
+/// 把表面按不透明度混入“最坏底图”（深色外观假设桌面全白、浅色外观假设全黑），
+/// 要求正文与次要文字都还满足 `requiredRatio`。Increase Contrast 时目标抬到 7:1，
+/// 并额外保证不低于普通外观的下限（用户要求“开了增强对比度，下限只能更高”）。
+public enum OverlaySurfaceOpacity {
+    public static let defaultValue: Double = 1
+    /// 滑块本身的可拖范围；真正下限还会按外观/对比度再夹紧。
+    public static let allowedPercent: ClosedRange<Int> = 50...100
+
+    public static func requiredRatio(increaseContrast: Bool) -> Double {
+        increaseContrast ? 7 : 4.5
+    }
+
+    public static func minimum(tone: OverlaySurfaceTone, increaseContrast: Bool) -> Double {
+        let normal = contrastMinimum(tone: tone, increaseContrast: false,
+                                     ratio: requiredRatio(increaseContrast: false))
+        guard increaseContrast else { return normal }
+        let strong = contrastMinimum(tone: tone, increaseContrast: true,
+                                     ratio: requiredRatio(increaseContrast: true))
+        return min(1, max(strong, normal + 0.05))
+    }
+
+    public static func minimumPercent(tone: OverlaySurfaceTone,
+                                      increaseContrast: Bool) -> Int {
+        Int((minimum(tone: tone, increaseContrast: increaseContrast) * 100).rounded())
+    }
+
+    public static func clamped(_ opacity: Double, tone: OverlaySurfaceTone,
+                               increaseContrast: Bool) -> Double {
+        min(max(opacity, minimum(tone: tone, increaseContrast: increaseContrast)),
+            defaultValue)
+    }
+
+    /// 下限处正文 / 次要文字里更低的那个对比度（供断言与诊断）。
+    public static func contrast(at opacity: Double, tone: OverlaySurfaceTone,
+                                increaseContrast: Bool) -> Double {
+        let tokens = OverlaySurfaceStyle.tokens(tone: tone, increaseContrast: increaseContrast)
+        let background = background(at: opacity, tone: tone, base: tokens)
+        let ink: Double = tokens.ink == .light ? 1 : 0
+        return [tokens.primaryTextOpacity, tokens.secondaryTextOpacity].map { textOpacity in
+            let foreground = ink * textOpacity + background * (1 - textOpacity)
+            return HIGContrast.ratio(foreground: foreground, background: background)
+        }.min() ?? 1
+    }
+
+    public static func percent(_ opacity: Double) -> Int {
+        let clamped = min(max(opacity, Double(allowedPercent.lowerBound) / 100),
+                          Double(allowedPercent.upperBound) / 100)
+        return Int((clamped * 100).rounded())
+    }
+
+    public static func opacity(percent: Int) -> Double {
+        Double(min(max(percent, allowedPercent.lowerBound), allowedPercent.upperBound)) / 100
+    }
+
+    private static func contrastMinimum(tone: OverlaySurfaceTone, increaseContrast: Bool,
+                                        ratio: Double) -> Double {
+        let tokens = OverlaySurfaceStyle.tokens(tone: tone, increaseContrast: increaseContrast)
+        let ink: Double = tokens.ink == .light ? 1 : 0
+        func passes(_ opacity: Double) -> Bool {
+            let background = background(at: opacity, tone: tone, base: tokens)
+            for textOpacity in [tokens.primaryTextOpacity, tokens.secondaryTextOpacity] {
+                let foreground = ink * textOpacity + background * (1 - textOpacity)
+                if HIGContrast.ratio(foreground: foreground, background: background) < ratio {
+                    return false
+                }
+            }
+            return true
+        }
+        guard !passes(0) else { return 0 }
+        guard passes(1) else { return 1 }
+        var low = 0.0
+        var high = 1.0
+        for _ in 0..<50 {
+            let mid = (low + high) / 2
+            if passes(mid) { high = mid } else { low = mid }
+        }
+        // 向上取整到 1%，避免滑块显示 82% 而实际被夹到 82.2% 的口径不一致。
+        return (high * 100).rounded(.up) / 100
+    }
+
+    private static func background(at opacity: Double, tone: OverlaySurfaceTone,
+                                   base: OverlaySurfaceTokens) -> Double {
+        let value = min(max(opacity, 0), 1)
+        let backdrop: Double = tone == .dark ? 1 : 0
+        return value * base.backgroundLuminance + (1 - value) * backdrop
+    }
 }
 
 // MARK: - 动效降级
