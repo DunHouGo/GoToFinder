@@ -91,7 +91,7 @@ struct BarExpansionView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(panelSurface.opacity(surfaceOpacity))
+        .background(panelSurface)
         .overlay(
             RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius)
                 .strokeBorder(ink.opacity(surface.borderOpacity), lineWidth: 0.5)
@@ -106,9 +106,9 @@ struct BarExpansionView: View {
     /// 深色外观：模糊 + 近黑底 + 轻白；浅色外观翻成浅色玻璃，比横栏略亮一级。
     private var panelSurface: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(Color.black.opacity(surface.scrimBlack))
-            Rectangle().fill(Color.white.opacity(surface.fillWhite))
+            OverlayBackdrop(opacity: surfaceOpacity)
+            Rectangle().fill(Color.black.opacity(surface.scrimBlack * surfaceOpacity))
+            Rectangle().fill(Color.white.opacity(surface.fillWhite * surfaceOpacity))
         }
     }
 

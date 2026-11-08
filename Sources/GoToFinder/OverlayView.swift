@@ -706,7 +706,7 @@ public struct OverlayView: View {
             }
         }
         .frame(width: 320, height: 348)
-        .background(Rectangle().fill(.ultraThinMaterial).opacity(surfaceOpacity))
+        .background(OverlayBackdrop(opacity: surfaceOpacity))
         .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
                                     style: .continuous))
         .overlay(
@@ -727,9 +727,9 @@ public struct OverlayView: View {
     /// 深色外观：模糊 + 近黑底 + 轻白；浅色外观：模糊 + 轻黑底 + 高白，文字同步转深色。
     private var barSurface: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(Color.black.opacity(surface.scrimBlack))
-            Rectangle().fill(Color.white.opacity(surface.fillWhite))
+            OverlayBackdrop(opacity: surfaceOpacity)
+            Rectangle().fill(Color.black.opacity(surface.scrimBlack * surfaceOpacity))
+            Rectangle().fill(Color.white.opacity(surface.fillWhite * surfaceOpacity))
         }
     }
 
@@ -752,7 +752,7 @@ public struct OverlayView: View {
             .onAppear { model.barChipLimit = limit }
             .onChange(of: proxy.size.width) { _ in model.barChipLimit = limit }
         }
-        .background(barSurface.opacity(surfaceOpacity))
+        .background(barSurface)
         .clipShape(barCornerShape)
         .overlay(barCornerShape.strokeBorder(
             ink.opacity(surface.borderOpacity), lineWidth: 1))
@@ -1607,5 +1607,26 @@ public struct OverlayView: View {
     private func relative(_ date: Date?) -> String {
         guard let date else { return "" }
         return Self.relativeFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+/// 浮层背景。SwiftUI 的 `Material` 不响应 `.opacity`，只有 NSVisualEffectView 的
+/// `alphaValue` 才能真正降低背景不透明度；内容绘制在它之上，文字/图标不会跟着变淡。
+struct OverlayBackdrop: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .underWindowBackground
+    var opacity: Double
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.alphaValue = opacity
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+        view.alphaValue = opacity
     }
 }

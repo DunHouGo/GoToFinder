@@ -7,9 +7,15 @@ import GoToFinderKit
 enum OverlayBarProbe {
     static func run(mode: OverlayPlacementMode, gap: Int = 0, hoverChip: Int? = nil,
                     extraRecents: Int = 0, query: String? = nil, fileCount: Int = 0,
-                    focusInput: Bool = false, liveData: Bool = false) {
+                    focusInput: Bool = false, liveData: Bool = false,
+                    dark: Bool = false, light: Bool = false,
+                    surfaceOpacityPercent: Int? = nil) {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let forcedAppearance: NSAppearance? = dark
+            ? NSAppearance(named: .darkAqua)
+            : (light ? NSAppearance(named: .aqua) : nil)
+        app.appearance = forcedAppearance
 
         let previous = AppSettings().overlayPlacementMode
         let previousGap = AppSettings().overlayBarGap
@@ -101,6 +107,16 @@ enum OverlayBarProbe {
             }
         controller.show(panelInfo: panel, items: items, reason: "probe-overlay-bar")
         controller.setItems(items)
+        if let forcedAppearance {
+            // SwiftUI 的 colorScheme 只认窗口级 appearance，这里显式设到浮层窗口。
+            controller.overlayWindow?.appearance = forcedAppearance
+            controller.expansionWindow?.appearance = forcedAppearance
+        }
+        if let surfaceOpacityPercent {
+            // 截图探针只改内存模型，不写 UserDefaults；视图再按当前外观夹到下限。
+            controller.model.surfaceOpacity = OverlaySurfaceOpacity.opacity(
+                percent: surfaceOpacityPercent)
+        }
         if focusInput {
             controller.model.focusInput()
             print("probe: input focused=\(controller.model.inputFocused) "
@@ -136,6 +152,12 @@ enum OverlayBarProbe {
                 print("probe: no overlay frame")
                 exit(3)
             }
+            if let forcedAppearance {
+                controller.overlayWindow?.appearance = forcedAppearance
+                controller.expansionWindow?.appearance = forcedAppearance
+                controller.overlayWindow?.orderFrontRegardless()
+                controller.expansionWindow?.orderFrontRegardless()
+            }
             if let hoverChip, let index = hoverChip as Int?,
                controller.model.rowRects.indices.contains(index) {
                 let rect = controller.model.rowRects[index].rect
@@ -165,7 +187,11 @@ enum OverlayBarProbe {
                           focusInput ? "focus" : nil,
                           liveData ? "live" : nil,
                           query != nil ? (fileCount > 0 ? "expand" : "empty") : nil,
-                          gap > 0 ? "gap\(gap)" : nil].compactMap { $0 }.joined(separator: "-")
+                          gap > 0 ? "gap\(gap)" : nil,
+                          dark ? "dark" : nil,
+                          light ? "light" : nil,
+                          surfaceOpacityPercent.map { "opacity\($0)" }].compactMap { $0 }
+                .joined(separator: "-")
             let name = suffix.isEmpty ? "overlay-bar-\(mode.rawValue).png"
                                       : "overlay-bar-\(mode.rawValue)-\(suffix).png"
             let png = artifacts.appendingPathComponent(name)
@@ -188,8 +214,9 @@ enum OverlayBarProbe {
                 dialog.orderOut(nil)
                 exit(0)
             }
-            // hover 淡入需要 120ms；等一帧再截图。
-            DispatchQueue.main.asyncAfter(deadline: .now() + (hoverChip == nil ? 0 : 0.35), execute: finish)
+            // hover 淡入需要 120ms；切换外观后还要等 SwiftUI 重新解析 colorScheme。
+            let delay: Double = forcedAppearance == nil ? (hoverChip == nil ? 0 : 0.35) : 0.8
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: finish)
         }
         app.run()
     }

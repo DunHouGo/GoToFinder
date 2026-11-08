@@ -31,6 +31,7 @@ if arguments.contains("--probe-hotkeys") {
     }
     let gap = Int(argumentValue(for: "--gap", in: arguments) ?? "") ?? 0
     let hover = argumentValue(for: "--hover", in: arguments).flatMap(Int.init)
+    let opacity = Int(argumentValue(for: "--opacity", in: arguments) ?? "")
     let overflow = arguments.contains("--overflow") ? 4 : 0
     let query = arguments.contains("--expand") ? "doc"
         : (arguments.contains("--empty") ? "zzzz" : nil)
@@ -39,7 +40,10 @@ if arguments.contains("--probe-hotkeys") {
         OverlayBarProbe.run(mode: mode, gap: gap, hoverChip: hover, extraRecents: overflow,
                             query: query, fileCount: fileCount,
                             focusInput: arguments.contains("--focus"),
-                            liveData: arguments.contains("--live"))
+                            liveData: arguments.contains("--live"),
+                            dark: arguments.contains("--dark"),
+                            light: arguments.contains("--light"),
+                            surfaceOpacityPercent: opacity)
     }
 } else if arguments.contains("--probe-expansion-zorder") {
     MainActor.assumeIsolated {
