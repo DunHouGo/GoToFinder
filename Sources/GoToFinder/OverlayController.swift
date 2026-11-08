@@ -53,6 +53,8 @@ final class OverlayController {
     /// 单击跳转后的一段“防漏”窗口：跳转可能让文件面板立刻关闭，
     /// 若不拖住浮层，双击的第二下会落到面板/其他窗口上（误点“打开”）。
     private var clickGuardUntil: CFAbsoluteTime = 0
+    /// 延迟 hide 的令牌：每轮显示都会换新，避免旧的延迟隐藏关掉刚唤出的浮层。
+    private var hideGate = LatestRequestGate()
     /// Return 长按/重复只跳一次。
     private var returnGate = ReturnPressGate(window: 0.4)
     /// 最近一次文本输入时间：这之后的一小段静默期内 Tab 让给对话框（保护“输入即搜”）。
@@ -152,6 +154,8 @@ final class OverlayController {
         model.resetClickCoalescer()
         returnGate.reset()
         clickGuardUntil = 0
+        // 新一轮显示：作废任何在途的延迟 hide。
+        _ = hideGate.begin()
         hideExpansion(animated: false)
         if model.items != items {
             model.items = items
@@ -206,6 +210,8 @@ final class OverlayController {
         model.resetClickCoalescer()
         returnGate.reset()
         clickGuardUntil = 0
+        // 新一轮显示：作废任何在途的延迟 hide。
+        _ = hideGate.begin()
         hideExpansion(animated: false)
         if model.items != items {
             model.items = items
@@ -254,10 +260,13 @@ final class OverlayController {
         let remaining = clickGuardUntil - CFAbsoluteTimeGetCurrent()
         if remaining > 0 {
             clickGuardUntil = 0
+            // 期间若浮层又被唤出（新一轮 show），这次延迟隐藏必须作废，否则刚显示就被关掉。
+            let hideToken = hideGate.begin()
             Diagnostics.shared.log("overlay hide deferred \(Int((remaining * 1000).rounded()))ms "
                 + "reason=\(reason) guard=double-click")
             DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-                self?.hide(reason: "\(reason) (deferred)")
+                guard let self, self.hideGate.isCurrent(hideToken) else { return }
+                self.hide(reason: "\(reason) (deferred)")
             }
             return
         }

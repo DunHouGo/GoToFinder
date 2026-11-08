@@ -158,6 +158,9 @@ final class AppCoordinator {
         overlay.onHide = { [weak self] mode in
             guard let self else { return }
             self.zOrderMonitor.stop()
+            // 收起后不再接受在途的文件搜索结果，避免重新唤出时闪出上一次的内容。
+            self.fileSearchWork?.cancel()
+            _ = self.fileSearchGate.begin()
             switch mode {
             case .global: self.session.end(.global)
             case .panel: self.session.end(.panel)
@@ -890,13 +893,19 @@ final class AppCoordinator {
                                                               exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)
         overlay.model.setFileItems([])
+        // 换了目录：在途的文件搜索不再对应当前目录，直接作废。
+        fileSearchWork?.cancel()
+        _ = fileSearchGate.begin()
     }
 
     private var fileSearchWork: DispatchWorkItem?
+    /// 文件搜索的令牌：结果回来时确认它仍对应当前的输入与目录。
+    private var fileSearchGate = LatestRequestGate()
 
     /// 文件只扫当前目录一层（不做全盘索引），防抖 120ms，沿用同一套后缀排除规则。
     private func refreshFileItems(query: String) {
         fileSearchWork?.cancel()
+        let searchToken = fileSearchGate.begin()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard overlay.model.isBarMode, !trimmed.isEmpty,
               let directory = overlay.model.currentFolderPath else {
@@ -908,7 +917,8 @@ final class AppCoordinator {
             let items = FileSearch.list(directory: directory, query: trimmed,
                                         exclusions: rules, limit: 40)
             DispatchQueue.main.async {
-                guard let self, !self.overlay.model.query.isEmpty else { return }
+                // 慢盘上旧请求可能晚于新请求返回；只要期间输入/目录/会话变了就丢弃。
+                guard let self, self.fileSearchGate.isCurrent(searchToken) else { return }
                 self.overlay.model.setFileItems(items)
                 Diagnostics.shared.log("file search dir=\(directory) query=\"\(trimmed)\" results=\(items.count)")
             }
