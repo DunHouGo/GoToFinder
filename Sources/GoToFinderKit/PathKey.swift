@@ -1,15 +1,13 @@
 import Foundation
 
 public enum PathKey {
-    /// 用于去重的规范键：标准化的 POSIX 路径、去掉尾部斜杠、小写。
-    /// 显示仍使用原始大小写。
-    public static func normalize(_ path: String) -> String {
-        var p = (path as NSString).expandingTildeInPath
-        p = URL(fileURLWithPath: p).standardizedFileURL.path
-        if p.count > 1 && p.hasSuffix("/") {
-            p.removeLast()
-        }
-        return p.lowercased()
+    /// 用于去重的规范键：标准化的 POSIX 路径、去掉尾部斜杠。
+    /// 大小写不敏感的卷上再折叠大小写；大小写敏感的卷上必须保留原始大小写，
+    /// 否则 `/X/A` 与 `/X/a` 会被误判为同一目录。显示始终使用原始大小写。
+    public static func normalize(_ path: String,
+                                 caseSensitivity: PathCaseSensitivity = .volume) -> String {
+        let p = standardized(path)
+        return caseSensitivity.isCaseSensitive(at: p) ? p : p.lowercased()
     }
 
     public static func standardized(_ path: String) -> String {

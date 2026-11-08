@@ -8,9 +8,27 @@ enum PathKeyTests {
             try expectEqual(PathKey.standardized("/Users/Shared/Folder/"), "/Users/Shared/Folder")
         }
 
-        suite.test("key is case-folded, display keeps case") {
-            try expectEqual(PathKey.normalize("/Users/Shared/A"), PathKey.normalize("/Users/Shared/a"))
+        suite.test("key follows the volume's case sensitivity") {
+            try expectEqual(PathKey.normalize("/Users/Shared/A", caseSensitivity: .caseInsensitive),
+                            "/users/shared/a")
+            try expectEqual(PathKey.normalize("/Users/Shared/A", caseSensitivity: .caseSensitive),
+                            "/Users/Shared/A")
             try expectEqual(PathKey.standardized("/Users/Shared/A"), "/Users/Shared/A")
+        }
+
+        suite.test("volume probe agrees with the filesystem") {
+            let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("gft-case-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let upper = dir.appendingPathComponent("CaseProbe")
+            try expect(FileManager.default.createFile(atPath: upper.path, contents: Data()),
+                       "probe file created")
+            let lowerExists = FileManager.default.fileExists(
+                atPath: dir.appendingPathComponent("caseprobe").path)
+            try expectEqual(PathVolumeCaseSensitivity.isCaseSensitive(at: dir.path), !lowerExists,
+                            "volume flag must match whether the other case resolves")
         }
 
         suite.test("dot segments standardized") {
