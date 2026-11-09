@@ -80,5 +80,7 @@ OverlayFocusChainTests.register(suite("OverlayFocusChain"))
 LatestRequestGateTests.register(suite("LatestRequestGate"))
 QuickSearchHIGTests.register(suite("QuickSearchHIG"))
 ResultRowContentTests.register(suite("ResultRowContent"))
+SettingsConsolidationTests.register(suite("SettingsConsolidation"))
+HistoryDedupTests.register(suite("HistoryDedup"))
 
 await runAllSuites()

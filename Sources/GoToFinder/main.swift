@@ -265,6 +265,20 @@ if arguments.contains("--probe-hotkeys") {
         exit(code)
     }
     application.run()
+} else if arguments.contains("--migrate-history") {
+    // 手工跑一次 path_key 历史合并（幂等），打印真实结果；正常启动时也会在打开库时自动跑。
+    do {
+        let store = try SQLiteStore(dedupeHistoricalRows: false)
+        let result = try store.dedupeHistoricalFolders()
+        let backup = result.backupPath
+            .map { FileManager.default.fileExists(atPath: $0) ? $0 : "\($0) (missing)" } ?? "none"
+        print("history dedupe: removedFolders=\(result.removedFolders) "
+            + "movedVisits=\(result.movedVisits) folders=\(try store.folderCount()) backup=\(backup)")
+        exit(0)
+    } catch {
+        print("history dedupe failed: \(error.localizedDescription)")
+        exit(4)
+    }
 } else if arguments.contains("--dump-memory") {
     exit(MemoryDump.run())
 } else if arguments.contains("--dump-favorites") {

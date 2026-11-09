@@ -99,11 +99,14 @@ public struct MemoryExport: Codable, Equatable, Sendable {
 
 public final class SQLiteStore {
     private var db: OpaquePointer?
+    private let fileURL: URL
     /// 预编译语句缓存：面板出现时不再每次 prepare/finalize。
     /// SQLiteStore 的所有读写都在主线程，无需额外加锁。
     private var statements: [String: OpaquePointer] = [:]
 
-    public init(url: URL = SQLiteStore.defaultURL()) throws {
+    public init(url: URL = SQLiteStore.defaultURL(),
+                dedupeHistoricalRows: Bool = true) throws {
+        self.fileURL = url
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
@@ -113,6 +116,10 @@ public final class SQLiteStore {
             throw StoreError.openFailed(msg)
         }
         try migrate()
+        // 旧版在大小写敏感卷上留下过重复行；合并是幂等的，每次打开都检查一次。
+        if dedupeHistoricalRows {
+            try dedupeHistoricalFolders()
+        }
     }
 
     deinit {
@@ -755,6 +762,143 @@ public final class SQLiteStore {
     public func folderCount() throws -> Int {
         let stmt = try prepare("SELECT COUNT(*) FROM folders;")
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
+    // MARK: - path_key 历史数据合并
+
+    public struct DedupResult: Equatable, Sendable {
+        public let removedFolders: Int
+        public let movedVisits: Int
+        public let backupPath: String?
+
+        public init(removedFolders: Int, movedVisits: Int, backupPath: String?) {
+            self.removedFolders = removedFolders
+            self.movedVisits = movedVisits
+            self.backupPath = backupPath
+        }
+    }
+
+    /// 合并“同一目录在大小写敏感卷上留下两行”的历史数据。
+    /// 先 `VACUUM INTO` 备份，再在事务里把访问记录、收藏、App 记忆迁到保留行。
+    /// 没有重复行时什么都不做；重复执行结果不变。
+    @discardableResult
+    public func dedupeHistoricalFolders(backup: Bool = true) throws -> DedupResult {
+        let groups = HistoryDedup.plan(rows: try historyRows())
+        guard !groups.isEmpty else {
+            return DedupResult(removedFolders: 0, movedVisits: 0, backupPath: nil)
+        }
+
+        let backupPath = backup ? try backupDatabase() : nil
+        var removed = 0
+        var movedVisits = 0
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            for group in groups {
+                for loser in group.losers {
+                    movedVisits += try moveVisits(from: loser, to: group.keeper)
+                    try mergeAppMemory(from: loser, to: group.keeper)
+                    try mergeFavorite(from: loser, to: group.keeper)
+                    try deleteFolder(loser)
+                    removed += 1
+                }
+                try refreshCanonicalKey(for: group.keeper)
+            }
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
+        return DedupResult(removedFolders: removed, movedVisits: movedVisits, backupPath: backupPath)
+    }
+
+    private func historyRows() throws -> [HistoryDedup.Row] {
+        let stmt = try prepare("""
+        SELECT f.id, f.path, f.path_key, f.volume_uuid,
+               (SELECT COUNT(*) FROM visits v WHERE v.folder_id = f.id), f.created_at
+        FROM folders f;
+        """)
+        var rows: [HistoryDedup.Row] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            rows.append(HistoryDedup.Row(
+                id: sqlite3_column_int64(stmt, 0),
+                path: columnText(stmt, 1),
+                pathKey: columnText(stmt, 2),
+                volumeUUID: columnText(stmt, 3),
+                visits: Int(sqlite3_column_int64(stmt, 4)),
+                createdAt: sqlite3_column_int64(stmt, 5)
+            ))
+        }
+        return rows
+    }
+
+    private func backupDatabase() throws -> String {
+        let target = fileURL.path + ".backup"
+        try? FileManager.default.removeItem(atPath: target)
+        let stmt = try prepare("VACUUM INTO ?;")
+        bindText(stmt, 1, target)
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw StoreError.sqlFailed("VACUUM INTO", sqlite3_errcode(db),
+                                       String(cString: sqlite3_errmsg(db)))
+        }
+        return target
+    }
+
+    private func moveVisits(from loser: Int64, to keeper: Int64) throws -> Int {
+        let stmt = try prepare("UPDATE visits SET folder_id = ? WHERE folder_id = ?;")
+        sqlite3_bind_int64(stmt, 1, keeper)
+        sqlite3_bind_int64(stmt, 2, loser)
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw StoreError.sqlFailed("move visits", sqlite3_errcode(db),
+                                       String(cString: sqlite3_errmsg(db)))
+        }
+        return Int(sqlite3_changes(db))
+    }
+
+    /// 同一 App 只能有一条记忆：保留已有的那条，把旧行的使用次数与时间并进去。
+    private func mergeAppMemory(from loser: Int64, to keeper: Int64) throws {
+        try exec("""
+        INSERT INTO app_memory (app_bundle_id, folder_id, last_used_at, use_count, auto_jump, pinned)
+        SELECT app_bundle_id, \(keeper), last_used_at, use_count, auto_jump, pinned
+        FROM app_memory WHERE folder_id = \(loser)
+        ON CONFLICT(app_bundle_id) DO UPDATE SET
+          folder_id = \(keeper),
+          last_used_at = MAX(app_memory.last_used_at, excluded.last_used_at),
+          use_count = app_memory.use_count + excluded.use_count,
+          pinned = MAX(app_memory.pinned, excluded.pinned);
+        DELETE FROM app_memory WHERE folder_id = \(loser);
+        """)
+    }
+
+    private func mergeFavorite(from loser: Int64, to keeper: Int64) throws {
+        try exec("""
+        INSERT OR IGNORE INTO favorites (folder_id, sort_order, shortcut_index, note)
+        SELECT \(keeper), sort_order, shortcut_index, note FROM favorites WHERE folder_id = \(loser);
+        DELETE FROM favorites WHERE folder_id = \(loser);
+        """)
+    }
+
+    private func deleteFolder(_ id: Int64) throws {
+        try exec("DELETE FROM folders WHERE id = \(id);")
+    }
+
+    /// 保留行的键可能仍是旧的小写形式；改回按当前卷大小写策略算出的规范键，
+    /// 保证后续按 `folderID(forKey:)` 能直接命中。冲突时保持原样，交给下一次启动再处理。
+    private func refreshCanonicalKey(for keeper: Int64) throws {
+        let stmt = try prepare("""
+        UPDATE folders SET path_key = ?
+        WHERE id = ?
+          AND NOT EXISTS (SELECT 1 FROM folders x
+                          WHERE x.path_key = ? AND x.volume_uuid = folders.volume_uuid AND x.id <> folders.id);
+        """)
+        let current = try prepare("SELECT path FROM folders WHERE id = ?;")
+        sqlite3_bind_int64(current, 1, keeper)
+        guard sqlite3_step(current) == SQLITE_ROW else { return }
+        let path = columnText(current, 0)
+        let key = PathKey.normalize(path)
+        bindText(stmt, 1, key)
+        sqlite3_bind_int64(stmt, 2, keeper)
+        bindText(stmt, 3, key)
+        _ = sqlite3_step(stmt)
     }
 
     /// 诊断/测试用：确认某个表是否存在（防止再次留下无人读写的死表）。
