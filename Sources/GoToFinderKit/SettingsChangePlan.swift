@@ -31,7 +31,7 @@ public enum SettingsChangePlan {
     /// 返回空数组表示该设置在被使用的地方实时读取，不需要额外动作。
     public static func effects(forKey key: String) -> [SettingsLiveEffect] {
         switch key {
-        case "quickSearchHotkey", "globalOverlayHotkey":
+        case "quickSearchHotkey", "globalOverlayHotkey", "quickSearchInvocation":
             return [.reRegisterHotkeys]
         case "showInDock":
             return [.applyDockPolicy]
@@ -39,7 +39,7 @@ public enum SettingsChangePlan {
             return [.pruneHistory]
         case "showFinderSidebar", exclusionsKey:
             return [.refreshPanelCandidates]
-        case "overlayPlacementMode", "overlayBarGap":
+        case "overlayPlacementMode":
             return [.repositionOverlay]
         case "overlaySurfaceOpacityPercent":
             return [.refreshOverlayAppearance]

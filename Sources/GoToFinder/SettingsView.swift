@@ -10,12 +10,11 @@ struct SettingsView: View {
     @AppStorage("autoJumpPriority") private var priorityRaw = AutoJumpPriority.finderFirst.rawValue
     @AppStorage("overlayClickMode") private var clickModeRaw = OverlayClickMode.defaultValue.rawValue
     @AppStorage("overlayPlacementMode") private var placementModeRaw = OverlayPlacementMode.defaultValue.rawValue
-    @AppStorage("overlayBarGap") private var overlayBarGap = 0
     @AppStorage("overlaySurfaceOpacityPercent") private var surfaceOpacityPercent = 100
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
-    @AppStorage("quickSearchDoubleControl") private var quickSearchDoubleControl = false
+    @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
     @AppStorage("quickSearchScanDepth") private var quickSearchScanDepth = 1
     @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
@@ -230,10 +229,6 @@ struct SettingsView: View {
         colorScheme == .dark ? .dark : .light
     }
 
-    private var placementMode: OverlayPlacementMode {
-        OverlayPlacementMode(rawValue: placementModeRaw) ?? .defaultValue
-    }
-
     /// 不透明度下限由当前外观与 Increase Contrast 反算，不是固定 50%。
     private var overlayOpacityMinimumPercent: Int {
         OverlaySurfaceOpacity.minimumPercent(tone: overlaySurfaceTone,
@@ -334,16 +329,26 @@ struct SettingsView: View {
                         .frame(width: 170)
                     }
                     settingsDivider
-                    NumberSliderRow(label: t(.freshnessLabel),
-                                    help: t(.autoJumpHelp),
-                                    unit: t(.minutesUnit),
-                                    value: freshnessMinutes,
-                                    range: 1...1440,
-                                    step: 5) { newValue in
-                        freshnessMinutes = newValue
-                        // 自动跳转策略在下次面板出现时按新时效重算。
-                        onSettingChanged("autoJumpFreshnessMinutes")
+                    // 绝大多数情况默认 30 分钟就够；把时效放进高级，避免主路径出现一个
+                    // 用户几乎不会调、调错又会让自动跳转失灵的数值。
+                    DisclosureGroup {
+                        NumberSliderRow(label: t(.freshnessLabel),
+                                        help: t(.autoJumpHelp),
+                                        unit: t(.minutesUnit),
+                                        value: freshnessMinutes,
+                                        range: 1...1440,
+                                        step: 5) { newValue in
+                            freshnessMinutes = newValue
+                            // 自动跳转策略在下次面板出现时按新时效重算。
+                            onSettingChanged("autoJumpFreshnessMinutes")
+                        }
+                    } label: {
+                        Text(t(.advancedOptions))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 12)
                     }
+                    .padding(.vertical, 4)
                 }
                 settingsDivider
                 SettingsRow(t(.clickMode)) {
@@ -366,19 +371,6 @@ struct SettingsView: View {
                     .frame(width: 170)
                 }
                 settingsDivider
-                if placementMode.usesDialogGap {
-                    NumberSliderRow(label: t(.overlayBarGapLabel),
-                                    help: t(.overlayBarGapHelp),
-                                    unit: t(.pointsUnit),
-                                    value: overlayBarGap,
-                                    range: 0...16,
-                                    step: 1) { newValue in
-                        overlayBarGap = newValue
-                        // 松手提交，浮层立即按新间距重排。
-                        onSettingChanged("overlayBarGap")
-                    }
-                    settingsDivider
-                }
                 NumberSliderRow(label: t(.overlayOpacity),
                                 help: t(.overlayOpacityHelp),
                                 unit: t(.percentUnit),
@@ -431,11 +423,14 @@ struct SettingsView: View {
                     }
                 }
                 settingsDivider
-                SettingsRow(t(.doubleControl), help: t(.doubleControlHelp)) {
-                    Toggle("", isOn: $quickSearchDoubleControl)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityLabel(t(.doubleControl))
+                SettingsRow(t(.quickSearchInvocation), help: t(.quickSearchInvocationHelp)) {
+                    Picker("", selection: invocationSelection) {
+                        ForEach(QuickSearchInvocation.allCases) { invocation in
+                            Text(invocationTitle(invocation)).tag(invocation.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
                 }
                 settingsDivider
                 SettingsRow(t(.typeToFilter), help: t(.typeToFilterHelp)) {
@@ -495,6 +490,26 @@ struct SettingsView: View {
         case .top: return t(.placementTop)
         case .side: return t(.placementSide)
         }
+    }
+
+    private func invocationTitle(_ invocation: QuickSearchInvocation) -> String {
+        switch invocation {
+        case .hotkey: return t(.invocationHotkey)
+        case .doubleControl: return t(.invocationDoubleControl)
+        case .both: return t(.invocationBoth)
+        }
+    }
+
+    /// 键值可能是旧版或手改的脏数据：显示时回退到默认，写入时始终写合法枚举值。
+    private var invocationSelection: Binding<String> {
+        Binding(get: {
+            QuickSearchInvocation(rawValue: quickSearchInvocationRaw)?.rawValue
+                ?? QuickSearchInvocation.defaultValue.rawValue
+        }, set: { raw in
+            quickSearchInvocationRaw = raw
+            // 热键是否注册取决于这个值，必须立即生效。
+            onSettingChanged("quickSearchInvocation")
+        })
     }
 
     // MARK: - Memory
@@ -706,20 +721,31 @@ struct SettingsView: View {
     private var diagnosticsPage: some View {
         settingsPane {
             SettingsCard {
-                SettingsRow(t(.diagnosticsLogging), help: t(.diagnosticsLoggingHelp)) {
-                    Toggle("", isOn: $diagnosticsEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityLabel(t(.diagnosticsLogging))
+                // 开发者向的开关（日志、兼容表单）折叠进高级，默认收起，不占主视野。
+                DisclosureGroup {
+                    VStack(spacing: 0) {
+                        SettingsRow(t(.diagnosticsLogging), help: t(.diagnosticsLoggingHelp)) {
+                            Toggle("", isOn: $diagnosticsEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .accessibilityLabel(t(.diagnosticsLogging))
+                        }
+                        settingsDivider
+                        // 兼容/诊断用：常规路径是零表单选中侧边栏，只有排查或特殊目录才需要表单。
+                        SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
+                            Toggle("", isOn: $showAddressBar)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .accessibilityLabel(t(.addressBar))
+                        }
+                    }
+                } label: {
+                    Text(t(.advancedOptions))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
                 }
-                settingsDivider
-                // 兼容/诊断用：常规路径是零表单选中侧边栏，只有排查或特殊目录才需要表单。
-                SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
-                    Toggle("", isOn: $showAddressBar)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .accessibilityLabel(t(.addressBar))
-                }
+                .padding(.vertical, 4)
                 settingsDivider
                 HStack(spacing: 8) {
                     Button(t(.diagnosticsTest)) { onTestPanel() }

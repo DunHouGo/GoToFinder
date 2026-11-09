@@ -18,9 +18,7 @@ enum OverlayBarProbe {
         app.appearance = forcedAppearance
 
         let previous = AppSettings().overlayPlacementMode
-        let previousGap = AppSettings().overlayBarGap
         AppSettings().overlayPlacementMode = mode
-        AppSettings().overlayBarGap = gap
 
         guard let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero })
             ?? NSScreen.main else {
@@ -69,6 +67,7 @@ enum OverlayBarProbe {
 
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let controller = OverlayController()
+        controller.dialogGapOverride = gap
         // `--live`：用真实数据库里的最近访问/收藏，截图里的 RECENT 不是 fixture。
         let live = liveData ? (try? SQLiteStore()) : nil
         controller.model.currentFolderPath = live
@@ -146,7 +145,6 @@ enum OverlayBarProbe {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             defer {
                 AppSettings().overlayPlacementMode = previous
-                AppSettings().overlayBarGap = previousGap
             }
             guard let bar = controller.currentFrame else {
                 print("probe: no overlay frame")

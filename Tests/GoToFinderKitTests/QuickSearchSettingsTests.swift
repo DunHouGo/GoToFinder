@@ -21,7 +21,7 @@ enum QuickSearchSettingsTests {
             let settings = AppSettings(defaults: defaults)
             try expect(settings.typeToFilterPanel, "Type-to-filter 默认开启")
             try expectEqual(settings.quickSearchHotkey, .optionSpace, "默认热键 ⌥Space")
-            try expect(!settings.quickSearchDoubleControl, "双击 Ctrl 默认关闭")
+            try expect(!settings.quickSearchInvocation.usesDoubleControl, "双击 Ctrl 默认关闭")
             try expectEqual(settings.quickSearchScanDepth, 1, "Finder 深扫默认一级")
         }
 

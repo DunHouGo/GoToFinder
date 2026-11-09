@@ -64,6 +64,8 @@ final class OverlayController {
     var inputLog: ((String) -> Void)?
     /// 截图探针用：强制横栏/侧栏形态；正式运行恒为 nil，仍按用户设置解析。
     var placementModeOverride: OverlayPlacementMode?
+    /// 截图探针用：临时覆盖横栏与对话框的间距；正式运行恒为 nil（固定 6pt）。
+    var dialogGapOverride: Int?
     /// HIG：开启「减弱动态效果」时，展开/收起面板直接落位。
     private var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -709,7 +711,7 @@ final class OverlayController {
         }
         let layout = BarExpansionLayout.layout(barFrame: barTL, screenFrame: screenTL,
                                                panelFrame: panelTL,
-                                               gap: CGFloat(AppSettings().overlayBarGap),
+                                               gap: CGFloat(dialogGapOverride ?? OverlayPlacement.dialogGap),
                                                rowCount: model.expansionRows.count,
                                                sectionCount: model.expansionSections.count)
         guard layout.frame.height > 1 else {
@@ -961,7 +963,7 @@ final class OverlayController {
             ScreenGeometry(frame: $0.frame, visibleFrame: $0.visibleFrame)
         }
         let mode = placementModeOverride ?? AppSettings().overlayPlacementMode
-        let gap = CGFloat(AppSettings().overlayBarGap)
+        let gap = CGFloat(dialogGapOverride ?? OverlayPlacement.dialogGap)
         let placement = OverlayPlacement.barFrame(mode: mode, axPanelFrame: axFrame,
                                                   mainScreenHeight: mainHeight,
                                                   screens: screens, gap: gap)

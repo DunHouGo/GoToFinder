@@ -12,11 +12,11 @@ enum SettingsChangePlanTests {
                             "global overlay hotkey")
         }
 
-        suite.test("overlay layout keys reposition the visible overlay") {
+        suite.test("layout and trigger changes apply immediately") {
             try expectEqual(SettingsChangePlan.effects(forKey: "overlayPlacementMode"), [.repositionOverlay],
                             "placement")
-            try expectEqual(SettingsChangePlan.effects(forKey: "overlayBarGap"), [.repositionOverlay],
-                            "bar gap")
+            try expectEqual(SettingsChangePlan.effects(forKey: "quickSearchInvocation"), [.reRegisterHotkeys],
+                            "quick search invocation")
         }
 
         suite.test("click mode applies immediately") {

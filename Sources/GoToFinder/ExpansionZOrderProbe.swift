@@ -43,15 +43,13 @@ enum ExpansionZOrderProbe {
 
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let previousMode = AppSettings().overlayPlacementMode
-        let previousGap = AppSettings().overlayBarGap
         AppSettings().overlayPlacementMode = .bottom
-        AppSettings().overlayBarGap = 8
         defer {
             AppSettings().overlayPlacementMode = previousMode
-            AppSettings().overlayBarGap = previousGap
         }
 
         let controller = OverlayController()
+        controller.dialogGapOverride = 8
         controller.placementModeOverride = .bottom
         controller.model.currentFolderPath = home + "/dev/GoToFinder"
         let info = PanelInfo(pid: coverPID, bundleID: "probe.panel", appName: "ProbePanel",

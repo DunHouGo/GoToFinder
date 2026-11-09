@@ -1,5 +1,18 @@
 import Foundation
 
+/// 快速搜索的唤起方式：热键、双击 Ctrl，或两者都可以。
+public enum QuickSearchInvocation: String, CaseIterable, Identifiable, Sendable {
+    case hotkey
+    case doubleControl
+    case both
+
+    public static let defaultValue: QuickSearchInvocation = .hotkey
+
+    public var id: String { rawValue }
+    public var usesHotkey: Bool { self != .doubleControl }
+    public var usesDoubleControl: Bool { self != .hotkey }
+}
+
 public struct AppSettings {
     private let defaults: UserDefaults
 
@@ -55,14 +68,8 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayPlacementMode") }
     }
 
-    /// 横栏与文件对话框之间的间距（0–16pt，默认 0）。
-    public var overlayBarGap: Int {
-        get {
-            guard let value = defaults.object(forKey: "overlayBarGap") as? Int else { return 0 }
-            return min(max(value, 0), 16)
-        }
-        nonmutating set { defaults.set(min(max(newValue, 0), 16), forKey: "overlayBarGap") }
-    }
+    /// 横栏与文件对话框之间的间距。固定 6pt：用户不再可调，旧键 `overlayBarGap` 保留但被忽略。
+    public var overlayBarGap: Int { OverlayPlacement.dialogGap }
 
     /// 浮层表面背景不透明度（百分比）。默认 100 = 当前观感；
     /// 外观相关的对比度下限由 `OverlaySurfaceOpacity.minimum` 在渲染/提交时再夹紧。
@@ -111,10 +118,32 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "quickSearchHotkey") }
     }
 
-    /// 连续两次 Ctrl（间隔 < 0.35s）唤起快速搜索；默认关闭，避免与终端快捷键冲突。
-    public var quickSearchDoubleControl: Bool {
-        get { defaults.object(forKey: "quickSearchDoubleControl") as? Bool ?? false }
-        nonmutating set { defaults.set(newValue, forKey: "quickSearchDoubleControl") }
+    /// 快速搜索的唤起方式。旧版是「热键常开 + 可选双击 Ctrl」两个独立入口，
+    /// 这里合并成一个单选；迁移时 `quickSearchDoubleControl=true` 映射为 `.both`，
+    /// 保证原来的热键不会被静默关掉。
+    public var quickSearchInvocation: QuickSearchInvocation {
+        get {
+            guard let raw = defaults.string(forKey: "quickSearchInvocation"),
+                  let value = QuickSearchInvocation(rawValue: raw) else {
+                return legacyQuickSearchInvocation()
+            }
+            return value
+        }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: "quickSearchInvocation") }
+    }
+
+    private func legacyQuickSearchInvocation() -> QuickSearchInvocation {
+        (defaults.object(forKey: "quickSearchDoubleControl") as? Bool) == true ? .both : .hotkey
+    }
+
+    /// 一次性把旧键映射到新键并清掉旧键；重复执行不改变结果。
+    /// 新键是脏数据（类型对不上/未知枚举值）时按旧键或默认值重写，避免设置页显示空选中。
+    public func migrateLegacySettings() {
+        let current = defaults.string(forKey: "quickSearchInvocation")
+        if current == nil || QuickSearchInvocation(rawValue: current!) == nil {
+            quickSearchInvocation = legacyQuickSearchInvocation()
+        }
+        defaults.removeObject(forKey: "quickSearchDoubleControl")
     }
 
     /// 无面板时的全局浮层热键；默认 ⌥G（与快速搜索的 ⌥Space 区分）。

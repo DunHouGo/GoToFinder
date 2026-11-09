@@ -69,7 +69,9 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case typeToFilter, typeToFilterHelp
     case quickSearchHotkey, quickSearchHotkeyHelp
     case globalOverlayHotkey, globalOverlayHelp
-    case doubleControl, doubleControlHelp
+    case quickSearchInvocation, quickSearchInvocationHelp
+    case invocationHotkey, invocationDoubleControl, invocationBoth
+    case advancedOptions
     case scanDepthFormat, scanDepthHelp
     case exclusionsButton, exclusionsHelp
     case hotkeyQuickLabel, hotkeyOverlayLabel, hotkeyStatusFormat
@@ -273,8 +275,12 @@ public enum L10n {
         case .quickSearchHotkeyHelp: return "默认 ⌥Space，改完立即生效。"
         case .globalOverlayHotkey: return "无面板浮层快捷键"
         case .globalOverlayHelp: return "无面板时点击目录会在 Finder 中打开并关闭浮层。"
-        case .doubleControl: return "双击 Ctrl 唤起搜索"
-        case .doubleControlHelp: return "0.35 秒内连按两次 Ctrl；依赖辅助功能事件 tap。"
+        case .quickSearchInvocation: return "唤起方式"
+        case .quickSearchInvocationHelp: return "选择用热键、双击 Ctrl，或两者都能唤起快速搜索。"
+        case .invocationHotkey: return "仅热键"
+        case .invocationDoubleControl: return "仅双击 Ctrl"
+        case .invocationBoth: return "热键 + 双击 Ctrl"
+        case .advancedOptions: return "高级"
         case .scanDepthFormat: return "Finder 扫描深度 %d 层"
         case .scanDepthHelp: return "只扫当前目录 1–3 层；扫描时仍可输入与 ↑↓。"
         case .exclusionsButton: return "排除目录与后缀…"
@@ -555,8 +561,12 @@ public enum L10n {
         case .quickSearchHotkeyHelp: return "Default ⌥Space; applies immediately."
         case .globalOverlayHotkey: return "Global overlay hotkey"
         case .globalOverlayHelp: return "Without a panel, clicking a folder opens it in Finder and closes the overlay."
-        case .doubleControl: return "Double-Control to search"
-        case .doubleControlHelp: return "Two Control presses within 0.35s; needs the accessibility event tap."
+        case .quickSearchInvocation: return "Activation"
+        case .quickSearchInvocationHelp: return "Choose whether the hotkey, double-Control, or both open quick search."
+        case .invocationHotkey: return "Hotkey only"
+        case .invocationDoubleControl: return "Double-Control only"
+        case .invocationBoth: return "Hotkey + Double-Control"
+        case .advancedOptions: return "Advanced"
         case .scanDepthFormat: return "Finder scan depth %d"
         case .scanDepthHelp: return "Scans 1–3 levels; typing and ↑↓ stay responsive while scanning."
         case .exclusionsButton: return "Excluded folders & extensions…"

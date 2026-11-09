@@ -150,7 +150,7 @@ final class AppCoordinator {
         }
         overlay.prewarm()
         overlay.onQuickSearch = { [weak self] in
-            guard let self, self.settings.quickSearchDoubleControl else { return }
+            guard let self, self.settings.quickSearchInvocation.usesDoubleControl else { return }
             self.quickSearch.toggle()
         }
         // 浮层无论因为什么原因收起（Esc / 点外面 / 跳转后关闭），都必须结束对应会话；
@@ -202,12 +202,18 @@ final class AppCoordinator {
     }
 
     private func applyHotKey(force: Bool = false) {
+        let invocation = settings.quickSearchInvocation
         let quickPreset = settings.quickSearchHotkey
-        if force || HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
-                                                             desiredPreset: quickPreset.rawValue) {
-            hotKey.register(quickPreset) { [weak self] in
-                self?.quickSearch.toggle()
+        if invocation.usesHotkey {
+            if force || HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
+                                                                 desiredPreset: quickPreset.rawValue) {
+                hotKey.register(quickPreset) { [weak self] in
+                    self?.quickSearch.toggle()
+                }
             }
+        } else if hotKey.registered != nil {
+            // 用户显式选了「只双击 Ctrl」：热键必须真的注销，否则等于没改。
+            hotKey.unregister()
         }
         let overlayPreset = settings.globalOverlayHotkey
         if force || HotkeyRegistrationPolicy.shouldReRegister(

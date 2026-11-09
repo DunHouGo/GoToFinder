@@ -53,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
 
+        // 旧版把「快捷键」和「双击 Ctrl」拆成两个开关；启动时先一次性迁成新的单选，
+        // 保证设置页读到的就是迁移后的值，旧键也不会再被任何读取路径撞见。
+        AppSettings().migrateLegacySettings()
+
         do {
             let store = try SQLiteStore()
             let coordinator = AppCoordinator(store: store)

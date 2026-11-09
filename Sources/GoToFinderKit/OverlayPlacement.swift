@@ -46,6 +46,8 @@ public struct ScreenGeometry: Sendable {
 public enum OverlayPlacement {
     public static let gap: CGFloat = 8
     public static let margin: CGFloat = 4
+    /// 横栏与文件对话框之间的固定间距。用户不可调，旧版 `overlayBarGap` 键被忽略。
+    public static let dialogGap: Int = 6
 
     public static func cocoaFrame(fromAX axFrame: CGRect, mainScreenHeight: CGFloat) -> CGRect {
         CGRect(x: axFrame.minX,
