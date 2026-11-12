@@ -14,29 +14,29 @@
 
 | 键 / 来源 | 默认值 | UI 位置（tab · 行） | 读取代码位置 | 生效时机 | 证据 |
 |---|---|---|---|---|---|
-| `autoJumpEnabled` | `true` | 行为 · 跳转 · 自动跳转 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L546) | 下次面板决策 | `AutoJumpPolicy` / `--verify-auto-jump --expect-no-jump`（实机探针，需 Finder+面板） |
-| `autoJumpFreshnessMinutes` | `30`（钳制 1–1440） | 行为 · 跳转 · **高级（折叠）** | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L597) | 下次面板决策 | `PolicyVerifier`（`--verify-policies --freshness N`）；`SettingsDefaultsTests` |
-| `autoJumpPriority` | `finderFirst` | 行为 · 跳转 · 目标优先级 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L605) | 下次面板决策 | `PolicyVerifier`；`AutoJumpPolicyTests` |
-| `overlayClickMode` | `singleJump` | 行为 · 跳转 · 点击方式 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L130)、[#L178](../Sources/GoToFinder/OverlayController.swift#L178)；[AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L521) | 下次浮层显示；改为 `off` 时**立即**收起当前浮层 | `OverlayInteractionTests`（"click mode persists all three values"、"click semantics..."）；`SettingsChangePlanTests` |
-| `overlayPlacementMode` | `auto`（可选 `auto/bottom/top/side`） | 行为 · 跳转 · 浮层位置 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L845)（`position`）、[#L613](../Sources/GoToFinder/OverlayController.swift#L613) | **立即**重排当前浮层；否则下次打开 | 实机探针：`--probe-overlay-bar bottom|top|side --gap 6` 输出三种几何；`PlacementModeSettingsTests`（含 4 个模式顺序） |
-| `overlayBarGap` | 固定 `6`（用户不可调；旧键保留但被忽略） | 无 UI（间距不再暴露） | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L846)、[#L613](../Sources/GoToFinder/OverlayController.swift#L613) | 固定值，随浮层每次定位 | `SettingsConsolidationTests`（旧值 0/16/脏字符串都读出 6）；`--probe-overlay-bar bottom --gap 6`；`PlacementModeSettingsTests`（side 不使用间距） |
-| `overlaySurfaceOpacityPercent` | `100`（滑块 50–100，实际下限：深 82 / 浅 69；Increase Contrast：深 87 / 浅 74） | 行为 · 跳转 · 浮层背景不透明度 | [OverlayHIG.swift](../Sources/GoToFinderKit/OverlayHIG.swift)、[OverlayView.swift](../Sources/GoToFinder/OverlayView.swift)、[BarExpansionView.swift](../Sources/GoToFinder/BarExpansionView.swift) | 拖动实时预览（不写盘）；松手写盘并**立即**重绘 | `OverlaySurfaceOpacityTests` 8 条（默认不变、越界夹紧、深浅下限不同、Increase Contrast 更高、≥4.5:1、百分比换算）；`SettingsChangePlanTests`；探针截图见 §6 |
+| `autoJumpEnabled` | `true` | 行为 · 跳转 · 自动跳转 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L566) | 下次面板决策 | `AutoJumpPolicy` / `--verify-auto-jump --expect-no-jump`（实机探针，需 Finder+面板） |
+| `autoJumpFreshnessMinutes` | `30`（钳制 1–1440） | 行为 · 跳转 · **高级（折叠）** | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L617) | 下次面板决策 | `PolicyVerifier`（`--verify-policies --freshness N`）；`SettingsDefaultsTests` |
+| `autoJumpPriority` | `finderFirst` | 行为 · 跳转 · 目标优先级 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L625) | 下次面板决策 | `PolicyVerifier`；`AutoJumpPolicyTests` |
+| `overlayClickMode` | `singleJump` | 行为 · 跳转 · 点击方式 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L142)、[#L194](../Sources/GoToFinder/OverlayController.swift#L194)；[AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L537) | 下次浮层显示；改为 `off` 时**立即**收起当前浮层 | `OverlayInteractionTests`（"click mode persists all three values"、"click semantics..."）；`SettingsChangePlanTests` |
+| `overlayPlacementMode` | `auto`（可选 `auto/bottom/top/side`） | 行为 · 跳转 · 浮层位置 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L969)（`position` 读取）、[#L974](../Sources/GoToFinder/OverlayController.swift#L974)（写回渲染模式） | **立即**重排当前浮层；否则下次打开 | 实机探针：`--probe-overlay-bar bottom|top|side --gap 6` 输出三种几何；`PlacementModeSettingsTests`（含 4 个模式顺序） |
+| `overlayBarGap` | 固定 `6`（用户不可调；旧键保留但**无人读取**） | 无 UI（间距不再暴露） | 固定值来自 [OverlayPlacement.swift](../Sources/GoToFinderKit/OverlayPlacement.swift#L50)，定位时在 [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L970) 使用 | 固定值，随浮层每次定位 | `--probe-overlay-bar bottom --gap 6`；`PlacementModeSettingsTests`（side 不使用间距）。旧键的读取/断言已随 `AppSettings.overlayBarGap` 一起删除 |
+| `overlaySurfaceOpacityPercent` | `100`（滑块 = 对比度下限…100，不是固定 50；本机下限：深 82 / 浅 69；Increase Contrast：深 87 / 浅 74） | 行为 · 跳转 · 浮层背景不透明度 | [SettingsView.swift](../Sources/GoToFinder/SettingsView.swift#L233)（下限计算）、[OverlayHIG.swift](../Sources/GoToFinderKit/OverlayHIG.swift#L301)、[OverlayView.swift](../Sources/GoToFinder/OverlayView.swift)、[BarExpansionView.swift](../Sources/GoToFinder/BarExpansionView.swift) | 拖动实时预览（不写盘）；松手写盘并**立即**重绘 | `OverlaySurfaceOpacityTests` 8 条（默认不变、越界夹紧、深浅下限不同、Increase Contrast 更高、≥4.5:1、百分比换算）；`SettingsChangePlanTests`；探针截图见 §6 |
 | `jumpShowsAddressBar` | `false` | 诊断 · **高级（折叠）** · 跳转时显示地址栏（兼容/诊断） | [DialogJumper.swift](../Sources/GoToFinderKit/DialogJumper.swift#L317)、[#L425](../Sources/GoToFinderKit/DialogJumper.swift#L425)、[#L459](../Sources/GoToFinderKit/DialogJumper.swift#L459)、[#L496](../Sources/GoToFinderKit/DialogJumper.swift#L496) | 下次跳转 | `SidebarSelectorTests` / `ZeroFormCoverageTests`（关闭时零表单侧栏优先，失败回退 ⌘⇧G 并复核目录） |
-| `hasCompletedOnboarding` | `false`（内部键，无 UI） | 无 UI（引导页写入） | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L82)、[#L502](../Sources/GoToFinder/AppDelegate.swift#L502) | 下次启动 | 代码路径 + `--show-onboarding` 探针 |
-| `typeToFilterPanel` | `true` | 行为 · 搜索 · 输入即过滤面板 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L350) | 每次按键即时 | `PanelSearchSyncTests`（"sync state clears the panel on hide and show"）；`SettingsChangePlanTests`（"panel filtering ... applied at use time"） |
-| `quickSearchHotkey` | `optionSpace`（⌥Space） | 行为 · 搜索 · 快速搜索快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L202)（`applyHotKey`）、[#L251](../Sources/GoToFinder/AppCoordinator.swift#L251)（状态文本） | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`（"settings change triggers re-registration"）；运行时日志 `... hotkey ⌥Space registered mechanism=carbon` |
-| `quickSearchInvocation` | `hotkey`（`hotkey` / `doubleControl` / `both`） | 行为 · 搜索 · 唤起方式 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L153)（双击回调）、[#L202](../Sources/GoToFinder/AppCoordinator.swift#L202)（热键注册） | 双击实时读取；改热键立即注册/注销 | `SettingsConsolidationTests` 7 条（默认、旧值 true→both、幂等迁移、脏值回退）；`SettingsChangePlanTests` |
+| `hasCompletedOnboarding` | `false`（内部键，无 UI） | 无 UI（引导页写入） | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L95)、[#L606](../Sources/GoToFinder/AppDelegate.swift#L606) | 下次启动 | 代码路径 + `--show-onboarding` 探针 |
+| `typeToFilterPanel` | `true` | 行为 · 搜索 · 输入即过滤面板 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L381) | 每次按键即时 | `PanelSearchSyncTests`（"sync state clears the panel on hide and show"）；`SettingsChangePlanTests`（"panel filtering ... applied at use time"） |
+| `quickSearchHotkey` | `optionSpace`（⌥Space） | 行为 · 搜索 · 快速搜索快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L208)（`applyHotKey`）、[#L267](../Sources/GoToFinder/AppCoordinator.swift#L267)（状态文本） | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`（"settings change triggers re-registration"）；运行时日志 `... hotkey ⌥Space registered mechanism=carbon` |
+| `quickSearchInvocation` | `hotkey`（`hotkey` / `doubleControl` / `both`） | 行为 · 搜索 · 唤起方式 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L155)（双击回调）、[#L207](../Sources/GoToFinder/AppCoordinator.swift#L207)（热键注册） | 双击实时读取；改热键立即注册/注销 | `SettingsConsolidationTests` 7 条（默认、旧值 true→both、幂等迁移、脏值回退）；`SettingsChangePlanTests` |
 | `quickSearchDoubleControl`（旧键） | 已废弃 | 无 UI（迁移后删除） | [AppSettings.swift](../Sources/GoToFinderKit/AppSettings.swift)（仅迁移读取） | 启动时一次性迁移 | `SettingsConsolidationTests`（"legacy migration is idempotent and removes the old key"） |
-| `globalOverlayHotkey` | `optionG`（⌥G） | 行为 · 搜索 · 无面板浮层快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L209) | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`；`GlobalOverlayTests` |
-| `quickSearchScanDepth` | `1`（钳制 1–3） | 行为 · 搜索 · Finder 扫描深度 | [QuickSearchController.swift](../Sources/GoToFinder/QuickSearchController.swift#L285) | 下次快速搜索 | `QuickSearchSettingsTests`（"scan depth is clamped to one through three"） |
-| `showInDock` | `false` | 通用 · 在 Dock 中显示 | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L455)、[#L35](../Sources/GoToFinder/AppDelegate.swift#L35)、[#L127](../Sources/GoToFinder/AppDelegate.swift#L127) | **立即** 切换 `activationPolicy` | `Phase2SettingsTests`（"show in dock defaults off, persists, and maps to the right activation policy"）；日志 `activation policy=regular showInDock=true` |
-| `showFinderSidebar` | `true` | 行为 · 跳转 · 显示 Finder 侧边栏收藏 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L349) | **立即**刷新当前面板候选 | `FinderSidebarImportTests`；`SettingsChangePlanTests`（"candidate-affecting keys refresh the open panel"） |
+| `globalOverlayHotkey` | `optionG`（⌥G） | 行为 · 搜索 · 无面板浮层快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L220) | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`；`GlobalOverlayTests` |
+| `quickSearchScanDepth` | `1`（钳制 1–3） | 行为 · 搜索 · Finder 扫描深度 | [QuickSearchController.swift](../Sources/GoToFinder/QuickSearchController.swift#L288) | 下次快速搜索 | `QuickSearchSettingsTests`（"scan depth is clamped to one through three"） |
+| `showInDock` | `false` | 通用 · 在 Dock 中显示 | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L37)、[#L159](../Sources/GoToFinder/AppDelegate.swift#L159)（`applyActivationPolicy`）、[#L550](../Sources/GoToFinder/AppDelegate.swift#L550) | **立即** 切换 `activationPolicy` | `Phase2SettingsTests`（"show in dock defaults off, persists, and maps to the right activation policy"）；日志 `activation policy=regular showInDock=true` |
+| `showFinderSidebar` | `true` | 行为 · 跳转 · 显示 Finder 侧边栏收藏 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L363) | **立即**刷新当前面板候选 | `FinderSidebarImportTests`；`SettingsChangePlanTests`（"candidate-affecting keys refresh the open panel"） |
 | `diagnosticsEnabled` | `true` | 诊断 · **高级（折叠）** · 写入诊断日志 | [Diagnostics.swift](../Sources/GoToFinderKit/Diagnostics.swift#L15)（`isEnabled` 闭包） | 每条日志写入时 | `Phase2SettingsTests`（"disabled diagnostics writes nothing, enabled writes one line"） |
-| `historyRetentionDays` | `30`（`0`=永久） | 记忆 · 保留周期 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L177)（启动）、[#L226](../Sources/GoToFinder/AppCoordinator.swift#L226)（变更时） | **立即**清理一次；否则下次启动 | `Phase2SettingsTests`（"pruning removes old visits but keeps favorites"、"history retention defaults to 30 days and clamps"）；`HistoryRetentionTests` |
-| `appLanguage` | `system` | 通用 · 语言 | [Localization.swift](../Sources/GoToFinderKit/Localization.swift#L156)、[SettingsView.swift](../Sources/GoToFinder/SettingsView.swift#L230) | **立即**原地重绘并广播 | 实机：`--switch-language-after=2 --switch-language-to=en` 后窗口从中文切到英文，无需重启（截图 `artifacts/settings/lang-after-switch.png`）；`LocalizationTests`（缺键即失败） |
-| `excludedFolders.v1` | 内置默认目录列表 | 行为 · 搜索 · 排除目录与后缀（子页） | [Exclusions.swift](../Sources/GoToFinderKit/Exclusions.swift#L80)、[AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L890)、[#L906](../Sources/GoToFinder/AppCoordinator.swift#L906) | **立即**刷新当前面板候选；快速搜索下次打开 | `ExclusionTests`（含 "suggestions skip user-excluded folders"）；`SettingsChangePlanTests` |
-| `excludedExtensions.v1` | 内置默认后缀列表 | 同上 | [Exclusions.swift](../Sources/GoToFinderKit/Exclusions.swift#L102)、[QuickSearchController.swift](../Sources/GoToFinder/QuickSearchController.swift#L265) | 同上 | `ExclusionTests`（后缀大小写/多点后缀）；`FileSearchTests` |
-| 登录项（`SMAppService`，非 UserDefaults） | 未注册 | 通用 · 登录时启动 | [SettingsView.swift](../Sources/GoToFinder/SettingsView.swift#L251)（`LaunchAtLogin.setEnabled`） | 立即调用系统 API；状态每秒刷新 | `--login-item status` 探针；`LaunchAtLogin.status` 四态文案 |
+| `historyRetentionDays` | `30`（`0`=永久） | 记忆 · 保留周期 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L182)（启动）、[#L237](../Sources/GoToFinder/AppCoordinator.swift#L237)（变更时） | **立即**清理一次；否则下次启动 | `Phase2SettingsTests`（"pruning removes old visits but keeps favorites"、"history retention defaults to 30 days and clamps"）；`HistoryRetentionTests` |
+| `appLanguage` | `system` | 通用 · 语言 | [Localization.swift](../Sources/GoToFinderKit/Localization.swift#L160)、[SettingsView.swift](../Sources/GoToFinder/SettingsView.swift#L248) | **立即**原地重绘并广播 | 实机：`--switch-language-after=2 --switch-language-to=en` 后窗口从中文切到英文，无需重启（截图 `artifacts/settings/lang-after-switch.png`）；`LocalizationTests`（缺键即失败） |
+| `excludedFolders.v1` | 内置默认目录列表 | 行为 · 搜索 · 排除目录与后缀（子页） | [Exclusions.swift](../Sources/GoToFinderKit/Exclusions.swift#L80)、[AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L519)、[#L975](../Sources/GoToFinder/AppCoordinator.swift#L975) | **立即**刷新当前面板候选；快速搜索下次打开 | `ExclusionTests`（含 "suggestions skip user-excluded folders"）；`SettingsChangePlanTests` |
+| `excludedExtensions.v1` | 内置默认后缀列表 | 同上 | [Exclusions.swift](../Sources/GoToFinderKit/Exclusions.swift#L102)、[QuickSearchController.swift](../Sources/GoToFinder/QuickSearchController.swift#L268) | 同上 | `ExclusionTests`（后缀大小写/多点后缀）；`FileSearchTests` |
+| 登录项（`SMAppService`，非 UserDefaults） | 未注册 | 通用 · 登录时启动 | [SettingsView.swift](../Sources/GoToFinder/SettingsView.swift#L269)（`LaunchAtLogin.setEnabled`） | 立即调用系统 API；设置页打开期间每秒轮询一次 `SMAppService.mainApp.status`，关闭设置页即停止 | `--login-item status` 探针；`LaunchAtLogin.status` 四态文案 |
 | `sidebarLabelCache`（内部缓存，非设置） | 空 | 无 UI | [SidebarReadiness.swift](../Sources/GoToFinderKit/SidebarReadiness.swift#L126) | 读取 Finder 侧边栏时 | `SidebarReadinessTests`（不参与设置审计，仅说明它不是用户设置） |
 
 ## 2. 高风险项逐条确认
@@ -44,7 +44,7 @@
 | 风险项 | 结论 | 证据 |
 |---|---|---|
 | `overlayPlacementMode`（auto/bottom/top/side，side 保留） | 四种模式全部保留且可选；`side` 不是兜底死代码，显式选择即走旧侧栏几何 | `--probe-overlay-bar`：`bottom` → bar `(285,256,900,44)`；`top` → bar `(285,535,900,44)`；`side` → bar `(4,53,320,348)`；`PlacementModeSettingsTests` 断言四种模式顺序 |
-| `overlayBarGap` | 0–16 步进；改后当前浮层立即重排 | probe `--gap 6`：bar 与 dialog 间距 = 6 |
+| `overlayBarGap` | 固定 6pt；无 UI，不可调 | probe `--gap 6`：bar 与 dialog 间距 = 6 |
 | `overlayClickMode` | 三值持久化；`off` 时立即收起浮层，避免“关掉点击但浮层还拦鼠标” | `SettingsChangePlanTests` + `OverlayInteractionTests` |
 | `showAddressBar` | 关闭时走零表单侧栏路径，失败回退 ⌘⇧G 且复核 `panelDirAfter == target`；开启时直接走表单 | `ZeroFormCoverageTests`、`JumpVerificationTests`、`SidebarSelectorTests` |
 | 两个热键改预设 | UI 写入后走 `SettingsChangePlan → applyHotKey(force: true)`，内部 `unregister()` 后再 `RegisterEventHotKey`，不是只写 UserDefaults | `HotkeyRegistrationTests`（"settings change triggers re-registration"）；`GlobalHotKey.register` 首行 `unregister()` |
@@ -61,7 +61,7 @@
 | 缺口 | 原行为 | 修复 | 红灯证据 | 绿灯证据 |
 |---|---|---|---|---|
 | 热键改预设 | 仅写 UserDefaults，依赖隐式 `didChangeNotification`，偶发不重注册 | `applyHotKey(force:)` | `SettingsChangePlan` 类型不存在 → `error: cannot find 'SettingsChangePlan' in scope`（`SettingsChangePlanTests.swift:9`） | 8/8 passed |
-| 浮层位置/间距 | 改完不动当前浮层，要等下次面板 | `.repositionOverlay → overlay.updatePosition` | 同上 | 同上 |
+| 浮层位置 | 改完立即重排当前浮层；间距固定 6pt，无 UI | `.repositionOverlay → overlay.updatePosition` | 同上 | 同上 |
 | 点击方式 | 改为 `off` 后当前浮层仍拦截点击 | `.applyClickMode → overlay.hide` | 同上 | 同上 |
 | 排除规则 / Finder 侧边栏分组 | 改完当前面板候选不刷新 | `.refreshPanelCandidates → refreshItems` | 同上 | 同上 |
 | 保留周期 | 只在下次启动清理 | `.pruneHistory` 立即清理 | 同上 | 同上 |
@@ -114,11 +114,11 @@
 | 归位 | `jumpShowsAddressBar` | 从"行为 · 跳转"移到"诊断"，注明兼容/诊断用途 |
 | 归位 | `typeToFilterPanel` | 从"行为 · 跳转"移到"行为 · 搜索" |
 | 归位 | `showFinderSidebar` | 从"通用"移到"行为 · 跳转"（结果来源） |
-| 合并显示 | `overlayBarGap` | 仅 `OverlayPlacementMode.usesDialogGap`（auto/bottom/top）时显示；侧栏时隐藏 |
-| 改为自动 | 透明度下限 | 滑块允许 50–100，但实际下限按当前外观/Increase Contrast 自动夹紧 |
-| 新增 | `overlaySurfaceOpacityPercent` | 与位置/间距同组，避免再开 tab |
+| 撤销该行 | `overlayBarGap` | 上一轮的“合并显示”已作废：代码里没有该项 UI（见 §5.2），旧键只作为无读取的遗留键保留 |
+| 改为自动 | 透明度下限 | 滑块范围是“对比度下限…100”，不是固定 50：下限按当前外观/Increase Contrast 自动夹紧（本机深 82 / 浅 69；增强对比度深 87 / 浅 74） |
+| 新增 | `overlaySurfaceOpacityPercent` | 与位置同组（间距已无 UI），避免再开 tab |
 
-键名与旧值：全部保持不变，仅 UI 位置与可见性变化；无需迁移，也没有删除任何键。
+键名与旧值（第一轮）：全部保持不变，仅 UI 位置与可见性变化；未迁移、未删除任何键。第二轮合并与删除见 §5.2。
 tab 数量仍为 5（通用 / 行为 / 记忆 / 权限 / 诊断），"行为"内仍为 跳转 / 搜索 两段；
 整理后 通用 4 行、跳转 8 行、搜索 5 行、诊断 3 行，没有再为对称硬拆。
 
