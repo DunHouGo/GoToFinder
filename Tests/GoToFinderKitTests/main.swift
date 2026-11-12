@@ -83,5 +83,6 @@ ResultRowContentTests.register(suite("ResultRowContent"))
 SettingsConsolidationTests.register(suite("SettingsConsolidation"))
 HistoryDedupTests.register(suite("HistoryDedup"))
 HardeningTests.register(suite("Hardening"))
+SerialTaskQueueTests.register(suite("SerialTaskQueue"))
 
 await runAllSuites()

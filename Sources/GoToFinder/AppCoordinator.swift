@@ -29,8 +29,8 @@ final class AppCoordinator {
     private var autoJumpGate = AutoJumpGate()
     /// 跳转代际：新请求作废旧请求，旧结果不再回写 UI。
     private let jumpGate = JumpRequestGate()
-    /// 串行执行手动跳转；排队中被取代的请求不会发任何键。
-    private var jumpChain: Task<Void, Never>?
+    /// 撤销、自动、手动三个跳转入口共用：任意时刻只有一个 jump 在写表单/发 Return。
+    private let jumpQueue = SerialTaskQueue()
     /// 运行时权限检测（AX / PostEvent 被撤销后不重启也能降级）。
     private var permissionWatchTask: Task<Void, Never>?
     /// Finder 侧边栏收藏（sfl4）。读不到时为空 + 设置页给出 FDA 状态，分组静默隐藏。
@@ -642,64 +642,68 @@ final class AppCoordinator {
 
         Task { [weak self] in
             guard let self else { return }
+            // 500ms 是等面板稳定；放在队列外，避免后续手动跳转被这段时间堵住。
             try? await Task.sleep(nanoseconds: 500_000_000)
-            guard let live = self.tracker.current, live.fingerprint == fingerprint else {
-                Diagnostics.shared.log("auto jump aborted: panel changed before jump")
-                return
-            }
-            guard gate.isLatest(token) else {
-                Diagnostics.shared.log("auto jump aborted: superseded before start")
-                return
-            }
-            let result = await self.jumper.jump(to: target, panel: live,
-                                                shouldAbort: { !gate.isLatest(token) })
-            guard gate.isLatest(token) else {
-                Diagnostics.shared.log("auto jump result discarded: superseded target=\(target) result=\(result)")
-                return
-            }
-            switch result {
-            case .success:
-                // 红线：先复核面板真实目录，未通过不得写历史、不得显示成功。
-                let after = PanelPathReader.currentDirectory(for: live)
-                let label = PanelPathReader.directoryLabel(for: live)
-                let verification = JumpVerification.evaluate(target: target, panelDirAfter: after?.path)
-                Diagnostics.shared.log("auto jump verify target=\(target) "
-                    + "panelDir=\(after?.path ?? "<unreadable>") "
-                    + "saveWhere=\(label ?? "-") evidence=\(verification.evidence)")
-                guard verification.passed else {
-                    let detail = "panelDir after=\"\(after?.path ?? "<unreadable>")\" "
-                        + "evidence=\(verification.evidence)"
-                    Diagnostics.shared.error("auto jump unverified: \(detail)")
-                    self.overlay.showFailure(
-                        message: JumpFailure.jumpNotConfirmed(detail: detail).errorDescription
-                            ?? L10n.t(.overlayFailureAuto),
-                        path: target, retryable: true)
+            self.jumpQueue.enqueue { [weak self] in
+                guard let self else { return }
+                guard let live = self.tracker.current, live.fingerprint == fingerprint else {
+                    Diagnostics.shared.log("auto jump aborted: panel changed before jump")
                     return
                 }
-                do {
-                    _ = try self.store.record(JumpRecord(path: target, bundleID: live.bundleID,
-                                                        appName: live.appName, source: .dialogOpen))
-                    Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_open "
-                        + "app=\(live.bundleID) path=\(target)")
-                } catch {
-                    Diagnostics.shared.error("memory: auto jump write failed path=\(target): \(error.localizedDescription)")
+                guard gate.isLatest(token) else {
+                    Diagnostics.shared.log("auto jump aborted: superseded before start")
+                    return
                 }
-                self.refreshItems(for: live)
-                let displayName = (target as NSString).lastPathComponent
-                if let previous = panelDirectoryPath {
-                    self.overlay.showAutoJumpUndo(
-                        message: L10n.format(.overlayAutoJumpedFormat, displayName),
-                        previous: previous,
-                        target: target)
-                } else {
-                    self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, displayName),
-                                            isError: false)
+                let result = await self.jumper.jump(to: target, panel: live,
+                                                    shouldAbort: { !gate.isLatest(token) })
+                guard gate.isLatest(token) else {
+                    Diagnostics.shared.log("auto jump result discarded: superseded target=\(target) result=\(result)")
+                    return
                 }
-                Diagnostics.shared.log("auto jump ok -> \(target)")
-            case .failure(let error):
-                Diagnostics.shared.error("auto jump failed: \(error.diagnostics)")
-                self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureAuto),
-                                          path: target, retryable: true)
+                switch result {
+                case .success:
+                    // 红线：先复核面板真实目录，未通过不得写历史、不得显示成功。
+                    let after = PanelPathReader.currentDirectory(for: live)
+                    let label = PanelPathReader.directoryLabel(for: live)
+                    let verification = JumpVerification.evaluate(target: target, panelDirAfter: after?.path)
+                    Diagnostics.shared.log("auto jump verify target=\(target) "
+                        + "panelDir=\(after?.path ?? "<unreadable>") "
+                        + "saveWhere=\(label ?? "-") evidence=\(verification.evidence)")
+                    guard verification.passed else {
+                        let detail = "panelDir after=\"\(after?.path ?? "<unreadable>")\" "
+                            + "evidence=\(verification.evidence)"
+                        Diagnostics.shared.error("auto jump unverified: \(detail)")
+                        self.overlay.showFailure(
+                            message: JumpFailure.jumpNotConfirmed(detail: detail).errorDescription
+                                ?? L10n.t(.overlayFailureAuto),
+                            path: target, retryable: true)
+                        return
+                    }
+                    do {
+                        _ = try self.store.record(JumpRecord(path: target, bundleID: live.bundleID,
+                                                            appName: live.appName, source: .dialogOpen))
+                        Diagnostics.shared.log("memory: visits+app_memory appended source=dialog_open "
+                            + "app=\(live.bundleID) path=\(target)")
+                    } catch {
+                        Diagnostics.shared.error("memory: auto jump write failed path=\(target): \(error.localizedDescription)")
+                    }
+                    self.refreshItems(for: live)
+                    let displayName = (target as NSString).lastPathComponent
+                    if let previous = panelDirectoryPath {
+                        self.overlay.showAutoJumpUndo(
+                            message: L10n.format(.overlayAutoJumpedFormat, displayName),
+                            previous: previous,
+                            target: target)
+                    } else {
+                        self.overlay.showStatus(L10n.format(.overlayStatusJumpedFormat, displayName),
+                                                isError: false)
+                    }
+                    Diagnostics.shared.log("auto jump ok -> \(target)")
+                case .failure(let error):
+                    Diagnostics.shared.error("auto jump failed: \(error.diagnostics)")
+                    self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureAuto),
+                                              path: target, retryable: true)
+                }
             }
         }
     }
@@ -773,9 +777,7 @@ final class AppCoordinator {
         let gate = jumpGate
         overlay.showStatus(L10n.format(.overlayStatusJumpingFormat, item.displayName),
                            isError: false, progress: true)
-        let previous = jumpChain
-        let task = Task { [weak self] in
-            await previous?.value
+        jumpQueue.enqueue { [weak self] in
             guard let self else { return }
             guard gate.isLatest(token) else {
                 Diagnostics.shared.log("jump request superseded before start path=\(item.path)")
@@ -841,7 +843,6 @@ final class AppCoordinator {
                                           path: item.path, retryable: retryable)
             }
         }
-        jumpChain = task
     }
 
     /// 撤销自动跳转：跳回原目录，不写新历史；过期/面板已换时由 overlay 先拦截。
@@ -858,7 +859,7 @@ final class AppCoordinator {
         let token = jumpGate.begin()
         let gate = jumpGate
         let fingerprint = panel.fingerprint
-        Task { [weak self] in
+        jumpQueue.enqueue { [weak self] in
             guard let self else { return }
             guard let live = self.tracker.current, live.fingerprint == fingerprint else {
                 Diagnostics.shared.log("auto jump undo aborted: panel changed")
