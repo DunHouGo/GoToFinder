@@ -7,6 +7,7 @@ public enum StoreError: Error, LocalizedError {
     case openFailed(String)
     case sqlFailed(String, Int32, String?)
     case prepareFailed(String, Int32)
+    case notCleared(String, Int64)
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +16,8 @@ public enum StoreError: Error, LocalizedError {
             return "SQL 失败（\(code)）：\(msg ?? "") — \(sql)"
         case .prepareFailed(let sql, let code):
             return "SQL 预编译失败（\(code)）：\(sql)"
+        case .notCleared(let table, let rows):
+            return "清空失败：\(table) 仍有 \(rows) 行"
         }
     }
 }
@@ -104,6 +107,9 @@ public final class SQLiteStore {
     /// SQLiteStore 的所有读写都在主线程，无需额外加锁。
     private var statements: [String: OpaquePointer] = [:]
 
+    /// 启动期去重失败的原因。去重失败只跳过迁移并记录，不再让整个 App 起不来。
+    public private(set) var startupDedupeFailure: String?
+
     public init(url: URL = SQLiteStore.defaultURL(),
                 dedupeHistoricalRows: Bool = true) throws {
         self.fileURL = url
@@ -117,8 +123,15 @@ public final class SQLiteStore {
         }
         try migrate()
         // 旧版在大小写敏感卷上留下过重复行；合并是幂等的，每次打开都检查一次。
+        // 备份失败就跳过迁移：历史数据保持原样，App 继续可用，下次启动再试。
         if dedupeHistoricalRows {
-            try dedupeHistoricalFolders()
+            do {
+                try dedupeHistoricalFolders()
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                startupDedupeFailure = message
+                Diagnostics.shared.error("store: dedupe skipped at startup: \(message)")
+            }
         }
     }
 
@@ -225,6 +238,57 @@ public final class SQLiteStore {
                       as: UTF8.self)
     }
 
+    /// 写语句必须落到 SQLITE_DONE；失败要抛给上层，不能静默当成功。
+    private func stepDone(_ stmt: OpaquePointer, _ operation: String) throws {
+        guard sqlite3_step(stmt) == SQLITE_DONE else {
+            throw StoreError.sqlFailed(operation, sqlite3_errcode(db),
+                                       String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    /// 读完单行后立刻结束语句。停留在 `SQLITE_ROW` 的语句会一直占着读游标，
+    /// 让同一连接后续的写语句无法提交（别的连接看到的就是 `database is locked`）。
+    private func finish(_ stmt: OpaquePointer) {
+        sqlite3_reset(stmt)
+        sqlite3_clear_bindings(stmt)
+    }
+
+    /// 读取一条：`true` 有行，`false` 真的没有；SQL 错误直接抛，不能伪装成“没有”。
+    private func stepRow(_ stmt: OpaquePointer, _ operation: String) throws -> Bool {
+        let rc = sqlite3_step(stmt)
+        if rc == SQLITE_ROW { return true }
+        if rc == SQLITE_DONE { return false }
+        throw StoreError.sqlFailed(operation, sqlite3_errcode(db),
+                                   String(cString: sqlite3_errmsg(db)))
+    }
+
+    /// 遍历全部行；中途出错要抛，不能把半截结果当完整结果返回。
+    private func forEachRow(_ stmt: OpaquePointer, _ operation: String,
+                            _ body: () -> Void) throws {
+        var rc = sqlite3_step(stmt)
+        while rc == SQLITE_ROW {
+            body()
+            rc = sqlite3_step(stmt)
+        }
+        guard rc == SQLITE_DONE else {
+            throw StoreError.sqlFailed(operation, sqlite3_errcode(db),
+                                       String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    /// 清空后确认表里真的没行了：DELETE 被忽略或部分失败时，不能对外报告“已清空”。
+    private func verifyEmpty(_ table: String, _ operation: String) throws {
+        let stmt = try prepare("SELECT COUNT(*) FROM \(table);")
+        guard try stepRow(stmt, "\(operation) verify") else {
+            throw StoreError.sqlFailed("\(operation) verify", sqlite3_errcode(db), "no count row")
+        }
+        let remaining = sqlite3_column_int64(stmt, 0)
+        finish(stmt)
+        guard remaining == 0 else {
+            throw StoreError.notCleared(table, remaining)
+        }
+    }
+
     // MARK: - 写入
 
     @discardableResult
@@ -242,9 +306,7 @@ public final class SQLiteStore {
         bindText(visit, 3, record.appName)
         bindText(visit, 4, record.source.rawValue)
         sqlite3_bind_int64(visit, 5, ts)
-        guard sqlite3_step(visit) == SQLITE_DONE else {
-            throw StoreError.sqlFailed("insert visit", sqlite3_errcode(db), String(cString: sqlite3_errmsg(db)))
-        }
+        try stepDone(visit, "insert visit")
 
         if let bundleID = record.bundleID {
             let memory = try prepare("""
@@ -259,7 +321,7 @@ public final class SQLiteStore {
             bindText(memory, 1, bundleID)
             sqlite3_bind_int64(memory, 2, folderID)
             sqlite3_bind_int64(memory, 3, ts)
-            _ = sqlite3_step(memory)
+            try stepDone(memory, "upsert app_memory")
         }
         return folderID
     }
@@ -272,7 +334,8 @@ public final class SQLiteStore {
         if favorite {
             // 目录已存在就复用；只有从未出现过的路径才新建行（此时时间戳就是它的真实首次出现）。
             let id: Int64
-            if let existing = try folderID(forKey: PathKey.normalize(normalized)) {
+            if let existing = try folderID(forKey: PathKey.normalize(normalized),
+                                           volume: PathKey.volumeUUID(for: normalized)) {
                 id = existing
             } else {
                 id = try upsertFolder(path: normalized,
@@ -280,18 +343,20 @@ public final class SQLiteStore {
             }
             let maxStmt = try prepare("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM favorites;")
             var order: Int32 = 1
-            if sqlite3_step(maxStmt) == SQLITE_ROW {
+            if try stepRow(maxStmt, "favorite order") {
                 order = sqlite3_column_int(maxStmt, 0)
+                finish(maxStmt)
             }
             let ins = try prepare("INSERT OR IGNORE INTO favorites (folder_id, sort_order) VALUES (?, ?);")
             sqlite3_bind_int64(ins, 1, id)
             sqlite3_bind_int(ins, 2, order)
-            _ = sqlite3_step(ins)
+            try stepDone(ins, "insert favorite")
         } else {
-            guard let id = try folderID(forKey: PathKey.normalize(normalized)) else { return }
+            guard let id = try folderID(forKey: PathKey.normalize(normalized),
+                                        volume: PathKey.volumeUUID(for: normalized)) else { return }
             let del = try prepare("DELETE FROM favorites WHERE folder_id = ?;")
             sqlite3_bind_int64(del, 1, id)
-            _ = sqlite3_step(del)
+            try stepDone(del, "delete favorite")
         }
     }
 
@@ -301,10 +366,11 @@ public final class SQLiteStore {
         SELECT created_at, updated_at FROM folders WHERE path_key = ? ORDER BY id ASC LIMIT 1;
         """)
         bindText(stmt, 1, PathKey.normalize(path))
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return (Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0))),
-                Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1)))
-        )
+        guard try stepRow(stmt, "folder timestamps") else { return nil }
+        let stamps = (Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 0))),
+                      Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1))))
+        finish(stmt)
+        return stamps
     }
 
     /// 记录 Finder 当前激活目录。与 visits/folders 完全分表，语义是“Finder 状态”而不是“用户跳转”。
@@ -325,10 +391,7 @@ public final class SQLiteStore {
         bindText(stmt, 2, key)
         sqlite3_bind_int64(stmt, 3, ts)
         bindText(stmt, 4, source)
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw StoreError.sqlFailed("upsert finder_state", sqlite3_errcode(db),
-                                       String(cString: sqlite3_errmsg(db)))
-        }
+        try stepDone(stmt, "upsert finder_state")
     }
 
     private func upsertFolder(path: String, timestamp: Int64) throws -> Int64 {
@@ -360,7 +423,10 @@ public final class SQLiteStore {
             throw StoreError.sqlFailed("upsert folder", sqlite3_errcode(db),
                                        String(cString: sqlite3_errmsg(db)))
         }
-        return sqlite3_column_int64(upsert, 0)
+        let id = sqlite3_column_int64(upsert, 0)
+        // `RETURNING` 停在 ROW 会一直挂着写事务，必须读完立刻收尾。
+        finish(upsert)
+        return id
     }
 
     private func adoptLegacyFolder(pathKey: String, uuid: String, path: String,
@@ -368,8 +434,9 @@ public final class SQLiteStore {
         guard !uuid.isEmpty else { return nil }
         let find = try prepare("SELECT id FROM folders WHERE path_key = ? AND volume_uuid = '' LIMIT 1;")
         bindText(find, 1, pathKey)
-        guard sqlite3_step(find) == SQLITE_ROW else { return nil }
+        guard try stepRow(find, "find legacy folder") else { return nil }
         let id = sqlite3_column_int64(find, 0)
+        finish(find)
         let update = try prepare("""
         UPDATE folders SET path = ?, volume_uuid = ?, display_name = ?, updated_at = ? WHERE id = ?;
         """)
@@ -378,7 +445,7 @@ public final class SQLiteStore {
         bindText(update, 3, name)
         sqlite3_bind_int64(update, 4, timestamp)
         sqlite3_bind_int64(update, 5, id)
-        _ = sqlite3_step(update)
+        try stepDone(update, "adopt legacy folder")
         return id
     }
 
@@ -386,8 +453,9 @@ public final class SQLiteStore {
     public func volumeUUID(forPath path: String) throws -> String? {
         let stmt = try prepare("SELECT volume_uuid FROM folders WHERE path_key = ? LIMIT 1;")
         bindText(stmt, 1, PathKey.normalize(path))
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try stepRow(stmt, "read volume uuid") else { return nil }
         let uuid = columnText(stmt, 0)
+        finish(stmt)
         return uuid.isEmpty ? nil : uuid
     }
 
@@ -400,12 +468,18 @@ public final class SQLiteStore {
           AND path NOT IN (SELECT f.path FROM folders f JOIN app_memory m ON m.folder_id = f.id);
         """)
         sqlite3_bind_int64(stmt, 1, cutoff)
-        _ = sqlite3_step(stmt)
+        try stepDone(stmt, "remove missing folders")
     }
 
     public func clearAll() throws {
         try exec("DELETE FROM favorites; DELETE FROM app_memory; DELETE FROM visits; "
             + "DELETE FROM folders; DELETE FROM finder_state;")
+        // DELETE 被忽略或中途失败时，必须让调用方知道数据还在。
+        try verifyEmpty("favorites", "clearAll")
+        try verifyEmpty("app_memory", "clearAll")
+        try verifyEmpty("visits", "clearAll")
+        try verifyEmpty("folders", "clearAll")
+        try verifyEmpty("finder_state", "clearAll")
     }
 
     /// 设置页展示用：三类记忆各自有多少、Finder 最后目录是什么。
@@ -431,7 +505,13 @@ public final class SQLiteStore {
     public func memorySummary() throws -> MemorySummary {
         let counts = try memoryCounts()
         let recentStmt = try prepare("SELECT COUNT(DISTINCT folder_id) FROM visits;")
-        let distinct = sqlite3_step(recentStmt) == SQLITE_ROW ? Int(sqlite3_column_int64(recentStmt, 0)) : 0
+        let distinct: Int
+        if try stepRow(recentStmt, "recent folder count") {
+            distinct = Int(sqlite3_column_int64(recentStmt, 0))
+            finish(recentStmt)
+        } else {
+            distinct = 0
+        }
         let finder = try finderDirectory()
         return MemorySummary(recentFolders: distinct, recentVisits: counts.visits,
                              appMemory: counts.appMemory, favorites: counts.favorites,
@@ -456,50 +536,53 @@ public final class SQLiteStore {
         let cutoff = Int64(now.addingTimeInterval(-Double(keepingDays) * 86_400).timeIntervalSince1970)
         let stmt = try prepare("DELETE FROM visits WHERE visited_at < ?;")
         sqlite3_bind_int64(stmt, 1, cutoff)
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw StoreError.sqlFailed("prune visits", sqlite3_errcode(db), String(cString: sqlite3_errmsg(db)))
-        }
+        try stepDone(stmt, "prune visits")
         try pruneOrphanFolders()
     }
 
     /// 从“最近”移除：删掉该目录的跳转记录与按 App 记忆；收藏保留。
     /// 这样右键移除后条目会立即从浮层消失，而不是换个分组继续出现。
     public func removeFromRecent(path: String) throws {
-        guard let id = try folderID(forKey: PathKey.normalize(path)) else { return }
+        guard let id = try folderID(forKey: PathKey.normalize(path),
+                                    volume: PathKey.volumeUUID(for: path)) else { return }
         let visits = try prepare("DELETE FROM visits WHERE folder_id = ?;")
         sqlite3_bind_int64(visits, 1, id)
-        _ = sqlite3_step(visits)
+        try stepDone(visits, "remove recent visits")
         let memory = try prepare("DELETE FROM app_memory WHERE folder_id = ?;")
         sqlite3_bind_int64(memory, 1, id)
-        _ = sqlite3_step(memory)
+        try stepDone(memory, "remove recent app memory")
         let folder = try prepare("""
         DELETE FROM folders WHERE id = ?
           AND id NOT IN (SELECT folder_id FROM favorites);
         """)
         sqlite3_bind_int64(folder, 1, id)
-        _ = sqlite3_step(folder)
+        try stepDone(folder, "remove recent folder")
     }
 
     /// 清空最近访问（不动收藏与按 App 记忆）。
     public func clearRecent() throws {
         try exec("DELETE FROM visits;")
+        try verifyEmpty("visits", "clearRecent")
         try pruneOrphanFolders()
     }
 
     /// 清空按 App 记忆（不动最近访问与收藏）。
     public func clearAppMemory() throws {
         try exec("DELETE FROM app_memory;")
+        try verifyEmpty("app_memory", "clearAppMemory")
         try pruneOrphanFolders()
     }
 
     /// 清掉 Finder 最后目录（下一次跳转不会主动跟随 Finder）。
     public func clearFinderState() throws {
         try exec("DELETE FROM finder_state;")
+        try verifyEmpty("finder_state", "clearFinderState")
     }
 
     /// 清空收藏（不动最近访问与按 App 记忆）。
     public func clearFavorites() throws {
         try exec("DELETE FROM favorites;")
+        try verifyEmpty("favorites", "clearFavorites")
         try pruneOrphanFolders()
     }
 
@@ -514,10 +597,28 @@ public final class SQLiteStore {
 
     // MARK: - 读取
 
-    public func folderID(forKey key: String) throws -> Int64? {
-        let stmt = try prepare("SELECT id FROM folders WHERE path_key = ? LIMIT 1;")
-        bindText(stmt, 1, key)
-        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : nil
+    /// 按路径取目录行；给了卷 UUID 时优先命中同卷行（同一路径挂在不同卷上是两行历史），
+    /// 只有本卷没有对应行时才回退到旧数据留下的空卷行。
+    public func folderID(forKey key: String, volume: String? = nil) throws -> Int64? {
+        let stmt: OpaquePointer
+        if let volume, !volume.isEmpty {
+            stmt = try prepare("""
+            SELECT id FROM folders
+            WHERE path_key = ? AND (volume_uuid = ? OR volume_uuid = '')
+            ORDER BY CASE WHEN volume_uuid = ? THEN 0 ELSE 1 END, id ASC
+            LIMIT 1;
+            """)
+            bindText(stmt, 1, key)
+            bindText(stmt, 2, volume)
+            bindText(stmt, 3, volume)
+        } else {
+            stmt = try prepare("SELECT id FROM folders WHERE path_key = ? ORDER BY id ASC LIMIT 1;")
+            bindText(stmt, 1, key)
+        }
+        guard try stepRow(stmt, "folder id") else { return nil }
+        let id = sqlite3_column_int64(stmt, 0)
+        finish(stmt)
+        return id
     }
 
     public func suggestions(for bundleID: String?, now: Date = Date(), limit: Int = 12,
@@ -547,7 +648,7 @@ public final class SQLiteStore {
             let fav: Bool
         }
         var rows: [Raw] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try forEachRow(stmt, "select suggestions") {
             let id = sqlite3_column_int64(stmt, 0)
             let path = columnText(stmt, 1)
             let name = columnText(stmt, 2)
@@ -606,9 +707,10 @@ public final class SQLiteStore {
         WHERE m.app_bundle_id = ? AND m.auto_jump = 1;
         """)
         bindText(stmt, 1, bundleID)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        guard try stepRow(stmt, "app memory") else { return nil }
         let path = columnText(stmt, 0)
         let ts = sqlite3_column_int64(stmt, 1)
+        finish(stmt)
         return (path, Date(timeIntervalSince1970: TimeInterval(ts)))
     }
 
@@ -616,15 +718,17 @@ public final class SQLiteStore {
     public func appAutoJumpAllowed(bundleID: String) throws -> Bool {
         let stmt = try prepare("SELECT auto_jump FROM app_memory WHERE app_bundle_id = ?;")
         bindText(stmt, 1, bundleID)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return true }
-        return sqlite3_column_int(stmt, 0) != 0
+        guard try stepRow(stmt, "read auto jump flag") else { return true }
+        let allowed = sqlite3_column_int(stmt, 0) != 0
+        finish(stmt)
+        return allowed
     }
 
     public func setAppAutoJump(bundleID: String, enabled: Bool) throws {
         let stmt = try prepare("UPDATE app_memory SET auto_jump = ? WHERE app_bundle_id = ?;")
         sqlite3_bind_int(stmt, 1, enabled ? 1 : 0)
         bindText(stmt, 2, bundleID)
-        _ = sqlite3_step(stmt)
+        try stepDone(stmt, "update auto jump flag")
     }
 
     /// 把任意目录设为某个 App 的默认目录：复用/新建目录行，写入 app_memory 并 pinned。
@@ -632,7 +736,8 @@ public final class SQLiteStore {
     public func setAppDefault(bundleID: String, path: String) throws {
         let normalized = PathKey.standardized(path)
         let id: Int64
-        if let existing = try folderID(forKey: PathKey.normalize(normalized)) {
+        if let existing = try folderID(forKey: PathKey.normalize(normalized),
+                                       volume: PathKey.volumeUUID(for: normalized)) {
             id = existing
         } else {
             id = try upsertFolder(path: normalized,
@@ -650,7 +755,7 @@ public final class SQLiteStore {
         bindText(stmt, 1, bundleID)
         sqlite3_bind_int64(stmt, 2, id)
         sqlite3_bind_int64(stmt, 3, Int64(Date().timeIntervalSince1970))
-        _ = sqlite3_step(stmt)
+        try stepDone(stmt, "set app default")
     }
 
     /// 固定某个 App 的默认目录（F1-2 的 pinned 语义），与“关闭自动跳”分开存储。
@@ -658,17 +763,19 @@ public final class SQLiteStore {
         let stmt = try prepare("UPDATE app_memory SET pinned = ? WHERE app_bundle_id = ?;")
         sqlite3_bind_int(stmt, 1, pinned ? 1 : 0)
         bindText(stmt, 2, bundleID)
-        _ = sqlite3_step(stmt)
+        try stepDone(stmt, "set app pinned")
     }
 
     public func finderDirectory() throws -> FinderDirectoryState? {
         let stmt = try prepare("SELECT path, updated_at, source FROM finder_state WHERE id = 1;")
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return FinderDirectoryState(
+        guard try stepRow(stmt, "finder state") else { return nil }
+        let state = FinderDirectoryState(
             path: columnText(stmt, 0),
             updatedAt: Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 1))),
             source: columnText(stmt, 2)
         )
+        finish(stmt)
+        return state
     }
 
     public func recentFolders(limit: Int = 10) throws -> [RecentFolderRow] {
@@ -683,7 +790,7 @@ public final class SQLiteStore {
         """)
         sqlite3_bind_int(stmt, 1, Int32(limit))
         var rows: [RecentFolderRow] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try forEachRow(stmt, "recent folders") {
             let ts = sqlite3_column_int64(stmt, 2)
             rows.append(RecentFolderRow(
                 path: columnText(stmt, 0),
@@ -701,7 +808,7 @@ public final class SQLiteStore {
         ORDER BY fav.sort_order ASC, f.path ASC;
         """)
         var rows: [String] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try forEachRow(stmt, "favorite paths") {
             rows.append(columnText(stmt, 0))
         }
         return rows
@@ -718,11 +825,11 @@ public final class SQLiteStore {
     public func reorderFavorites(paths: [String]) throws {
         for (index, path) in paths.enumerated() {
             let key = PathKey.normalize(path)
-            guard let id = try folderID(forKey: key) else { continue }
+            guard let id = try folderID(forKey: key, volume: PathKey.volumeUUID(for: path)) else { continue }
             let stmt = try prepare("UPDATE favorites SET sort_order = ? WHERE folder_id = ?;")
             sqlite3_bind_int(stmt, 1, Int32(index + 1))
             sqlite3_bind_int64(stmt, 2, id)
-            _ = sqlite3_step(stmt)
+            try stepDone(stmt, "reorder favorites")
         }
     }
 
@@ -734,7 +841,7 @@ public final class SQLiteStore {
         """)
         sqlite3_bind_int(stmt, 1, Int32(limit))
         var rows: [AppMemoryRow] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try forEachRow(stmt, "app memory rows") {
             rows.append(AppMemoryRow(
                 bundleID: columnText(stmt, 0),
                 path: columnText(stmt, 1),
@@ -754,14 +861,19 @@ public final class SQLiteStore {
                (SELECT COUNT(*) FROM favorites),
                (SELECT COUNT(*) FROM app_memory);
         """)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return (0, 0, 0, 0) }
-        return (Int(sqlite3_column_int64(stmt, 0)), Int(sqlite3_column_int64(stmt, 1)),
-                Int(sqlite3_column_int64(stmt, 2)), Int(sqlite3_column_int64(stmt, 3)))
+        guard try stepRow(stmt, "memory counts") else { return (0, 0, 0, 0) }
+        let counts = (Int(sqlite3_column_int64(stmt, 0)), Int(sqlite3_column_int64(stmt, 1)),
+                      Int(sqlite3_column_int64(stmt, 2)), Int(sqlite3_column_int64(stmt, 3)))
+        finish(stmt)
+        return counts
     }
 
     public func folderCount() throws -> Int {
         let stmt = try prepare("SELECT COUNT(*) FROM folders;")
-        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+        guard try stepRow(stmt, "folder count") else { return 0 }
+        let count = Int(sqlite3_column_int64(stmt, 0))
+        finish(stmt)
+        return count
     }
 
     // MARK: - path_key 历史数据合并
@@ -818,7 +930,7 @@ public final class SQLiteStore {
         FROM folders f;
         """)
         var rows: [HistoryDedup.Row] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        try forEachRow(stmt, "history rows") {
             rows.append(HistoryDedup.Row(
                 id: sqlite3_column_int64(stmt, 0),
                 path: columnText(stmt, 1),
@@ -836,10 +948,7 @@ public final class SQLiteStore {
         try? FileManager.default.removeItem(atPath: target)
         let stmt = try prepare("VACUUM INTO ?;")
         bindText(stmt, 1, target)
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw StoreError.sqlFailed("VACUUM INTO", sqlite3_errcode(db),
-                                       String(cString: sqlite3_errmsg(db)))
-        }
+        try stepDone(stmt, "VACUUM INTO")
         return target
     }
 
@@ -847,10 +956,7 @@ public final class SQLiteStore {
         let stmt = try prepare("UPDATE visits SET folder_id = ? WHERE folder_id = ?;")
         sqlite3_bind_int64(stmt, 1, keeper)
         sqlite3_bind_int64(stmt, 2, loser)
-        guard sqlite3_step(stmt) == SQLITE_DONE else {
-            throw StoreError.sqlFailed("move visits", sqlite3_errcode(db),
-                                       String(cString: sqlite3_errmsg(db)))
-        }
+        try stepDone(stmt, "move visits")
         return Int(sqlite3_changes(db))
     }
 
@@ -892,20 +998,23 @@ public final class SQLiteStore {
         """)
         let current = try prepare("SELECT path FROM folders WHERE id = ?;")
         sqlite3_bind_int64(current, 1, keeper)
-        guard sqlite3_step(current) == SQLITE_ROW else { return }
+        guard try stepRow(current, "canonical key source") else { return }
         let path = columnText(current, 0)
+        finish(current)
         let key = PathKey.normalize(path)
         bindText(stmt, 1, key)
         sqlite3_bind_int64(stmt, 2, keeper)
         bindText(stmt, 3, key)
-        _ = sqlite3_step(stmt)
+        try stepDone(stmt, "refresh canonical key")
     }
 
     /// 诊断/测试用：确认某个表是否存在（防止再次留下无人读写的死表）。
     public func hasTable(_ name: String) throws -> Bool {
         let stmt = try prepare("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?;")
         bindText(stmt, 1, name)
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return false }
-        return sqlite3_column_int64(stmt, 0) > 0
+        guard try stepRow(stmt, "has table") else { return false }
+        let count = sqlite3_column_int64(stmt, 0)
+        finish(stmt)
+        return count > 0
     }
 }
