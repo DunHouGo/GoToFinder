@@ -18,6 +18,14 @@ enum QuickSearchHIGTests {
             try expectEqual(QuickSearchTypography.size(for: .emptyTitle), OverlayTypography.bodySize)
         }
 
+        suite.test("quick search chrome responds to increase contrast") {
+            let normal = QuickSearchChrome.tokens(increaseContrast: false)
+            let strong = QuickSearchChrome.tokens(increaseContrast: true)
+            try expectGreaterThan(strong.borderOpacity, normal.borderOpacity, "描边必须更重")
+            try expectGreaterThan(strong.selectionFillOpacity, normal.selectionFillOpacity,
+                                  "选中底色必须更强")
+        }
+
         suite.test("row label names the folder and where it comes from") {
             try expectEqual(QuickSearchAccessibility.rowLabel(name: "Documents", source: .favorite,
                                                               language: .zhHans),

@@ -66,6 +66,58 @@ public enum OverlayMetrics {
     }
 }
 
+/// 控件的统一圆角。浮层里的 chip、输入区、焦点环、设置页输入框都读这个值。
+public enum OverlayControlMetrics {
+    public static let cornerRadius: CGFloat = 6
+}
+
+/// 页脚“撤销”是纯文本链接，视觉高度约 17pt；AppKit 命中矩形要单独撑到 28pt。
+public enum OverlayUndoLink {
+    public static let minimumHitWidth = OverlayMetrics.hitSize(for: .undo).width
+    public static let minimumHitHeight = OverlayMetrics.hitSize(for: .undo).height
+
+    /// 文本自身更高时保留原高度，不再压缩。
+    public static func hitHeight(textHeight: CGFloat) -> CGFloat {
+        max(textHeight, minimumHitHeight)
+    }
+}
+
+// MARK: - 侧栏行文字
+
+public struct OverlaySidebarRowTokens: Equatable, Sendable {
+    public let nameOpacity: Double
+    public let pathOpacity: Double
+    public let trailingOpacity: Double
+    /// 整行透明度恒为 1：缺失/次要状态只下调文字 token，不能把整行压暗。
+    public let rowOpacity: Double
+    /// 选中态是否声明 `.isSelected` 无障碍 trait。
+    public let announcesSelection: Bool
+
+    public init(nameOpacity: Double, pathOpacity: Double, trailingOpacity: Double,
+                rowOpacity: Double, announcesSelection: Bool) {
+        self.nameOpacity = nameOpacity
+        self.pathOpacity = pathOpacity
+        self.trailingOpacity = trailingOpacity
+        self.rowOpacity = rowOpacity
+        self.announcesSelection = announcesSelection
+    }
+}
+
+/// 侧栏（320pt 面板）行的文字层级全部来自表面 token：
+/// 增强对比度时 `secondary/tertiary` 会一起提亮，缺失行只降一级，不再整行乘 0.55。
+public enum OverlaySidebarRowStyle {
+    public static func tokens(surface: OverlaySurfaceTokens,
+                              isMissing: Bool,
+                              isSelected: Bool) -> OverlaySidebarRowTokens {
+        OverlaySidebarRowTokens(
+            nameOpacity: isMissing ? surface.secondaryTextOpacity : surface.primaryTextOpacity,
+            pathOpacity: isMissing ? surface.tertiaryTextOpacity : surface.secondaryTextOpacity,
+            trailingOpacity: surface.tertiaryTextOpacity,
+            rowOpacity: 1,
+            announcesSelection: isSelected)
+    }
+}
+
 // MARK: - 非激活窗口 / Increase Contrast
 
 public struct OverlayChromeTokens: Equatable, Sendable {

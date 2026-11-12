@@ -37,6 +37,36 @@ enum BarOverlayVisualStyleTests {
             try expectGreaterThan(selected, hover, "选中比 hover 更明显")
         }
 
+        suite.test("expansion selection is at least twice hover with border and indicator") {
+            let hover = BarRowSelectionStyle.hoverFillOpacity
+            let selected = BarRowSelectionStyle.selectedFillOpacity
+            try expectGreaterThanOrEqual(selected, hover * 2, "选中至少是 hover 的两倍")
+            try expectEqual(BarRowSelectionStyle.borderWidth, 1, accuracy: 0.001, "1pt 描边")
+            try expectGreaterThan(BarRowSelectionStyle.indicatorWidth, 0, "左侧指示条")
+            try expectGreaterThanOrEqual(BarRowSelectionStyle.indicatorHeight, 16)
+            try expectEqual(BarOverlayVisualStyle.rowFillOpacity(.hover), hover, accuracy: 0.001)
+            try expectEqual(BarOverlayVisualStyle.rowFillOpacity(.selected), selected, accuracy: 0.001)
+        }
+
+        suite.test("all controls share a 6pt corner radius") {
+            try expectEqual(OverlayControlMetrics.cornerRadius, 6, accuracy: 0.001)
+            try expectEqual(OverlayChipStyle.cornerRadius, OverlayControlMetrics.cornerRadius,
+                            accuracy: 0.001, "chip")
+            try expectEqual(OverlayFocusRing.cornerRadius, OverlayControlMetrics.cornerRadius,
+                            accuracy: 0.001, "焦点环")
+        }
+
+        suite.test("status, folder and highlight colors live in tokens") {
+            try expectEqual(BarOverlayVisualStyle.statusDotColor,
+                            OverlayRGB(red: 0.36, green: 0.78, blue: 0.46))
+            let light = BarOverlayVisualStyle.folderIconColor(ink: .light)
+            let dark = BarOverlayVisualStyle.folderIconColor(ink: .dark)
+            try expect(light != dark, "浅色/深色外观的文件夹色不同")
+            try expect(BarOverlayVisualStyle.highlightColor(ink: .light)
+                        != BarOverlayVisualStyle.highlightColor(ink: .dark),
+                       "匹配高亮色也按墨色反转")
+        }
+
         suite.test("section titles are sentence case in both languages") {
             try expectEqual(BarOverlayVisualStyle.sectionTitle(.recent, language: .zhHans), "最近访问")
             try expectEqual(BarOverlayVisualStyle.sectionTitle(.favorites, language: .zhHans), "收藏")

@@ -40,6 +40,15 @@ enum QuickMenuTests {
                         "recent must not repeat a favorite")
         }
 
+        suite.test("favorites also cap at the menu limit") {
+            let favorites = (0..<12).map {
+                FavoriteRow(path: "/Users/dunhou/Fav\($0)", isMissing: false)
+            }
+            let sections = QuickMenuBuilder.sections(favorites: favorites, recent: [])
+            try expectEqual(sections[0].entries.count, QuickMenuBuilder.limit,
+                            "收藏菜单最多 \(QuickMenuBuilder.limit) 条")
+        }
+
         suite.test("empty inputs produce no sections") {
             try expectEqual(QuickMenuBuilder.sections(favorites: [], recent: []).count, 0)
         }

@@ -27,6 +27,7 @@ public enum QuickMenuBuilder {
     public static func sections(favorites: [FavoriteRow], recent: [RecentFolderRow]) -> [QuickMenuSection] {
         let favoriteEntries = favorites
             .filter { !$0.isMissing }
+            .prefix(limit)
             .map { QuickMenuEntry(path: $0.path, title: title(for: $0.path)) }
         let favoritePaths = Set(favorites.map { PathKey.normalize($0.path) })
         let recentEntries = recent

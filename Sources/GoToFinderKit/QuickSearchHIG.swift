@@ -23,6 +23,28 @@ public enum QuickSearchTypography {
     }
 }
 
+/// 快速搜索面板的非文本视觉：边框、选中底色、分隔线，开启增强对比度时统一加重。
+public struct QuickSearchChromeTokens: Equatable, Sendable {
+    public let borderOpacity: Double
+    public let selectionFillOpacity: Double
+    public let dividerOpacity: Double
+
+    public init(borderOpacity: Double, selectionFillOpacity: Double, dividerOpacity: Double) {
+        self.borderOpacity = borderOpacity
+        self.selectionFillOpacity = selectionFillOpacity
+        self.dividerOpacity = dividerOpacity
+    }
+}
+
+public enum QuickSearchChrome {
+    public static func tokens(increaseContrast: Bool) -> QuickSearchChromeTokens {
+        QuickSearchChromeTokens(
+            borderOpacity: increaseContrast ? 0.34 : 0.12,
+            selectionFillOpacity: increaseContrast ? 0.24 : 0.14,
+            dividerOpacity: increaseContrast ? 0.28 : 0.12)
+    }
+}
+
 /// VoiceOver 文本：行读成“名称，来源”，路径放在 value 里；“已选中”由 trait 表达。
 public enum QuickSearchAccessibility {
     public static func rowLabel(name: String, source: QuickSource,

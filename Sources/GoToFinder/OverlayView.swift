@@ -831,11 +831,11 @@ public struct OverlayView: View {
         .frame(width: 190, height: OverlayMetrics.minimumHitTarget, alignment: .leading)
         // 参考图里输入区平时没有药丸/边框，只有真正聚焦时浮出一层很轻的底。
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .fill(ink.opacity(queryPulse ? 0.10 : (model.inputFocused ? 0.06 : 0)))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .strokeBorder(ink.opacity(model.inputFocused ? 0.10 : 0), lineWidth: 0.5)
         )
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration * animationScale),
@@ -854,7 +854,7 @@ public struct OverlayView: View {
         .accessibilityValue(Text(model.query))
         .accessibilityFocused($accessibilityFocus, equals: .searchField)
         .overlayFocusRing(model.focusedElement == .searchField, style: focusRingStyle(),
-                          cornerRadius: 9)
+                          cornerRadius: OverlayControlMetrics.cornerRadius)
         .onChange(of: model.query) { _ in
             queryPulse = true
             DispatchQueue.main.asyncAfter(deadline: .now() + BarSearchFeedback.keyEmphasisDuration) {
@@ -922,7 +922,9 @@ public struct OverlayView: View {
         return HStack(spacing: 5) {
             if presentation.showsStatusDot {
                 Circle()
-                    .fill(Color(red: 0.36, green: 0.78, blue: 0.46))
+                    .fill(Color(red: BarOverlayVisualStyle.statusDotColor.red,
+                                green: BarOverlayVisualStyle.statusDotColor.green,
+                                blue: BarOverlayVisualStyle.statusDotColor.blue))
                     .frame(width: 6, height: 6)
             } else {
                 Image(systemName: barChipIcon(chip.kind))
@@ -948,17 +950,17 @@ public struct OverlayView: View {
         .padding(.horizontal, 8)
         .frame(minHeight: OverlayChipStyle.minHitHeight)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .fill(ink.opacity(fill))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .strokeBorder(ink.opacity(borderOpacity),
                               lineWidth: visual == .selected ? 1 : 0.5)
         )
         .animation(.easeOut(duration: OverlayChipStyle.hoverFadeDuration * animationScale),
                    value: isHovered)
-        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .contentShape(RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius))
         .onHover { hovering in
             hoveredChipID = hovering ? chip.id : nil
             if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
@@ -1038,7 +1040,8 @@ public struct OverlayView: View {
             .padding(.horizontal, 8)
             .frame(minHeight: OverlayMetrics.minimumHitTarget)
             .background(ink.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
             .contentShape(Rectangle())
             .help(t(.overlayBarMore))
             .accessibilityLabel(Text(t(.overlayBarMore)))
@@ -1269,7 +1272,7 @@ public struct OverlayView: View {
     private func readOnlyBanner(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 7) {
             Image(systemName: "lock.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
                 .foregroundStyle(.orange)
             Text(message)
                 .font(.system(size: OverlayTypography.size(for: .secondary)))
@@ -1286,7 +1289,7 @@ public struct OverlayView: View {
     private func failureBanner(_ info: JumpFailureInfo) -> some View {
         HStack(alignment: .top, spacing: 7) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t(.overlayIneffective))
@@ -1322,9 +1325,11 @@ public struct OverlayView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(Color.red.opacity(0.10),
+                    in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                         style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.5)
         )
         .padding(.horizontal, 9)
@@ -1371,6 +1376,9 @@ public struct OverlayView: View {
         let selected = item.id == model.selectedID
         let hovered = item.id == hoveredID
         let pressed = item.id == pressedID
+        let rowTokens = OverlaySidebarRowStyle.tokens(surface: surface,
+                                                      isMissing: item.isMissing,
+                                                      isSelected: selected)
         let text = ResultRowContent.folder(name: item.displayName,
                                            path: abbreviated(item.path),
                                            source: SuggestionRanking.source(for: item),
@@ -1389,8 +1397,7 @@ public struct OverlayView: View {
                     Text(text.name)
                         .font(.system(size: OverlayTypography.size(for: .body), weight: .semibold))
                         .lineLimit(1)
-                        .foregroundStyle(item.isMissing ? AnyShapeStyle(.secondary)
-                                          : AnyShapeStyle(.primary))
+                        .foregroundStyle(ink.opacity(rowTokens.nameOpacity))
                         .frame(maxWidth: nameWidth, alignment: .leading)
                     if let stateBadge = text.badge {
                         badge(stateBadge, color: .red)
@@ -1398,8 +1405,7 @@ public struct OverlayView: View {
                 }
                 Text(item.isMissing ? t(.overlayMissingFolder) : text.path)
                     .font(.system(size: OverlayTypography.size(for: .secondary)))
-                    .foregroundStyle(item.isMissing ? AnyShapeStyle(.tertiary)
-                                      : AnyShapeStyle(.secondary))
+                    .foregroundStyle(ink.opacity(rowTokens.pathOpacity))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -1407,7 +1413,7 @@ public struct OverlayView: View {
             if !relativeText.isEmpty {
                 Text(relativeText)
                     .font(.system(size: OverlayTypography.size(for: .secondary), design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ink.opacity(rowTokens.trailingOpacity))
                     .frame(minWidth: trailingWidth, alignment: .trailing)
             }
         }
@@ -1415,11 +1421,11 @@ public struct OverlayView: View {
         .padding(.vertical, 4)
         .frame(minHeight: OverlayMetrics.minimumHitTarget)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .fill(rowBackground(selected: selected, hovered: hovered, pressed: pressed))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .strokeBorder(selected ? Color.primary.opacity(chrome.selectionBorderOpacity)
                                        : Color.clear,
                               lineWidth: 1)
@@ -1433,7 +1439,7 @@ public struct OverlayView: View {
                     .padding(.leading, 1)
             }
         }
-        .opacity(item.isMissing ? 0.55 : 1)
+        .opacity(rowTokens.rowOpacity)
         .scaleEffect(reduceMotion ? 1 : (pressed ? 0.988 : 1))
         .animation(.easeOut(duration: 0.08 * animationScale), value: selected)
         .contentShape(Rectangle())
@@ -1461,6 +1467,7 @@ public struct OverlayView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(text.accessibilityLabel()))
         .accessibilityValue(Text(text.accessibilityValue))
+        .accessibilityAddTraits(rowTokens.announcesSelection ? [.isSelected] : [])
         // 点击不在这里绑定：非 key 的 NSPanel 里 SwiftUI 手势收不到点击，
         // 由 OverlayController 在 AppKit 层用行矩形命中后调用 `model.handleClick`。
         return content
@@ -1495,7 +1502,7 @@ public struct OverlayView: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: statusIcon(status))
                         .foregroundStyle(Color.accentColor)
-                        .font(.system(size: 11))
+                        .font(.system(size: OverlayTypography.size(for: .secondary)))
                     Text(status)
                         .font(.system(size: OverlayTypography.size(for: .secondary)))
                         .foregroundStyle(.secondary)
@@ -1507,6 +1514,8 @@ public struct OverlayView: View {
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
+                            .frame(minWidth: OverlayUndoLink.minimumHitWidth,
+                                   minHeight: OverlayUndoLink.minimumHitHeight)
                             .background(
                                 GeometryReader { proxy in
                                     Color.clear.preference(

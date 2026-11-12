@@ -68,9 +68,6 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "overlayPlacementMode") }
     }
 
-    /// 横栏与文件对话框之间的间距。固定 6pt：用户不再可调，旧键 `overlayBarGap` 保留但被忽略。
-    public var overlayBarGap: Int { OverlayPlacement.dialogGap }
-
     /// 浮层表面背景不透明度（百分比）。默认 100 = 当前观感；
     /// 外观相关的对比度下限由 `OverlaySurfaceOpacity.minimum` 在渲染/提交时再夹紧。
     public var overlaySurfaceOpacityPercent: Int {

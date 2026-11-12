@@ -54,6 +54,13 @@ enum AppChromeTests {
             try expect(modeled[modeled.count - 2].isSeparator, "退出前仍是分隔线")
         }
 
+        suite.test("settings captions never fall below the 11pt floor") {
+            try expectGreaterThanOrEqual(SettingsTypography.captionSize,
+                                         OverlayTypography.minimumSize)
+            try expectEqual(SettingsTypography.readable(10), 11, accuracy: 0.001, "10pt 抬到 11")
+            try expectEqual(SettingsTypography.readable(12), 12, accuracy: 0.001, "够大的不改")
+        }
+
         suite.test("settings sections are complete and ordered") {
             try expectEqual(SettingsTab.allCases,
                             [.general, .behavior, .memory, .permissions, .diagnostics], "五页顺序")

@@ -1,6 +1,31 @@
 import Foundation
 import CoreGraphics
 
+/// 便于把硬编码颜色收进 token 的最小 RGB 载体（0–1）。
+public struct OverlayRGB: Equatable, Sendable {
+    public let red: Double
+    public let green: Double
+    public let blue: Double
+
+    public init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+}
+
+/// 展开面板（二级面板）行的选中态：必须与 chip / 侧栏行同构——
+/// 底色至少是 hover 的两倍，再加 1pt 描边和左侧指示条。
+public enum BarRowSelectionStyle {
+    public static let hoverFillOpacity: Double = 0.06
+    public static let selectedFillOpacity: Double = 0.14
+    public static let selectedBorderOpacity: Double = 0.22
+    public static let borderWidth: CGFloat = 1
+    public static let indicatorWidth: CGFloat = 2.5
+    public static let indicatorHeight: CGFloat = 18
+    public static let indicatorOpacity: Double = 0.55
+}
+
 public struct BarChipPresentation: Equatable, Sendable {
     public let showsStatusDot: Bool
     public let showsCurrentLabel: Bool
@@ -47,6 +72,21 @@ public enum BarOverlayVisualStyle {
     public static let secondaryTextOpacity: Double = 0.55
     public static let tertiaryTextOpacity: Double = 0.38
 
+    /// 当前项的绿色状态点。
+    public static let statusDotColor = OverlayRGB(red: 0.36, green: 0.78, blue: 0.46)
+
+    /// 文件夹图标在深/浅外观下的暖黄色。
+    public static func folderIconColor(ink: OverlayInk) -> OverlayRGB {
+        ink == .light ? OverlayRGB(red: 0.96, green: 0.74, blue: 0.30)
+                      : OverlayRGB(red: 0.72, green: 0.50, blue: 0.05)
+    }
+
+    /// 搜索匹配片段的高亮色，跟随墨色反转。
+    public static func highlightColor(ink: OverlayInk) -> OverlayRGB {
+        ink == .light ? OverlayRGB(red: 0.98, green: 0.79, blue: 0.38)
+                      : OverlayRGB(red: 0.62, green: 0.40, blue: 0.02)
+    }
+
     public static func chipPresentation(isCurrent: Bool) -> BarChipPresentation {
         BarChipPresentation(showsStatusDot: isCurrent, showsCurrentLabel: isCurrent)
     }
@@ -71,8 +111,8 @@ public enum BarOverlayVisualStyle {
     public static func rowFillOpacity(_ emphasis: BarRowEmphasis) -> Double {
         switch emphasis {
         case .none: return 0
-        case .hover: return 0.06
-        case .selected: return 0.11
+        case .hover: return BarRowSelectionStyle.hoverFillOpacity
+        case .selected: return BarRowSelectionStyle.selectedFillOpacity
         }
     }
 

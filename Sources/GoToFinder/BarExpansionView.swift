@@ -183,9 +183,7 @@ struct BarExpansionView: View {
             Image(systemName: row.icon)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(row.kind == .folder
-                                 ? (surface.ink == .light
-                                    ? Color(red: 0.96, green: 0.74, blue: 0.30)
-                                    : Color(red: 0.72, green: 0.50, blue: 0.05))
+                                 ? color(BarOverlayVisualStyle.folderIconColor(ink: surface.ink))
                                  : ink.opacity(surface.secondaryTextOpacity))
                 .frame(width: BarOverlayVisualStyle.rowIconColumnWidth)
             highlighted(row.name)
@@ -201,10 +199,30 @@ struct BarExpansionView: View {
         .padding(.horizontal, BarOverlayVisualStyle.rowHorizontalPadding)
         .frame(height: BarExpansionLayout.rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .fill(ink.opacity(BarOverlayVisualStyle.rowFillOpacity(emphasis)))
                 .padding(.horizontal, 6)
         )
+        .overlay {
+            if emphasis == .selected {
+                RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                 style: .continuous)
+                    .strokeBorder(ink.opacity(BarRowSelectionStyle.selectedBorderOpacity),
+                                  lineWidth: BarRowSelectionStyle.borderWidth)
+                    .padding(.horizontal, 6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if emphasis == .selected {
+                Capsule()
+                    .fill(ink.opacity(BarRowSelectionStyle.indicatorOpacity))
+                    .frame(width: BarRowSelectionStyle.indicatorWidth,
+                           height: BarRowSelectionStyle.indicatorHeight)
+                    .padding(.leading, 8)
+                    .allowsHitTesting(false)
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(ink.opacity(chrome.dividerOpacity))
@@ -236,7 +254,8 @@ struct BarExpansionView: View {
         .accessibilityFocused($accessibilityFocus, equals: .expansionRow(index))
         .overlay {
             if model.focusedElement == .expansionRow(index) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                 style: .continuous)
                     .strokeBorder(ink.opacity(OverlayFocusRing.strokeOpacity(
                         increaseContrast: colorSchemeContrast == .increased)),
                                   lineWidth: OverlayFocusRing.lineWidth)
@@ -288,10 +307,12 @@ struct BarExpansionView: View {
               let range = Range(match, in: name) else { return Text(name) }
         return Text(String(name[..<range.lowerBound]))
             + Text(String(name[range])).bold()
-                .foregroundColor(surface.ink == .light
-                                 ? Color(red: 0.98, green: 0.79, blue: 0.38)
-                                 : Color(red: 0.62, green: 0.40, blue: 0.02))
+                .foregroundColor(color(BarOverlayVisualStyle.highlightColor(ink: surface.ink)))
             + Text(String(name[range.upperBound...]))
+    }
+
+    private func color(_ rgb: OverlayRGB) -> Color {
+        Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 
     private func activate(_ row: BarResultRow) {

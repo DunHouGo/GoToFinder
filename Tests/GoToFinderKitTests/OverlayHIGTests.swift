@@ -44,6 +44,16 @@ enum OverlayMetricsTests {
             try expectGreaterThanOrEqual(OverlayChipStyle.minHitHeight, 28, "chip 最小高度")
             try expectGreaterThanOrEqual(BarOverlayVisualStyle.rowHeight, 28, "行高")
         }
+
+        suite.test("undo link actually uses the defined 28pt hit target") {
+            // 撤销链接是纯文本，视觉高度只有约 17pt；AppKit 点击命中必须补到 28pt。
+            try expectEqual(OverlayUndoLink.minimumHitHeight, 28, accuracy: 0.001)
+            try expectEqual(OverlayUndoLink.minimumHitWidth, 28, accuracy: 0.001)
+            try expectEqual(OverlayUndoLink.hitHeight(textHeight: 13), 28, accuracy: 0.001,
+                            "13pt 文本也要撑到 28pt")
+            try expectEqual(OverlayUndoLink.hitHeight(textHeight: 32), 32, accuracy: 0.001,
+                            "更大的文本不被压缩")
+        }
     }
 }
 
@@ -64,6 +74,29 @@ enum OverlayWindowChromeTests {
             let tokens = OverlayWindowChrome.tokens(isKey: false, increaseContrast: false)
             try expectGreaterThanOrEqual(tokens.selectionFillOpacity,
                                          tokens.hoverFillOpacity * 2, "选中与 hover 需可区分")
+        }
+
+        suite.test("sidebar rows take text from surface tokens instead of a flat 0.55") {
+            let normal = OverlaySurfaceStyle.tokens(tone: .dark, increaseContrast: false)
+            let strong = OverlaySurfaceStyle.tokens(tone: .dark, increaseContrast: true)
+            let row = OverlaySidebarRowStyle.tokens(surface: normal, isMissing: false, isSelected: false)
+            try expectEqual(row.nameOpacity, normal.primaryTextOpacity, accuracy: 0.001)
+            try expectEqual(row.pathOpacity, normal.secondaryTextOpacity, accuracy: 0.001)
+            try expectEqual(row.trailingOpacity, normal.tertiaryTextOpacity, accuracy: 0.001)
+            try expectEqual(row.rowOpacity, 1, accuracy: 0.001, "不再对整行乘 0.55")
+
+            let missing = OverlaySidebarRowStyle.tokens(surface: normal, isMissing: true, isSelected: false)
+            try expectEqual(missing.nameOpacity, normal.secondaryTextOpacity, accuracy: 0.001)
+            try expectEqual(missing.pathOpacity, normal.tertiaryTextOpacity, accuracy: 0.001)
+            try expectEqual(missing.rowOpacity, 1, accuracy: 0.001, "缺失行也不整体变淡")
+
+            let strongRow = OverlaySidebarRowStyle.tokens(surface: strong, isMissing: false, isSelected: false)
+            try expectGreaterThan(strongRow.pathOpacity, row.pathOpacity,
+                                  "增强对比度必须提亮次要文字")
+
+            let selected = OverlaySidebarRowStyle.tokens(surface: normal, isMissing: false, isSelected: true)
+            try expect(selected.announcesSelection, "侧栏行选中态要带 isSelected trait")
+            try expect(!row.announcesSelection, "未选中不声明选中")
         }
 
         suite.test("increase contrast lifts secondary text and borders") {

@@ -62,19 +62,5 @@ enum SettingsConsolidationTests {
             defaults.set("nonsense", forKey: "quickSearchInvocation")
             try expectEqual(settings.quickSearchInvocation, .hotkey, "未知枚举值回退默认")
         }
-
-        suite.test("bar gap is fixed at 6 points and ignores stored junk") {
-            let defaults = defaults("gap")
-            let settings = AppSettings(defaults: defaults)
-            try expectEqual(settings.overlayBarGap, OverlayPlacement.dialogGap, "固定间距")
-            try expectEqual(settings.overlayBarGap, 6, "固定 6pt")
-
-            defaults.set(0, forKey: "overlayBarGap")
-            try expectEqual(settings.overlayBarGap, 6, "旧值 0 被忽略")
-            defaults.set(16, forKey: "overlayBarGap")
-            try expectEqual(settings.overlayBarGap, 6, "旧值 16 被忽略")
-            defaults.set("abc", forKey: "overlayBarGap")
-            try expectEqual(settings.overlayBarGap, 6, "类型脏数据不报错也不生效")
-        }
     }
 }

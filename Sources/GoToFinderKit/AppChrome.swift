@@ -57,6 +57,15 @@ public enum StatusMenuOrdering {
     }
 }
 
+/// 设置页字号：辅助文案不得低于 HIG 的 11pt 下限。
+public enum SettingsTypography {
+    public static let captionSize = OverlayTypography.minimumSize
+
+    public static func readable(_ size: CGFloat) -> CGFloat {
+        OverlayTypography.readableSize(size)
+    }
+}
+
 public enum AppMenu {
     public static func items(version: String?,
                              hotkeyStatus: String? = nil,

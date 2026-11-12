@@ -81,6 +81,11 @@ struct QuickSearchView: View {
     @ObservedObject var model: QuickSearchModel
     @FocusState private var focused: Bool
     @State private var languageTick = 0
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var chrome: QuickSearchChromeTokens {
+        QuickSearchChrome.tokens(increaseContrast: colorSchemeContrast == .increased)
+    }
 
     private func t(_ key: L10nKey) -> String {
         _ = languageTick
@@ -175,7 +180,7 @@ struct QuickSearchView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(chrome.borderOpacity), lineWidth: 0.5)
         )
         .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
         .onAppear { focused = true }
@@ -208,8 +213,9 @@ struct QuickSearchView: View {
         .padding(.horizontal, ResultRowLayout.horizontalPadding)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.14) : Color.clear)
+            RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
+                .fill(selected ? Color.accentColor.opacity(chrome.selectionFillOpacity)
+                               : Color.clear)
         )
         .contentShape(Rectangle())
         .help(content.tooltip)
