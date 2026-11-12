@@ -31,7 +31,7 @@ public enum SettingsChangePlan {
     /// 返回空数组表示该设置在被使用的地方实时读取，不需要额外动作。
     public static func effects(forKey key: String) -> [SettingsLiveEffect] {
         switch key {
-        case "quickSearchHotkey", "globalOverlayHotkey", "quickSearchInvocation":
+        case "quickSearchHotkey", "quickSearchInvocation":
             return [.reRegisterHotkeys]
         case "showInDock":
             return [.applyDockPolicy]

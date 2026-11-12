@@ -24,14 +24,6 @@ enum GlobalOverlayTests {
             try expectNil(GlobalOverlayHotkey(rawValue: "nope"), "未知值返回 nil")
         }
 
-        suite.test("settings store the global overlay hotkey and default to Option-G") {
-            let defaults = UserDefaults(suiteName: "GlobalOverlaySettings-\(UUID().uuidString)")!
-            let settings = AppSettings(defaults: defaults)
-            try expectEqual(settings.globalOverlayHotkey, .optionG, "默认 ⌥G")
-            settings.globalOverlayHotkey = .optionShiftG
-            try expectEqual(settings.globalOverlayHotkey, .optionShiftG, "热键持久化")
-        }
-
         suite.test("session state keeps only one overlay and isolates panel close") {
             var state = OverlaySessionState()
             try expectNil(state.beginPanel(), "首个面板会话直接接管")

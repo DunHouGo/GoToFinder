@@ -84,7 +84,6 @@ final class GlobalHotKey {
     private let label: String
 
     private(set) var registered: QuickSearchHotkey?
-    private(set) var registeredOverlay: GlobalOverlayHotkey?
     private(set) var status = HotKeyRegistrationStatus()
     /// 当前实际生效的路径：carbon / eventMonitor / none。
     private(set) var mechanism: HotkeyMechanism = .none
@@ -97,25 +96,19 @@ final class GlobalHotKey {
     func register(_ preset: QuickSearchHotkey, action: @escaping () -> Void) {
         register(keyCode: preset.keyCode, carbonModifiers: preset.carbonModifiers,
                  modifiers: preset.requiredModifiers,
-                 display: preset.displayName, preset: preset, overlayPreset: nil, action: action)
-    }
-
-    func register(_ preset: GlobalOverlayHotkey, action: @escaping () -> Void) {
-        register(keyCode: preset.keyCode, carbonModifiers: preset.carbonModifiers,
-                 modifiers: preset.requiredModifiers,
-                 display: preset.displayName, preset: nil, overlayPreset: preset, action: action)
+                 display: preset.displayName, preset: preset, action: action)
     }
 
     /// 诊断探针入口：任意组合。
     func register(_ spec: HotkeySpec, action: @escaping () -> Void) {
         register(keyCode: spec.keyCode, carbonModifiers: spec.carbonModifiers,
                  modifiers: spec.modifiers, display: spec.displayName,
-                 preset: nil, overlayPreset: nil, action: action)
+                 preset: nil, action: action)
     }
 
     private func register(keyCode: UInt32, carbonModifiers: UInt32, modifiers: HotkeyModifierSet,
                           display: String, preset: QuickSearchHotkey?,
-                          overlayPreset: GlobalOverlayHotkey?, action: @escaping () -> Void) {
+                          action: @escaping () -> Void) {
         unregister()
         self.action = action
 
@@ -131,7 +124,6 @@ final class GlobalHotKey {
         status = HotKeyRegistrationStatus(handlerStatus: center.installStatus,
                                           registerStatus: registerStatus)
         registered = preset
-        registeredOverlay = overlayPreset
 
         switch resolved {
         case .carbon:
@@ -192,7 +184,6 @@ final class GlobalHotKey {
         hotKeyRef = nil
         eventMonitor = nil
         registered = nil
-        registeredOverlay = nil
         mechanism = .none
         action = nil
     }

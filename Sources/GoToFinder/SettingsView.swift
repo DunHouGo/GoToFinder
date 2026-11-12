@@ -15,7 +15,6 @@ struct SettingsView: View {
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
     @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
-    @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
     @AppStorage("showFinderSidebar") private var showFinderSidebar = true
@@ -31,7 +30,6 @@ struct SettingsView: View {
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var fdaStatus: FDAStatus = .unknown
     @State private var quickHotKeyStatus = ""
-    @State private var overlayHotKeyStatus = ""
     @State private var autoScanDepthLabel = ""
     @State private var note: String?
     @State private var showClearConfirm = false
@@ -60,7 +58,6 @@ struct SettingsView: View {
     var exportMemoryJSON: () throws -> Data
     var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
-    var loadGlobalOverlayHotKeyStatus: () -> String
     /// 只读展示当前 Finder 目录的自动扫描档位。
     var loadAutoScanDepthLabel: () -> String
     /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
@@ -405,19 +402,6 @@ struct SettingsView: View {
                         hotkeyStatusText(quickHotKeyStatus)
                         Picker("", selection: liveBinding("quickSearchHotkey", $quickSearchHotkeyRaw)) {
                             ForEach(QuickSearchHotkey.allCases) { preset in
-                                Text(preset.displayName).tag(preset.rawValue)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 110)
-                    }
-                }
-                settingsDivider
-                SettingsRow(t(.globalOverlayHotkey), help: t(.globalOverlayHelp)) {
-                    HStack(spacing: 8) {
-                        hotkeyStatusText(overlayHotKeyStatus)
-                        Picker("", selection: liveBinding("globalOverlayHotkey", $globalOverlayHotkeyRaw)) {
-                            ForEach(GlobalOverlayHotkey.allCases) { preset in
                                 Text(preset.displayName).tag(preset.rawValue)
                             }
                         }
@@ -791,7 +775,6 @@ struct SettingsView: View {
 
     private func refreshHotKeys() {
         quickHotKeyStatus = loadQuickSearchHotKeyStatus()
-        overlayHotKeyStatus = loadGlobalOverlayHotKeyStatus()
     }
 
     private func refreshLoginItem() {

@@ -68,13 +68,12 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingAuthorize
     case typeToFilter, typeToFilterHelp
     case quickSearchHotkey, quickSearchHotkeyHelp
-    case globalOverlayHotkey, globalOverlayHelp
     case quickSearchInvocation, quickSearchInvocationHelp
     case invocationHotkey, invocationDoubleControl, invocationBoth
     case advancedOptions
     case scanDepthAutoFormat, scanDepthAutoHelp, scanDepthAutoUnknown
     case exclusionsButton, exclusionsHelp
-    case hotkeyQuickLabel, hotkeyOverlayLabel, hotkeyStatusFormat
+    case hotkeyQuickLabel, hotkeyStatusFormat
     case hotkeyRegistered, hotkeyRegisterFailedFormat
     case hotkeyFailedAdvice, hotkeyQuickAdvice
     case hotkeyFallbackStatus
@@ -272,9 +271,7 @@ public enum L10n {
         case .typeToFilter: return "输入即过滤面板"
         case .typeToFilterHelp: return "同时过滤浮层候选与面板文件列表；关闭后只过滤候选。"
         case .quickSearchHotkey: return "快速搜索快捷键"
-        case .quickSearchHotkeyHelp: return "默认 ⌥Space，改完立即生效。"
-        case .globalOverlayHotkey: return "无面板浮层快捷键"
-        case .globalOverlayHelp: return "无面板时点击目录会在 Finder 中打开并关闭浮层。"
+        case .quickSearchHotkeyHelp: return "默认 ⌥Space，改完立即生效。无面板浮层不再单独占热键。"
         case .quickSearchInvocation: return "唤起方式"
         case .quickSearchInvocationHelp: return "选择用热键、双击 Ctrl，或两者都能唤起快速搜索。"
         case .invocationHotkey: return "仅热键"
@@ -287,7 +284,6 @@ public enum L10n {
         case .exclusionsButton: return "排除目录与后缀…"
         case .exclusionsHelp: return "命中后整棵子树不参与搜索；后缀只对文件生效。"
         case .hotkeyQuickLabel: return "快速搜索"
-        case .hotkeyOverlayLabel: return "无面板浮层"
         case .hotkeyStatusFormat: return "%@：%@ · %@"
         case .hotkeyRegistered: return "已注册"
         case .hotkeyRegisterFailedFormat: return "register=%d"
@@ -559,9 +555,7 @@ public enum L10n {
         case .typeToFilter: return "Type-to-filter the panel"
         case .typeToFilterHelp: return "Filters both the overlay and the panel list; off = overlay only."
         case .quickSearchHotkey: return "Quick search hotkey"
-        case .quickSearchHotkeyHelp: return "Default ⌥Space; applies immediately."
-        case .globalOverlayHotkey: return "Global overlay hotkey"
-        case .globalOverlayHelp: return "Without a panel, clicking a folder opens it in Finder and closes the overlay."
+        case .quickSearchHotkeyHelp: return "Default ⌥Space; applies immediately. The global overlay no longer needs its own hotkey."
         case .quickSearchInvocation: return "Activation"
         case .quickSearchInvocationHelp: return "Choose whether the hotkey, double-Control, or both open quick search."
         case .invocationHotkey: return "Hotkey only"
@@ -574,7 +568,6 @@ public enum L10n {
         case .exclusionsButton: return "Excluded folders & extensions…"
         case .exclusionsHelp: return "A match excludes the whole subtree; extensions apply to files only."
         case .hotkeyQuickLabel: return "Quick search"
-        case .hotkeyOverlayLabel: return "Global overlay"
         case .hotkeyStatusFormat: return "%@: %@ · %@"
         case .hotkeyRegistered: return "Registered"
         case .hotkeyRegisterFailedFormat: return "register=%d"

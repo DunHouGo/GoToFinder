@@ -24,10 +24,10 @@
 | `jumpShowsAddressBar` | `false` | 诊断 · **高级（折叠）** · 跳转时显示地址栏（兼容/诊断） | [DialogJumper.swift](../Sources/GoToFinderKit/DialogJumper.swift#L317)、[#L425](../Sources/GoToFinderKit/DialogJumper.swift#L425)、[#L459](../Sources/GoToFinderKit/DialogJumper.swift#L459)、[#L496](../Sources/GoToFinderKit/DialogJumper.swift#L496) | 下次跳转 | `SidebarSelectorTests` / `ZeroFormCoverageTests`（关闭时零表单侧栏优先，失败回退 ⌘⇧G 并复核目录） |
 | `hasCompletedOnboarding` | `false`（内部键，无 UI） | 无 UI（引导页写入） | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L95)、[#L606](../Sources/GoToFinder/AppDelegate.swift#L606) | 下次启动 | 代码路径 + `--show-onboarding` 探针 |
 | `typeToFilterPanel` | `true` | 行为 · 搜索 · 输入即过滤面板 | [OverlayController.swift](../Sources/GoToFinder/OverlayController.swift#L381) | 每次按键即时 | `PanelSearchSyncTests`（"sync state clears the panel on hide and show"）；`SettingsChangePlanTests`（"panel filtering ... applied at use time"） |
-| `quickSearchHotkey` | `optionSpace`（⌥Space） | 行为 · 搜索 · 快速搜索快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L208)（`applyHotKey`）、[#L267](../Sources/GoToFinder/AppCoordinator.swift#L267)（状态文本） | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`（"settings change triggers re-registration"）；运行时日志 `... hotkey ⌥Space registered mechanism=carbon` |
+| `quickSearchHotkey` | `optionSpace`（⌥Space） | 行为 · 搜索 · 唯一的唤起热键（有面板走跳转、无面板走快速搜索） | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L203)（`applyHotKey`）、[#L254](../Sources/GoToFinder/AppCoordinator.swift#L254)（状态文本） | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`（"settings change triggers re-registration"）；`HotkeyMergeTests`（旧浮层热键迁移） |
 | `quickSearchInvocation` | `hotkey`（`hotkey` / `doubleControl` / `both`） | 行为 · 搜索 · 唤起方式 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L155)（双击回调）、[#L207](../Sources/GoToFinder/AppCoordinator.swift#L207)（热键注册） | 双击实时读取；改热键立即注册/注销 | `SettingsConsolidationTests` 7 条（默认、旧值 true→both、幂等迁移、脏值回退）；`SettingsChangePlanTests` |
 | `quickSearchDoubleControl`（旧键） | 已废弃 | 无 UI（迁移后删除） | [AppSettings.swift](../Sources/GoToFinderKit/AppSettings.swift)（仅迁移读取） | 启动时一次性迁移 | `SettingsConsolidationTests`（"legacy migration is idempotent and removes the old key"） |
-| `globalOverlayHotkey` | `optionG`（⌥G） | 行为 · 搜索 · 无面板浮层快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L220) | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`；`GlobalOverlayTests` |
+| `globalOverlayHotkey`（旧键） | 已废弃 | 无 UI（迁移后删除） | [AppSettings.swift](../Sources/GoToFinderKit/AppSettings.swift#L146)（仅迁移读取） | 启动时一次性迁移到 `quickSearchHotkey` | `HotkeyMergeTests`（修饰键映射、旧键清理、幂等） |
 | `quickSearchScanDepth` | 旧值钳制 1–3，仅作为自动档上限 | 行为 · 搜索 · Finder 扫描深度（设置页只读展示当前自动档位） | [DirectoryScan.swift](../Sources/GoToFinderKit/DirectoryScan.swift#L1) | 下次快速搜索 | `ScanDepthPolicyTests`（阈值、旧值上限、时间预算） |
 | `showInDock` | `false` | 通用 · 在 Dock 中显示 | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L37)、[#L159](../Sources/GoToFinder/AppDelegate.swift#L159)（`applyActivationPolicy`）、[#L550](../Sources/GoToFinder/AppDelegate.swift#L550) | **立即** 切换 `activationPolicy` | `Phase2SettingsTests`（"show in dock defaults off, persists, and maps to the right activation policy"）；日志 `activation policy=regular showInDock=true` |
 | `showFinderSidebar` | `true` | 行为 · 跳转 · 显示 Finder 侧边栏收藏 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L363) | **立即**刷新当前面板候选 | `FinderSidebarImportTests`；`SettingsChangePlanTests`（"candidate-affecting keys refresh the open panel"） |
@@ -93,9 +93,8 @@
 | `overlaySurfaceOpacityPercent` | 横栏/侧栏/展开面板背景透明度 | 保留（下限自动） | 只有"更透"是审美偏好，无法自动猜；但"能透到看不清"不该交给用户，下限按对比度自动夹 | 行为 · 跳转 |
 | `jumpShowsAddressBar` | 是否总是显示 ⌘⇧G 表单 | 移入高级（诊断） | 默认零表单；只有排查兼容问题才需要强制表单，属开发者/诊断向 | 诊断 |
 | `typeToFilterPanel` | 浮层输入同时过滤面板列表 | 保留（归位） | 行为差异明显，但属"搜索输入"而非"跳转目标"，原位置误导 | 行为 · 搜索 |
-| `quickSearchHotkey` | 快速搜索唤起热键 | 保留 | 与系统快捷键冲突时用户必须能改 | 行为 · 搜索 |
+| `quickSearchHotkey` | 快速搜索唤起热键 | 保留（唯一热键） | 合并后只剩这一项；与系统快捷键冲突时用户必须能改 | 行为 · 搜索 |
 | `quickSearchDoubleControl` | 连按两次 Ctrl 唤起 | 合并 | 与热键是同一件事的第二种入口；已合并为 `quickSearchInvocation` 单选，旧值 true 迁移为"两者" | 行为 · 搜索（无独立开关） |
-| `globalOverlayHotkey` | 无面板时的全局浮层热键 | 保留 | 同上，冲突时需要可改 | 行为 · 搜索 |
 | `quickSearchScanDepth` | 兼容键：只作为自动档上限，不再可调 | 保留 | 手工调浅过的用户升级后不能突然被深扫 | 行为 · 搜索 |
 | 排除目录 / 后缀 | 哪些结果不出现在快速搜索 | 保留 | 用户环境差异大，必须可配 | 行为 · 搜索（子页） |
 | `showFinderSidebar` | 浮层里是否显示 Finder 侧边栏收藏组 | 保留（归位） | 是"结果来源"而不是"应用存在形态"，原在通用页不当 | 行为 · 跳转 |
@@ -106,6 +105,8 @@
 | `diagnosticsEnabled` | 是否写日志 | 移入高级 | 默认开便于排障；普通用户几乎不会关，已折叠进诊断页「高级」 | 诊断 · 高级 |
 | 登录项（`SMAppService`） | 开机自启 | 保留 | 需要用户授权，无法自动 | 通用 |
 | FDA / 辅助功能 / 事件权限 | 系统授权状态与入口 | 保留 | 只读状态 + 跳转系统设置，属必要说明 | 权限 |
+
+> 热键合并语义：只保留 `quickSearchHotkey`。有 Finder 面板时浮层照旧自动出现；无面板时该热键打开快速搜索，选中目录仍然回退为在 Finder 中打开。旧的 ⌥G / ⌃G / ⌥⇧G 在启动时按修饰键映射为 ⌥Space / ⌃Space / ⌥⇧Space，随后删除旧键；设置页只留一项，修改后立即重新注册。状态栏图标与点击行为未变。
 
 ### 5.1 第一轮据此做的整理（只移动/收敛，不删键）
 
@@ -147,7 +148,6 @@ tab 数量仍为 5（通用 / 行为 / 记忆 / 权限 / 诊断），"行为"内
 | 项 | 建议 | 没动的原因 |
 |---|---|---|
 | `diagnosticsEnabled` 的默认值 | 默认改为关 | 默认开启便于首次排障；改默认值会让现有用户的排障习惯失效，且日志量很小 |
-| `globalOverlayHotkey` | 与 `quickSearchHotkey` 合并为"热键组" | 两者服务不同界面（浮层 vs 快速搜索），合并会牺牲独立改键能力，收益不明确 |
 | `hasCompletedOnboarding` | 保持无 UI | 内部状态，删了会重复引导 |
 
 ## 6. 透明度功能实测证据

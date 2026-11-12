@@ -141,18 +141,17 @@ public struct AppSettings {
             quickSearchInvocation = legacyQuickSearchInvocation()
         }
         defaults.removeObject(forKey: "quickSearchDoubleControl")
-    }
 
-    /// 无面板时的全局浮层热键；默认 ⌥G（与快速搜索的 ⌥Space 区分）。
-    public var globalOverlayHotkey: GlobalOverlayHotkey {
-        get {
-            guard let raw = defaults.string(forKey: "globalOverlayHotkey"),
-                  let value = GlobalOverlayHotkey(rawValue: raw) else {
-                return .defaultValue
-            }
-            return value
+        // 两个热键合并：保留快速搜索热键。旧的无面板浮层热键只在快速搜索热键
+        // 没有有效值时迁移过来（修饰键不变、键位换成 Space），随后删除旧键。
+        let quickIsValid = defaults.string(forKey: "quickSearchHotkey")
+            .flatMap(QuickSearchHotkey.init(rawValue:)) != nil
+        if !quickIsValid,
+           let legacyOverlay = defaults.string(forKey: "globalOverlayHotkey"),
+           let mapped = HotkeyMerge.quickSearchPreset(forLegacyOverlay: legacyOverlay) {
+            defaults.set(mapped.rawValue, forKey: "quickSearchHotkey")
         }
-        nonmutating set { defaults.set(newValue.rawValue, forKey: "globalOverlayHotkey") }
+        defaults.removeObject(forKey: "globalOverlayHotkey")
     }
 
     /// Finder 目录的扫描深度已改为自动（见 `ScanDepthPolicy`）。

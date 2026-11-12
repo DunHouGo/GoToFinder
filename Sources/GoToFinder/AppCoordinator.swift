@@ -13,8 +13,6 @@ final class AppCoordinator {
     /// 全局快速搜索（⌥Space / 双击 Ctrl）。
     lazy var quickSearch = QuickSearchController(store: store, coordinator: self)
     private let hotKey = GlobalHotKey(id: 1, label: "quick search")
-    /// 无面板浮层热键（默认 ⌥G）。独立实例 + 独立 EventHotKeyID，避免和 ⌥Space 串触发。
-    private let globalOverlayHotKey = GlobalHotKey(id: 2, label: "global overlay")
     private var hotKeyObserver: NSObjectProtocol?
     /// 打开设置窗口（由 AppDelegate 接线）；齿轮与右键 Settings… 都走这里。
     var onOpenSettings: (() -> Void)?
@@ -197,7 +195,6 @@ final class AppCoordinator {
         permissionWatchTask?.cancel()
         permissionWatchTask = nil
         hotKey.unregister()
-        globalOverlayHotKey.unregister()
         if let hotKeyObserver { NotificationCenter.default.removeObserver(hotKeyObserver) }
         hotKeyObserver = nil
         quickSearch.close()
@@ -216,14 +213,6 @@ final class AppCoordinator {
         } else if hotKey.registered != nil {
             // 用户显式选了「只双击 Ctrl」：热键必须真的注销，否则等于没改。
             hotKey.unregister()
-        }
-        let overlayPreset = settings.globalOverlayHotkey
-        if force || HotkeyRegistrationPolicy.shouldReRegister(
-            currentPreset: globalOverlayHotKey.registeredOverlay?.rawValue,
-            desiredPreset: overlayPreset.rawValue) {
-            globalOverlayHotKey.register(overlayPreset) { [weak self] in
-                self?.toggleGlobalOverlay()
-            }
         }
     }
 
@@ -270,30 +259,11 @@ final class AppCoordinator {
                          advice: L10n.t(.hotkeyQuickAdvice))
     }
 
-    func globalOverlayHotKeyStatusText() -> String {
-        hotKeyStatusText(label: L10n.t(.hotkeyOverlayLabel),
-                         preset: settings.globalOverlayHotkey.displayName,
-                         status: globalOverlayHotKey.status,
-                         mechanism: globalOverlayHotKey.mechanism,
-                         advice: L10n.format(.hotkeyFailedAdvice,
-                                             settings.globalOverlayHotkey.alternative.displayName))
-    }
-
-    /// 菜单栏用的一行真实状态；两个热键都正常时返回 nil，不占菜单空间。
+    /// 菜单栏用的一行真实状态；热键正常时返回 nil，不占菜单空间。
     func hotkeyMenuStatusText() -> String? {
-        let quick = hotKey.mechanism
-        let overlay = globalOverlayHotKey.mechanism
-        guard quick != .carbon || overlay != .carbon else { return nil }
-        var parts: [String] = []
-        if quick != .carbon {
-            parts.append("\(settings.quickSearchHotkey.displayName) "
-                + "\(hotKey.status.summary) \(mechanismLabel(quick))")
-        }
-        if overlay != .carbon {
-            parts.append("\(settings.globalOverlayHotkey.displayName) "
-                + "\(globalOverlayHotKey.status.summary) \(mechanismLabel(overlay))")
-        }
-        return parts.joined(separator: " · ")
+        guard hotKey.mechanism != .carbon else { return nil }
+        return "\(settings.quickSearchHotkey.displayName) "
+            + "\(hotKey.status.summary) \(mechanismLabel(hotKey.mechanism))"
     }
 
     private func mechanismLabel(_ mechanism: HotkeyMechanism) -> String {

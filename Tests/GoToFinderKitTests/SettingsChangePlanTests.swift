@@ -8,8 +8,6 @@ enum SettingsChangePlanTests {
         suite.test("hotkey keys request re-registration") {
             try expectEqual(SettingsChangePlan.effects(forKey: "quickSearchHotkey"), [.reRegisterHotkeys],
                             "quick search hotkey")
-            try expectEqual(SettingsChangePlan.effects(forKey: "globalOverlayHotkey"), [.reRegisterHotkeys],
-                            "global overlay hotkey")
         }
 
         suite.test("layout and trigger changes apply immediately") {
