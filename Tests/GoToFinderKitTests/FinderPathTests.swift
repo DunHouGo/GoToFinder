@@ -19,6 +19,15 @@ enum FinderPathTests {
     }
 
     static func register(_ suite: TestSuite) {
+        suite.test("unreadable panel falls back to the finder directory") {
+            // Save 面板读不到完整目录（只有位置显示名），此时才轮到 Finder 目录兜底；
+            // 读得到时必须以面板真实目录为准，不能再拿 Finder 目录冒充“当前目录”。
+            let panel = PanelInfo(pid: 999_999, bundleID: "com.example.missing", appName: "Missing",
+                                  kind: .open, frame: .zero, identifier: "missing", title: "Missing")
+            let resolved = PanelPathReader.currentDirectory(for: panel,
+                                                            fallback: "/Users/tester/Documents")
+            try expectEqual(resolved, "/Users/tester/Documents", "fallback")
+        }
         suite.test("AXDocument absolute path resolves") {
             let result = try expectNotNil(resolve([
                 AXPathCandidate(kind: .document, source: "AXDocument", raw: "/Users/tester/Documents"),

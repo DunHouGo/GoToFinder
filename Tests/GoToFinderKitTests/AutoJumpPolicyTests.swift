@@ -71,18 +71,36 @@ enum AutoJumpPolicyTests {
             try expectEqual(decision.path, appPath, "path")
         }
 
-        suite.test("skips when the panel is already at the Finder folder") {
-            guard case .none(let reason) = decide(input(panelPath: finderPath + "/")) else {
-                throw failure("expected none")
+        suite.test("panel already at the Finder folder falls back to app memory") {
+            let decision = decide(input(panelPath: finderPath + "/"))
+            guard case .jump(let path, let source, _) = decision else {
+                throw failure("expected the next candidate to be tried, got \(decision.summary)")
             }
-            try expect(reason.contains("already"), "reason=\(reason)")
+            try expectEqual(path, appPath, "path")
+            try expectEqual(source, .appMemory, "source")
         }
 
-        suite.test("skips when the panel is already at the app memory folder") {
+        suite.test("panel already at the app memory folder falls back to a fresh Finder folder") {
+            let decision = decide(input(panelPath: appPath, priority: .appMemoryFirst))
+            guard case .jump(let path, let source, _) = decision else {
+                throw failure("expected finder fallback, got \(decision.summary)")
+            }
+            try expectEqual(path, finderPath, "path")
+            try expectEqual(source, .finder, "source")
+        }
+
+        suite.test("skips only when every candidate is the panel directory") {
+            guard case .none(let reason) = decide(input(appPath: finderPath, panelPath: finderPath)) else {
+                throw failure("expected none")
+            }
+            try expect(reason.contains("no auto-jump target"), "reason=\(reason)")
+        }
+
+        suite.test("stale Finder folder with the panel at app memory reports why nothing was tried") {
             guard case .none(let reason) = decide(input(finderAge: 60 * 60, panelPath: appPath)) else {
                 throw failure("expected none")
             }
-            try expect(reason.contains("already"), "reason=\(reason)")
+            try expect(reason.contains("stale"), "reason=\(reason)")
         }
 
         suite.test("freshness boundary is inclusive") {
@@ -104,9 +122,9 @@ enum AutoJumpPolicyTests {
         }
 
         suite.test("case and trailing slash do not defeat same-directory check") {
-            guard case .none = decide(input(panelPath: "/users/tester/documents/")) else {
-                throw failure("expected none")
-            }
+            let decision = decide(input(panelPath: "/users/tester/documents/"))
+            try expectEqual(decision.path, appPath,
+                            "same directory is skipped case-insensitively, next candidate still tried")
         }
 
         suite.test("secure input skips auto jump even when a target is fresh") {

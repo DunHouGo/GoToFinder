@@ -319,6 +319,12 @@ public enum PanelPathReader {
         return AXPathResolver.resolve(candidates, isDirectory: isDirectory)
     }
 
+    /// 浮层“当前目录”的取值：面板真实目录优先；只有读不到（典型是 Save 面板只给位置显示名）
+    /// 才退回调用方给的兜底目录。以前直接用 Finder 目录冒充面板目录，会显示成跳转目标。
+    public static func currentDirectory(for panel: PanelInfo, fallback: String?) -> String? {
+        currentDirectory(for: panel)?.path ?? fallback
+    }
+
     /// NSSavePanel 的“位置:”下拉只暴露显示名（如 "B"），拿不到完整路径。
     /// 跳转后用它和目标的最后一段做同名比对，至少能证明目录确实变了。
     public static func directoryLabel(for panel: PanelInfo) -> String? {

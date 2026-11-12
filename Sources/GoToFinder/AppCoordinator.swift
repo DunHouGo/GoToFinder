@@ -532,8 +532,9 @@ final class AppCoordinator {
 
         let clickMode = isBenchmark ? OverlayClickMode.singleJump : settings.overlayClickMode
         let overlayEnabled = clickMode != .off
-        // 横栏第一个 chip 是“面板当前目录”；Finder 状态就是面板的起始目录。
-        overlay.model.currentFolderPath = (try? store.finderDirectory())?.path
+        // 横栏第一个 chip 是“面板当前目录”：读面板自己的目录，读不到才退回 Finder 上次目录。
+        overlay.model.currentFolderPath = PanelPathReader.currentDirectory(
+            for: panel, fallback: (try? store.finderDirectory())?.path)
         // 先亮 loading 态，再读候选：空面板不会看起来像卡住。
         if overlayEnabled {
             overlay.show(panelInfo: panel, items: [], isLoading: true,
@@ -626,15 +627,6 @@ final class AppCoordinator {
         reportLatency(latency)
 
         guard case .jump(let target, _, _) = decision else { return }
-        // 保存面板读不到完整目录：用“位置”下拉的显示名做同名比对，同名就当作已在目标目录，
-        // 避免一次无意义的目录闪跳。
-        if panelDirectoryPath == nil, panel.kind == .save,
-           let label = panelDirectoryLabel,
-           label == (target as NSString).lastPathComponent {
-            Diagnostics.shared.log("auto jump skipped: save panel already at \(label) "
-                + "（where popup 与目标同名）")
-            return
-        }
         autoJumpGate.markAttempt(panel: panel, panelDirectory: panelKeyDirectory)
         let fingerprint = panel.fingerprint
         let token = jumpGate.begin()
@@ -922,7 +914,9 @@ final class AppCoordinator {
 
     private func refreshItems(for panel: PanelInfo) {
         reloadFinderSidebarIfNeeded()
-        overlay.model.currentFolderPath = (try? store.finderDirectory())?.path
+        // 跳转/刷新后同样以面板真实目录为准，避免 chip 与“按当前目录搜索文件”用到旧目录。
+        overlay.model.currentFolderPath = PanelPathReader.currentDirectory(
+            for: panel, fallback: (try? store.finderDirectory())?.path)
         let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
                                                               exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)

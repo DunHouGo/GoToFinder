@@ -107,10 +107,15 @@ public enum AutoJumpPolicy {
             ordered = [app].compactMap { $0 }
         }
 
+        var skippedAsCurrent: [AutoJumpDecision.Source] = []
         for (source, path, reason) in ordered {
+            // 当前候选已经在面板目录里：只跳过这一条，继续试下一个候选。
+            // 以前这里直接返回 .none，会连带放弃后面仍有效的候选（例如 Finder 目录恰好就是
+            // 面板目录时，App 记忆目录本来还能用）。
             if let panel = input.panelCurrentPath,
                PathKey.normalize(panel) == PathKey.normalize(path) {
-                return .none(reason: "\(source.rawValue) target is already the panel directory")
+                skippedAsCurrent.append(source)
+                continue
             }
             return .jump(path: path, source: source, reason: reason)
         }
@@ -129,6 +134,9 @@ public enum AutoJumpPolicy {
             }
         }
         if app == nil { missing.append("no app memory") }
+        if missing.isEmpty, !skippedAsCurrent.isEmpty {
+            return .none(reason: "no auto-jump target (every candidate is already the panel directory)")
+        }
         return .none(reason: missing.isEmpty ? "no auto-jump target" : missing.joined(separator: "; "))
     }
 
