@@ -103,6 +103,8 @@ public struct MemoryExport: Codable, Equatable, Sendable {
 public final class SQLiteStore {
     private var db: OpaquePointer?
     private let fileURL: URL
+    /// 备份目录默认与数据库同目录；测试可指向一个不可写的位置来验证失败可观测。
+    private let backupDirectory: URL?
     /// 预编译语句缓存：面板出现时不再每次 prepare/finalize。
     /// SQLiteStore 的所有读写都在主线程，无需额外加锁。
     private var statements: [String: OpaquePointer] = [:]
@@ -111,8 +113,10 @@ public final class SQLiteStore {
     public private(set) var startupDedupeFailure: String?
 
     public init(url: URL = SQLiteStore.defaultURL(),
-                dedupeHistoricalRows: Bool = true) throws {
+                dedupeHistoricalRows: Bool = true,
+                backupDirectory: URL? = nil) throws {
         self.fileURL = url
+        self.backupDirectory = backupDirectory
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
@@ -943,13 +947,54 @@ public final class SQLiteStore {
         return rows
     }
 
+    private static let backupTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
+
+    /// 成功备份后只保留最近的 5 份，避免每次启动都堆一份。
+    private static let backupRetentionCount = 5
+
     private func backupDatabase() throws -> String {
-        let target = fileURL.path + ".backup"
-        try? FileManager.default.removeItem(atPath: target)
-        let stmt = try prepare("VACUUM INTO ?;")
-        bindText(stmt, 1, target)
-        try stepDone(stmt, "VACUUM INTO")
-        return target
+        let directory = backupDirectory ?? fileURL.deletingLastPathComponent()
+        let base = fileURL.lastPathComponent + ".backup"
+        let stamp = Self.backupTimestampFormatter.string(from: Date())
+        var lastError: Error?
+        for attempt in 1...100 {
+            let name = attempt == 1 ? "\(base)-\(stamp)" : "\(base)-\(stamp)-\(attempt)"
+            let target = directory.appendingPathComponent(name)
+            guard !FileManager.default.fileExists(atPath: target.path) else { continue }
+            let stmt = try prepare("VACUUM INTO ?;")
+            bindText(stmt, 1, target.path)
+            do {
+                try stepDone(stmt, "VACUUM INTO")
+                pruneBackups(base: base, keeping: target)
+                return target.path
+            } catch {
+                lastError = error
+                // 并发实例可能刚好抢先创建了同名文件；换下一个序号重试。
+                if FileManager.default.fileExists(atPath: target.path) { continue }
+                throw error
+            }
+        }
+        throw lastError ?? StoreError.sqlFailed("VACUUM INTO", SQLITE_ERROR,
+                                                "no unique backup name")
+    }
+
+    /// 按文件名（时间戳 + 冲突序号）倒序保留最近 5 份；清理失败不阻断迁移。
+    private func pruneBackups(base: String, keeping newest: URL) {
+        let directory = newest.deletingLastPathComponent()
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        else { return }
+        let prefix = base + "-"
+        let backups = names.filter { $0.hasPrefix(prefix) }.sorted(by: >)
+        for name in backups.dropFirst(Self.backupRetentionCount) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+        // 旧版单文件备份只在新备份成功落盘后清理；被占成目录等失败不影响迁移。
+        try? FileManager.default.removeItem(atPath: fileURL.path + ".backup")
     }
 
     private func moveVisits(from loser: Int64, to keeper: Int64) throws -> Int {

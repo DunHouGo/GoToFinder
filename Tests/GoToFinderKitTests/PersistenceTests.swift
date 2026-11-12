@@ -125,19 +125,11 @@ enum PersistenceTests {
             VALUES (1, '/Users/Shared/gtf-merge', '/users/shared/gtf-merge', '', 'gtf-merge', 1000, 1000),
                    (2, '/Users/Shared/gtf-merge', '/Users/Shared/gtf-merge', '', 'gtf-merge', 2000, 3000);
             """)
-            // 备份目标被占成一个不能删除的目录：removeItem 失败，VACUUM INTO 也无法写进去。
-            let blocker = URL(fileURLWithPath: url.path + ".backup")
-            try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
-            try "blocked".write(to: blocker.appendingPathComponent("keep.txt"),
-                                atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o500],
-                                                  ofItemAtPath: blocker.path)
-            defer {
-                try? FileManager.default.setAttributes([.posixPermissions: 0o700],
-                                                       ofItemAtPath: blocker.path)
-            }
+            // 备份目录指向一个普通文件：无法创建任何备份文件，但数据库本身可读写。
+            let blocked = directory.appendingPathComponent("blocked-backup-directory")
+            try Data("not a directory".utf8).write(to: blocked)
 
-            let store = try SQLiteStore(url: url)
+            let store = try SQLiteStore(url: url, backupDirectory: blocked)
             let recorded = try expectNotNil(store.startupDedupeFailure,
                                             "dedupe failure must be observable")
             try expect(recorded.contains("VACUUM") || recorded.contains("sql"),
