@@ -8,6 +8,9 @@ private func argumentValue(for flag: String, in args: [String]) -> String? {
 
 let arguments = CommandLine.arguments
 
+// 所有模式（含 CLI 探针）统一设一次进程级 AX 超时：默认无限等，目标窗口卡住时会冻住调用线程。
+AXSupport.enableGlobalMessagingTimeout()
+
 // CLI/探针模式打标记，双实例保护据此忽略它们。
 if arguments.contains(where: { $0.hasPrefix("--") }) {
     CLIMarker.markForCurrentProcess()

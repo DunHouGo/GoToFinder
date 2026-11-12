@@ -101,6 +101,16 @@ enum OverlayInteractionTests {
                        "arrow keys move the selection when candidates exist")
         }
 
+        suite.test("hidden overlay never probes AX focus for Return") {
+            // 浮层收起时 Return 本来就不归浮层，任何 AX 查询都是白等（面板卡住时会冻住主线程）。
+            try expect(!OverlayKeyPolicy.needsFocusProbe(isVisible: false, selectionUserDriven: false),
+                       "hidden overlay must not probe AX focus")
+            try expect(OverlayKeyPolicy.needsFocusProbe(isVisible: true, selectionUserDriven: false),
+                       "visible overlay without a user selection probes focus once")
+            try expect(!OverlayKeyPolicy.needsFocusProbe(isVisible: true, selectionUserDriven: true),
+                       "user-driven selection skips the probe")
+        }
+
         suite.test("click semantics: single jumps; double selects then jumps") {
             try expectEqual(OverlayClickSemantics.intent(mode: .singleJump, clickCount: 1), .jump,
                             "single jump: first click jumps")

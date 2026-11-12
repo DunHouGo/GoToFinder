@@ -529,7 +529,11 @@ final class OverlayController {
             // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
             OverlayInputClock.shared.markKey()
             // 只有“浮层确实要接管 Return”时才查 AX 焦点；否则查询本身也会拖慢跳转。
-            let focusIsTextEntry = model.selectionUserDriven ? false : AXSystemBridge().focusedField() != nil
+            // 浮层收起时 Return 不归浮层，AX 查询纯属白等（面板卡住会把主线程一起冻住）。
+            let focusIsTextEntry = OverlayKeyPolicy.needsFocusProbe(isVisible: visible,
+                                                                   selectionUserDriven: model.selectionUserDriven)
+                ? AXSystemBridge().focusedField() != nil
+                : false
             let consumed = OverlayKeyPolicy.consumesReturn(isVisible: visible, hasItems: hasItems,
                                                             selectionUserDriven: model.selectionUserDriven,
                                                             focusIsTextEntry: focusIsTextEntry)

@@ -3,6 +3,18 @@ import ApplicationServices
 import AppKit
 
 public enum AXSupport {
+    /// 单次 AX 请求最多等 0.25s。系统默认是无限等：目标窗口不响应时会把调用线程
+    /// （通常就是主线程）一起冻住，表现成整个浮层卡死。
+    public static let messagingTimeoutSeconds: Float = 0.25
+
+    /// 进程级 AX 超时。官方头文件说明：把 system-wide 元素传给
+    /// `AXUIElementSetMessagingTimeout` 即对当前进程全局生效，所以只在这里设一次，
+    /// 各调用点不要零散重复设置。
+    @discardableResult
+    public static func enableGlobalMessagingTimeout() -> AXError {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeoutSeconds)
+    }
+
     public static func copyValue(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
         var value: CFTypeRef?
         let rc = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)

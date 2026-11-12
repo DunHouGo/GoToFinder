@@ -341,40 +341,65 @@ public final class FinderDirectoryTracker {
     /// 同一窗口只挂一次：实测每 1.5s 重复挂载会在主线程耗 12ms。
     private func registerWindowNotificationsIfNeeded(_ window: AXUIElement) {
         if let registeredWindow, CFEqual(registeredWindow, window) { return }
-        registeredWindow = window
-        registerWindowNotifications(window)
-    }
-
-    private func registerWindowNotifications(_ window: AXUIElement) {
-        guard let observer else { return }
         let started = Date()
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
-        for name in Self.windowNotifications {
-            _ = AXObserverAddNotification(observer, window, name as CFString, refcon)
-        }
-        var budget = 80
-        registerTabGroupNotifications(in: window, depth: 0, budget: &budget,
-                                      observer: observer, refcon: refcon)
+        let result = registerWindowNotifications(window)
+        // 一个通知都没挂上就把窗口记为“已注册”会导致永远不再重试，必须回滚。
+        registeredWindow = result.shouldRememberWindow ? window : nil
         let elapsed = Date().timeIntervalSince(started) * 1000
+        if !result.shouldRememberWindow || result.firstFailure != nil {
+            Diagnostics.shared.log("finder tracker window notifications \(result.describe)"
+                + (result.shouldRememberWindow ? " (retry on next scan for the missing ones)"
+                                               : " (will retry on next scan)"))
+        }
         if elapsed > 2 {
             Diagnostics.shared.log(String(format: "finder tracker notification pass %.0fms (main thread)",
                                           elapsed))
         }
     }
 
+    private func registerWindowNotifications(_ window: AXUIElement) -> WindowNotificationRegistration {
+        guard let observer else {
+            return WindowNotificationRegistration(added: 0, firstFailure: nil)
+        }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        var added = 0
+        var firstFailure: AXError?
+        for name in Self.windowNotifications {
+            let rc = AXObserverAddNotification(observer, window, name as CFString, refcon)
+            if rc == .success || rc == .notificationAlreadyRegistered {
+                added += 1
+            } else if firstFailure == nil {
+                firstFailure = rc
+            }
+        }
+        var budget = 80
+        registerTabGroupNotifications(in: window, depth: 0, budget: &budget,
+                                      observer: observer, refcon: refcon,
+                                      added: &added, firstFailure: &firstFailure)
+        return WindowNotificationRegistration(added: added, firstFailure: firstFailure)
+    }
+
     private func registerTabGroupNotifications(in element: AXUIElement, depth: Int,
                                                budget: inout Int, observer: AXObserver,
-                                               refcon: UnsafeMutableRawPointer) {
+                                               refcon: UnsafeMutableRawPointer,
+                                               added: inout Int,
+                                               firstFailure: inout AXError?) {
         guard depth <= 4, budget > 0 else { return }
         budget -= 1
         let role = AXSupport.string(element, kAXRoleAttribute as String) ?? ""
         if role.contains("Tab") {
-            _ = AXObserverAddNotification(observer, element,
-                                          kAXSelectedChildrenChangedNotification as CFString, refcon)
+            let rc = AXObserverAddNotification(observer, element,
+                                               kAXSelectedChildrenChangedNotification as CFString, refcon)
+            if rc == .success || rc == .notificationAlreadyRegistered {
+                added += 1
+            } else if firstFailure == nil {
+                firstFailure = rc
+            }
         }
         for child in AXSupport.children(element) {
             registerTabGroupNotifications(in: child, depth: depth + 1, budget: &budget,
-                                         observer: observer, refcon: refcon)
+                                          observer: observer, refcon: refcon,
+                                          added: &added, firstFailure: &firstFailure)
         }
     }
 
@@ -389,6 +414,28 @@ public final class FinderDirectoryTracker {
         default:
             scheduleEvaluate(touch: false, after: Self.debounceInterval)
         }
+    }
+}
+
+/// 一次窗口通知挂载的结果。
+///
+/// 之前只要走到这里就把窗口记为“已注册”，即使一个通知都没挂上也不会再重试，
+/// Finder 窗口通知就永久失效（多标签切换/标题变化都不再触发扫描）。
+public struct WindowNotificationRegistration: Equatable, Sendable {
+    public let added: Int
+    public let firstFailure: AXError?
+
+    public init(added: Int, firstFailure: AXError?) {
+        self.added = added
+        self.firstFailure = firstFailure
+    }
+
+    /// 至少挂上一个才值得记住；全失败必须回滚，下次扫描重试。
+    public var shouldRememberWindow: Bool { added > 0 }
+
+    public var describe: String {
+        guard let firstFailure else { return "registered count=\(added)" }
+        return "registered count=\(added) firstError=\(firstFailure.rawValue)"
     }
 }
 

@@ -60,8 +60,25 @@ public final class Diagnostics: @unchecked Sendable {
     public var logFileURL: URL { fileURL }
 
     private static func timestamp() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss.SSS"
-        return f.string(from: Date())
+        format(sharedTimestampFormatter, Date())
+    }
+
+    /// 复用同一个 DateFormatter：每条日志新建一次在批量日志下是纯浪费。
+    /// DateFormatter 不是线程安全的，取值统一走锁；调用方可能在任意线程。
+    public static func timestamp(_ date: Date) -> String {
+        format(sharedTimestampFormatter, date)
+    }
+
+    private static let timestampLock = NSLock()
+    private static let sharedTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    private static func format(_ formatter: DateFormatter, _ date: Date) -> String {
+        timestampLock.lock()
+        defer { timestampLock.unlock() }
+        return formatter.string(from: date)
     }
 }

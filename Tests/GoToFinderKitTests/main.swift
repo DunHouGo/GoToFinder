@@ -82,5 +82,6 @@ QuickSearchHIGTests.register(suite("QuickSearchHIG"))
 ResultRowContentTests.register(suite("ResultRowContent"))
 SettingsConsolidationTests.register(suite("SettingsConsolidation"))
 HistoryDedupTests.register(suite("HistoryDedup"))
+HardeningTests.register(suite("Hardening"))
 
 await runAllSuites()
