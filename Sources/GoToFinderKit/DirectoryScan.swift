@@ -68,8 +68,9 @@ public enum DirectoryScan {
         let root = expandedRoot(rawRoot)
         let deadline = Date().addingTimeInterval(timeBudget)
         var stopped = false
+        // 根目录必须读完（有 500 项硬上限）：自动降档到 1 层时不能只看到半层目录。
         let rootEntries = childEntries(of: root, limit: automaticEntriesPerDirectory,
-                                       deadline: deadline, stopped: &stopped)
+                                       deadline: .distantFuture, stopped: &stopped)
         let automatic = ScanDepthPolicy.automaticDepth(rootEntryCount: rootEntries.count)
         let depth = ScanDepthPolicy.effectiveDepth(automatic: automatic, legacyCap: legacyDepthCap)
         var results: [QuickResult] = []
@@ -85,7 +86,8 @@ public enum DirectoryScan {
     }
 
     /// 单个目录最多读这么多直属项：异常目录（下载目录里塞了几万个小文件）也要立刻收手。
-    public static let automaticEntriesPerDirectory = 300
+    /// 与结果上限一致，保证大目录降档到 1 层时仍能拿全常见子目录。
+    public static let automaticEntriesPerDirectory = 500
 
     private static func childEntries(of directory: URL, limit: Int, deadline: Date,
                                      stopped: inout Bool) -> [URL] {
