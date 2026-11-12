@@ -15,7 +15,6 @@ struct SettingsView: View {
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
     @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
     @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
-    @AppStorage("quickSearchScanDepth") private var quickSearchScanDepth = 1
     @AppStorage("globalOverlayHotkey") private var globalOverlayHotkeyRaw = GlobalOverlayHotkey.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
@@ -33,6 +32,7 @@ struct SettingsView: View {
     @State private var fdaStatus: FDAStatus = .unknown
     @State private var quickHotKeyStatus = ""
     @State private var overlayHotKeyStatus = ""
+    @State private var autoScanDepthLabel = ""
     @State private var note: String?
     @State private var showClearConfirm = false
     @State private var showFavorites = false
@@ -61,6 +61,8 @@ struct SettingsView: View {
     var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
     var loadGlobalOverlayHotKeyStatus: () -> String
+    /// 只读展示当前 Finder 目录的自动扫描档位。
+    var loadAutoScanDepthLabel: () -> String
     /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
     var loadFDAStatus: () -> FDAStatus = { .unknown }
     var onSetShowInDock: (Bool) -> Void
@@ -121,6 +123,7 @@ struct SettingsView: View {
             appRows = loadAppMemory()
             refreshLoginItem()
             refreshHotKeys()
+            autoScanDepthLabel = loadAutoScanDepthLabel()
         }
         .onReceive(ticker) { _ in
             axTrusted = Permissions.accessibilityTrusted
@@ -440,16 +443,10 @@ struct SettingsView: View {
                         .accessibilityLabel(t(.typeToFilter))
                 }
                 settingsDivider
-                SettingsRow(L10n.format(.scanDepthFormat, language: language, quickSearchScanDepth),
-                            help: t(.scanDepthHelp)) {
-                    HStack(spacing: 10) {
-                        Stepper("", value: $quickSearchScanDepth, in: 1...3)
-                            .labelsHidden()
-                            .controlSize(.small)
-                        Button(t(.exclusionsButton)) { showExclusions = true }
-                            .controlSize(.small)
-                            .help(t(.exclusionsHelp))
-                    }
+                SettingsRow(autoScanDepthLabel, help: t(.scanDepthAutoHelp)) {
+                    Button(t(.exclusionsButton)) { showExclusions = true }
+                        .controlSize(.small)
+                        .help(t(.exclusionsHelp))
                 }
             }
             Spacer(minLength: 0)

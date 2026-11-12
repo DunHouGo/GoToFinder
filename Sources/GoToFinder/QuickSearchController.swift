@@ -285,7 +285,8 @@ final class QuickSearchController {
 
         let finder = (try? store.finderDirectory()) ?? nil
         if let finderPath = finder?.path {
-            scheduleScan(root: finderPath, depth: settings.quickSearchScanDepth, exclusions: exclusions)
+            scheduleScan(root: finderPath, legacyDepthCap: settings.legacyScanDepthCap,
+                         exclusions: exclusions)
         }
         scheduleApplicationScan()
         let elapsed = (Date().timeIntervalSinceReferenceDate - started) * 1000
@@ -347,16 +348,19 @@ final class QuickSearchController {
         return QuickSearch.merge(groups, query: "", exclusions: exclusions)
     }
 
-    private func scheduleScan(root: String, depth: Int, exclusions: ExclusionRules) {
+    private func scheduleScan(root: String, legacyDepthCap: Int?, exclusions: ExclusionRules) {
         scanTask?.cancel()
         model.beginScan()
         scanTask = Task { [weak self] in
-            let scanned = await Task.detached(priority: .userInitiated) {
-                DirectoryScan.scan(root: root, depth: depth, exclusions: exclusions)
+            let outcome = await Task.detached(priority: .userInitiated) {
+                DirectoryScan.scanAutomatic(root: root, exclusions: exclusions,
+                                            legacyDepthCap: legacyDepthCap)
             }.value
             guard !Task.isCancelled else { return }
-            self?.model.finishScan(scanned)
-            Diagnostics.shared.log("quick search scan root=\(root) depth=\(depth) found=\(scanned.count)")
+            self?.model.finishScan(outcome.results)
+            Diagnostics.shared.log("quick search scan root=\(root) depth=\(outcome.depth) "
+                + "rootEntries=\(outcome.rootEntryCount) truncated=\(outcome.truncated) "
+                + "found=\(outcome.results.count)")
         }
     }
 

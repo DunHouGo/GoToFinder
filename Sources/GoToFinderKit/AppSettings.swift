@@ -155,13 +155,12 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue.rawValue, forKey: "globalOverlayHotkey") }
     }
 
-    /// Finder 当前目录的扫描深度：1–3，默认只扫一级，避免深扫拖慢输入。
-    public var quickSearchScanDepth: Int {
-        get {
-            guard let value = defaults.object(forKey: "quickSearchScanDepth") as? Int else { return 1 }
-            return min(max(value, 1), 3)
-        }
-        nonmutating set { defaults.set(min(max(newValue, 1), 3), forKey: "quickSearchScanDepth") }
+    /// Finder 目录的扫描深度已改为自动（见 `ScanDepthPolicy`）。
+    /// 旧版用户手工调过的值保留为上限，避免升级后扫描突然变深；脏值一律视为未设置。
+    public var legacyScanDepthCap: Int? {
+        guard let raw = defaults.object(forKey: "quickSearchScanDepth"),
+              let value = raw as? Int else { return nil }
+        return min(max(value, 1), 3)
     }
 
     /// 是否常驻 Dock。默认关闭；开启后 activationPolicy 变为 `.regular`，

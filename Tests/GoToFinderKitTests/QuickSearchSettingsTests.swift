@@ -22,16 +22,16 @@ enum QuickSearchSettingsTests {
             try expect(settings.typeToFilterPanel, "Type-to-filter 默认开启")
             try expectEqual(settings.quickSearchHotkey, .optionSpace, "默认热键 ⌥Space")
             try expect(!settings.quickSearchInvocation.usesDoubleControl, "双击 Ctrl 默认关闭")
-            try expectEqual(settings.quickSearchScanDepth, 1, "Finder 深扫默认一级")
+            try expectNil(settings.legacyScanDepthCap, "没有旧设置时扫描深度完全自动")
         }
 
-        suite.test("scan depth is clamped to one through three") {
+        suite.test("legacy scan depth is clamped to one through three") {
             let defaults = UserDefaults(suiteName: "QuickSearchDepth-\(UUID().uuidString)")!
             let settings = AppSettings(defaults: defaults)
-            settings.quickSearchScanDepth = 0
-            try expectEqual(settings.quickSearchScanDepth, 1, "下限 1")
-            settings.quickSearchScanDepth = 9
-            try expectEqual(settings.quickSearchScanDepth, 3, "上限 3")
+            defaults.set(0, forKey: "quickSearchScanDepth")
+            try expectEqual(settings.legacyScanDepthCap, 1, "下限 1")
+            defaults.set(9, forKey: "quickSearchScanDepth")
+            try expectEqual(settings.legacyScanDepthCap, 3, "上限 3")
             settings.quickSearchHotkey = .commandShiftSpace
             try expectEqual(settings.quickSearchHotkey, .commandShiftSpace, "热键持久化")
         }

@@ -72,7 +72,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case quickSearchInvocation, quickSearchInvocationHelp
     case invocationHotkey, invocationDoubleControl, invocationBoth
     case advancedOptions
-    case scanDepthFormat, scanDepthHelp
+    case scanDepthAutoFormat, scanDepthAutoHelp, scanDepthAutoUnknown
     case exclusionsButton, exclusionsHelp
     case hotkeyQuickLabel, hotkeyOverlayLabel, hotkeyStatusFormat
     case hotkeyRegistered, hotkeyRegisterFailedFormat
@@ -281,8 +281,9 @@ public enum L10n {
         case .invocationDoubleControl: return "仅双击 Ctrl"
         case .invocationBoth: return "热键 + 双击 Ctrl"
         case .advancedOptions: return "高级"
-        case .scanDepthFormat: return "Finder 扫描深度 %d 层"
-        case .scanDepthHelp: return "只扫当前目录 1–3 层；扫描时仍可输入与 ↑↓。"
+        case .scanDepthAutoFormat: return "Finder 扫描深度：自动（当前 %d 层）"
+        case .scanDepthAutoHelp: return "按当前目录规模自动选 1–3 层；旧的手工深度只作为上限。"
+        case .scanDepthAutoUnknown: return "Finder 扫描深度：自动（暂无 Finder 目录）"
         case .exclusionsButton: return "排除目录与后缀…"
         case .exclusionsHelp: return "命中后整棵子树不参与搜索；后缀只对文件生效。"
         case .hotkeyQuickLabel: return "快速搜索"
@@ -567,8 +568,9 @@ public enum L10n {
         case .invocationDoubleControl: return "Double-Control only"
         case .invocationBoth: return "Hotkey + Double-Control"
         case .advancedOptions: return "Advanced"
-        case .scanDepthFormat: return "Finder scan depth %d"
-        case .scanDepthHelp: return "Scans 1–3 levels; typing and ↑↓ stay responsive while scanning."
+        case .scanDepthAutoFormat: return "Finder scan depth: auto (%d now)"
+        case .scanDepthAutoHelp: return "Depth 1–3 follows the current folder size; legacy manual depth only caps it."
+        case .scanDepthAutoUnknown: return "Finder scan depth: auto (no Finder folder yet)"
         case .exclusionsButton: return "Excluded folders & extensions…"
         case .exclusionsHelp: return "A match excludes the whole subtree; extensions apply to files only."
         case .hotkeyQuickLabel: return "Quick search"

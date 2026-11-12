@@ -28,7 +28,7 @@
 | `quickSearchInvocation` | `hotkey`（`hotkey` / `doubleControl` / `both`） | 行为 · 搜索 · 唤起方式 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L155)（双击回调）、[#L207](../Sources/GoToFinder/AppCoordinator.swift#L207)（热键注册） | 双击实时读取；改热键立即注册/注销 | `SettingsConsolidationTests` 7 条（默认、旧值 true→both、幂等迁移、脏值回退）；`SettingsChangePlanTests` |
 | `quickSearchDoubleControl`（旧键） | 已废弃 | 无 UI（迁移后删除） | [AppSettings.swift](../Sources/GoToFinderKit/AppSettings.swift)（仅迁移读取） | 启动时一次性迁移 | `SettingsConsolidationTests`（"legacy migration is idempotent and removes the old key"） |
 | `globalOverlayHotkey` | `optionG`（⌥G） | 行为 · 搜索 · 无面板浮层快捷键 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L220) | **立即** `unregister` + 重新注册 | `HotkeyRegistrationTests`；`GlobalOverlayTests` |
-| `quickSearchScanDepth` | `1`（钳制 1–3） | 行为 · 搜索 · Finder 扫描深度 | [QuickSearchController.swift](../Sources/GoToFinder/QuickSearchController.swift#L288) | 下次快速搜索 | `QuickSearchSettingsTests`（"scan depth is clamped to one through three"） |
+| `quickSearchScanDepth` | 旧值钳制 1–3，仅作为自动档上限 | 行为 · 搜索 · Finder 扫描深度（设置页只读展示当前自动档位） | [DirectoryScan.swift](../Sources/GoToFinderKit/DirectoryScan.swift#L1) | 下次快速搜索 | `ScanDepthPolicyTests`（阈值、旧值上限、时间预算） |
 | `showInDock` | `false` | 通用 · 在 Dock 中显示 | [AppDelegate.swift](../Sources/GoToFinder/AppDelegate.swift#L37)、[#L159](../Sources/GoToFinder/AppDelegate.swift#L159)（`applyActivationPolicy`）、[#L550](../Sources/GoToFinder/AppDelegate.swift#L550) | **立即** 切换 `activationPolicy` | `Phase2SettingsTests`（"show in dock defaults off, persists, and maps to the right activation policy"）；日志 `activation policy=regular showInDock=true` |
 | `showFinderSidebar` | `true` | 行为 · 跳转 · 显示 Finder 侧边栏收藏 | [AppCoordinator.swift](../Sources/GoToFinder/AppCoordinator.swift#L363) | **立即**刷新当前面板候选 | `FinderSidebarImportTests`；`SettingsChangePlanTests`（"candidate-affecting keys refresh the open panel"） |
 | `diagnosticsEnabled` | `true` | 诊断 · **高级（折叠）** · 写入诊断日志 | [Diagnostics.swift](../Sources/GoToFinderKit/Diagnostics.swift#L15)（`isEnabled` 闭包） | 每条日志写入时 | `Phase2SettingsTests`（"disabled diagnostics writes nothing, enabled writes one line"） |
@@ -96,7 +96,7 @@
 | `quickSearchHotkey` | 快速搜索唤起热键 | 保留 | 与系统快捷键冲突时用户必须能改 | 行为 · 搜索 |
 | `quickSearchDoubleControl` | 连按两次 Ctrl 唤起 | 合并 | 与热键是同一件事的第二种入口；已合并为 `quickSearchInvocation` 单选，旧值 true 迁移为"两者" | 行为 · 搜索（无独立开关） |
 | `globalOverlayHotkey` | 无面板时的全局浮层热键 | 保留 | 同上，冲突时需要可改 | 行为 · 搜索 |
-| `quickSearchScanDepth` | Finder 目录扫描深度 1–3 | 保留 | 速度/覆盖的取舍因机器而异 | 行为 · 搜索 |
+| `quickSearchScanDepth` | 兼容键：只作为自动档上限，不再可调 | 保留 | 手工调浅过的用户升级后不能突然被深扫 | 行为 · 搜索 |
 | 排除目录 / 后缀 | 哪些结果不出现在快速搜索 | 保留 | 用户环境差异大，必须可配 | 行为 · 搜索（子页） |
 | `showFinderSidebar` | 浮层里是否显示 Finder 侧边栏收藏组 | 保留（归位） | 是"结果来源"而不是"应用存在形态"，原在通用页不当 | 行为 · 跳转 |
 | `showInDock` | 是否常驻 Dock | 保留 | 第三方菜单栏工具会折叠图标，必须有逃生口 | 通用 |
@@ -146,7 +146,6 @@ tab 数量仍为 5（通用 / 行为 / 记忆 / 权限 / 诊断），"行为"内
 
 | 项 | 建议 | 没动的原因 |
 |---|---|---|
-| `quickSearchScanDepth` | 改为自动（按当前目录规模决定层数） | 没有真机耗时分布数据；自动调浅会让深层结果消失，属可感知行为变化 |
 | `diagnosticsEnabled` 的默认值 | 默认改为关 | 默认开启便于首次排障；改默认值会让现有用户的排障习惯失效，且日志量很小 |
 | `globalOverlayHotkey` | 与 `quickSearchHotkey` 合并为"热键组" | 两者服务不同界面（浮层 vs 快速搜索），合并会牺牲独立改键能力，收益不明确 |
 | `hasCompletedOnboarding` | 保持无 UI | 内部状态，删了会重复引导 |

@@ -495,6 +495,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: - Windows
 
+    /// 设置页只读展示自动扫描档位；只数一次根目录，不预扫子树。
+    private func autoScanDepthLabel() -> String {
+        guard let store, let finder = (try? store.finderDirectory()) ?? nil else {
+            return L10n.t(.scanDepthAutoUnknown)
+        }
+        let count = (try? FileManager.default.contentsOfDirectory(atPath: finder.path).count) ?? 0
+        let automatic = ScanDepthPolicy.automaticDepth(rootEntryCount: count)
+        let depth = ScanDepthPolicy.effectiveDepth(automatic: automatic,
+                                                   legacyCap: AppSettings().legacyScanDepthCap)
+        return L10n.format(.scanDepthAutoFormat, depth)
+    }
+
     @objc private func openSettings() {
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
@@ -540,6 +552,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             },
             loadGlobalOverlayHotKeyStatus: { [weak self] in
                 self?.coordinator?.globalOverlayHotKeyStatusText() ?? ""
+            },
+            loadAutoScanDepthLabel: { [weak self] in
+                self?.autoScanDepthLabel() ?? L10n.t(.scanDepthAutoUnknown)
             },
             loadFDAStatus: { [weak self] in self?.coordinator?.fdaStatus ?? .unknown },
             onSetShowInDock: { [weak self] enabled in
