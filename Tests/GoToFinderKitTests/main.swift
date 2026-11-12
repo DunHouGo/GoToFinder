@@ -85,5 +85,6 @@ HistoryDedupTests.register(suite("HistoryDedup"))
 HardeningTests.register(suite("Hardening"))
 SerialTaskQueueTests.register(suite("SerialTaskQueue"))
 PersistenceTests.register(suite("Persistence"))
+registerPanelDirectoryChipTests()
 
 await runAllSuites()

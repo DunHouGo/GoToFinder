@@ -31,6 +31,8 @@ final class AppCoordinator {
     private let jumpGate = JumpRequestGate()
     /// 撤销、自动、手动三个跳转入口共用：任意时刻只有一个 jump 在写表单/发 Return。
     private let jumpQueue = SerialTaskQueue()
+    /// 浮层“当前目录”chip：显示路径只给兜底值，AX 读取在后台完成并按代际回写。
+    private var panelDirectoryChip = PanelDirectoryChipState()
     /// 运行时权限检测（AX / PostEvent 被撤销后不重启也能降级）。
     private var permissionWatchTask: Task<Void, Never>?
     /// Finder 侧边栏收藏（sfl4）。读不到时为空 + 设置页给出 FDA 状态，分组静默隐藏。
@@ -140,13 +142,13 @@ final class AppCoordinator {
                     + "\(self.session.active?.rawValue ?? "-")")
                 return
             }
-            self.overlay.hide(reason: "panel closed pid=\(pid)")
+            self.hideOverlay(reason: "panel closed pid=\(pid)")
         }
         monitor.start()
         zOrderMonitor.onHide = { [weak self] reason in
             guard let self else { return }
             self.zOrderMonitor.stop()
-            self.overlay.hide(reason: "panel session ended: \(reason.text)")
+            self.hideOverlay(reason: "panel session ended: \(reason.text)")
         }
         overlay.prewarm()
         overlay.onQuickSearch = { [weak self] in
@@ -248,7 +250,7 @@ final class AppCoordinator {
                     percent: settings.overlaySurfaceOpacityPercent)
             case .applyClickMode:
                 if settings.overlayClickMode == .off {
-                    overlay.hide(reason: "settings: click mode off")
+                    hideOverlay(reason: "settings: click mode off")
                 }
             case .applyDockPolicy:
                 // 由 AppDelegate 的 onSetShowInDock 立即切换 activationPolicy。
@@ -446,13 +448,13 @@ final class AppCoordinator {
         case .replace:
             // 面板切换：旧浮层立即销毁，避免残留；旧面板的在途跳转一并作废。
             jumpGate.invalidateAll()
-            overlay.hide(reason: "replaced by panel pid=\(panel.pid) kind=\(panel.kind.rawValue)")
+            hideOverlay(reason: "replaced by panel pid=\(panel.pid) kind=\(panel.kind.rawValue)")
         case .show:
             break
         }
         // 面板优先：无面板浮层不能“黏”在新的文件面板上。
         if session.beginPanel() == .global {
-            overlay.hide(reason: "global overlay dismissed by panel pid=\(panel.pid)")
+            hideOverlay(reason: "global overlay dismissed by panel pid=\(panel.pid)")
         }
         present(panel)
         zOrderMonitor.start(panel: panel)
@@ -466,7 +468,7 @@ final class AppCoordinator {
                                           overlayMode: mode, sessionActive: session.active) {
         case .close:
             session.end(.global)
-            overlay.hide(reason: "global overlay toggled off")
+            hideOverlay(reason: "global overlay toggled off")
             return
         case .ignored:
             Diagnostics.shared.log("global overlay ignored: overlay visible mode=\(mode?.rawValue ?? "-") "
@@ -484,6 +486,8 @@ final class AppCoordinator {
         }
         let context = frontmostContext()
         let items = globalItems(bundleID: context.bundleID)
+        // 无面板浮层没有“当前面板目录”，作废在途的面板目录读取，避免写进别的会话。
+        panelDirectoryChip.invalidate()
         overlay.showGlobal(appName: context.name, items: items)
     }
 
@@ -518,7 +522,7 @@ final class AppCoordinator {
     /// 无面板浮层的执行动作：在 Finder 中打开目录并关闭浮层。不自动串接之后弹出的面板。
     private func openInFinder(_ item: FolderSuggestion) {
         session.end(.global)
-        overlay.hide(reason: "global overlay open in Finder path=\(item.path)")
+        hideOverlay(reason: "global overlay open in Finder path=\(item.path)")
         let opened = NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
         Diagnostics.shared.log("global overlay open Finder path=\(item.path) ok=\(opened)")
     }
@@ -532,14 +536,17 @@ final class AppCoordinator {
 
         let clickMode = isBenchmark ? OverlayClickMode.singleJump : settings.overlayClickMode
         let overlayEnabled = clickMode != .off
-        // 横栏第一个 chip 是“面板当前目录”：读面板自己的目录，读不到才退回 Finder 上次目录。
-        overlay.model.currentFolderPath = PanelPathReader.currentDirectory(
-            for: panel, fallback: (try? store.finderDirectory())?.path)
+        // 横栏第一个 chip 是“面板当前目录”。AX 读取要 200ms+，绝不能挡在浮层显示前：
+        // 先用兜底值立刻显示，后台读完再按代际回写。
+        let (directoryToken, initialDirectory) = panelDirectoryChip.beginDisplay(
+            fallback: (try? store.finderDirectory())?.path)
+        overlay.model.currentFolderPath = initialDirectory
         // 先亮 loading 态，再读候选：空面板不会看起来像卡住。
         if overlayEnabled {
             overlay.show(panelInfo: panel, items: [], isLoading: true,
                          reason: "panel appeared pid=\(panel.pid) kind=\(panel.kind.rawValue)",
                          trace: latency)
+            startPanelDirectoryRead(panel, token: directoryToken)
         }
         let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
                                                              exclusions: ExclusionStore().rules,
@@ -912,11 +919,36 @@ final class AppCoordinator {
         LatencyMetrics.shared.record(totalMs: trace.totalMs, summary: summary)
     }
 
+    /// 面板目录的 AX 读取一律在后台：浮层已经显示，读完再按代际回写 chip。
+    /// 期间换了面板、换了目录或浮层已关闭，令牌失效，结果直接丢弃。
+    private func startPanelDirectoryRead(_ panel: PanelInfo, token: Int) {
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let resolved = PanelPathReader.currentDirectory(for: panel)?.path
+            await MainActor.run {
+                guard let self, self.overlay.isVisible,
+                      self.panelDirectoryChip.complete(token: token, resolved: resolved) else {
+                    return
+                }
+                self.overlay.model.currentFolderPath = self.panelDirectoryChip.displayed
+                Diagnostics.shared.log("overlay current dir=\(self.panelDirectoryChip.displayed ?? "-")")
+            }
+        }
+    }
+
+    /// 关闭浮层时一并作废在途的面板目录读取。
+    private func hideOverlay(reason: String) {
+        panelDirectoryChip.invalidate()
+        overlay.hide(reason: reason)
+    }
+
     private func refreshItems(for panel: PanelInfo) {
         reloadFinderSidebarIfNeeded()
         // 跳转/刷新后同样以面板真实目录为准，避免 chip 与“按当前目录搜索文件”用到旧目录。
-        overlay.model.currentFolderPath = PanelPathReader.currentDirectory(
-            for: panel, fallback: (try? store.finderDirectory())?.path)
+        // 读取同样放到后台：刷新发生在已显示的浮层上，旧读取由代际令牌作废。
+        let directoryToken = panelDirectoryChip.beginRefresh(
+            fallback: (try? store.finderDirectory())?.path)
+        overlay.model.currentFolderPath = panelDirectoryChip.displayed
+        startPanelDirectoryRead(panel, token: directoryToken)
         let items = withFinderSidebar((try? store.suggestions(for: panel.bundleID,
                                                               exclusions: ExclusionStore().rules)) ?? [])
         overlay.setItems(items)
