@@ -3,49 +3,33 @@ import GoToFinderKit
 
 enum JumpVerificationTests {
     static func register(_ suite: TestSuite) {
-        let savePanel = PanelInfo(pid: 4242, bundleID: "com.example.testapp", appName: "TestApp",
-                                  kind: .save,
-                                  frame: CGRect(x: 0, y: 0, width: 430, height: 197),
-                                  identifier: "save-panel", title: "")
-
         suite.test("exact panelDirAfter wins") {
-            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panel: savePanel,
-                                                    panelDirAfter: "/Users/Shared/B", saveWhere: "A",
-                                                    formReadbackVerified: false)
+            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B",
+                                                    panelDirAfter: "/Users/Shared/B")
             try expectEqual(outcome, .verified, "panel dir match is authoritative")
+            try expect(outcome.passed, "verified must pass")
         }
 
-        suite.test("save label without verified readback is not success") {
-            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panel: savePanel,
-                                                    panelDirAfter: nil, saveWhere: "B",
-                                                    formReadbackVerified: false)
-            try expectEqual(outcome, .failed, "label alone must not pass")
-        }
-
-        suite.test("save label plus verified form readback passes as label evidence") {
-            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panel: savePanel,
-                                                    panelDirAfter: nil, saveWhere: "B",
-                                                    formReadbackVerified: true)
-            try expectEqual(outcome, .verifiedBySaveLabel, "label + readback is acceptable")
-            try expect(outcome.passed, "label evidence still counts as pass")
-        }
-
-        suite.test("unreadable panel dir on open panel fails even with a label") {
-            let openPanel = PanelInfo(pid: 4242, bundleID: "com.example.testapp", appName: "TestApp",
-                                      kind: .open,
-                                      frame: CGRect(x: 0, y: 0, width: 430, height: 197),
-                                      identifier: "open-panel", title: "")
-            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panel: openPanel,
-                                                    panelDirAfter: nil, saveWhere: "B",
-                                                    formReadbackVerified: true)
-            try expectEqual(outcome, .failed, "label fallback only applies to save panels")
+        suite.test("unreadable panel dir is unverified, never a pass") {
+            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panelDirAfter: nil)
+            try expectEqual(outcome, .unverified, "no directory readback means unverified")
+            try expect(!outcome.passed, "unverified must not pass")
+            try expectEqual(outcome.evidence, "panelDirAfterUnreadable", "evidence must name the gap")
         }
 
         suite.test("wrong panel dir fails") {
-            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B", panel: savePanel,
-                                                    panelDirAfter: "/Users/Shared/A", saveWhere: "B",
-                                                    formReadbackVerified: true)
+            let outcome = JumpVerification.evaluate(target: "/Users/Shared/B",
+                                                    panelDirAfter: "/Users/Shared/A")
             try expectEqual(outcome, .failed, "panel dir mismatch must fail")
+            try expect(!outcome.passed, "mismatch must not pass")
+        }
+
+        suite.test("same folder name in another directory is a mismatch") {
+            // 红线：/A/Projects 与 /B/Projects 同名不同目录，必须判失败。
+            let outcome = JumpVerification.evaluate(target: "/A/Projects",
+                                                    panelDirAfter: "/B/Projects")
+            try expectEqual(outcome, .failed, "same basename must not stand in for the same directory")
+            try expect(!outcome.passed, "same basename must not pass")
         }
     }
 }

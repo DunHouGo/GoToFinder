@@ -163,15 +163,11 @@ public enum AutoJumpVerifier {
 
         switch result {
         case .success:
-            _ = try? store.record(JumpRecord(path: jumpPath, bundleID: panel.bundleID,
-                                             appName: panel.appName, source: .dialogOpen))
             let after = PanelPathReader.currentDirectory(for: panel)
             let saveWhere = PanelPathReader.directoryLabel(for: panel)
-            // 成功路径本身已要求表单写入的值回读等于目标；Save 面板再用位置显示名作为第二证据，
-            // 不允许出现“只看 saveWhere 标签”就判通过。
+            // 红线：只认面板真实目录；Save 面板的位置显示名仅用于诊断。
             let verification = JumpVerification.evaluate(
-                target: jumpPath, panel: panel, panelDirAfter: after?.path,
-                saveWhere: saveWhere, formReadbackVerified: true)
+                target: jumpPath, panelDirAfter: after?.path)
             let match = verification.passed
             // 行首带 `t=+Nms` 时间戳，不能用 hasPrefix 过滤，否则证据永远是 “<no write attempt>”。
             let writes = lines.filter {
@@ -193,6 +189,8 @@ public enum AutoJumpVerifier {
                 cleanup(monitor: monitor, tracker: tracker, pid: targetPID)
                 return 4
             }
+            _ = try? store.record(JumpRecord(path: jumpPath, bundleID: panel.bundleID,
+                                             appName: panel.appName, source: .dialogOpen))
             emit("[9] memory: visits+app_memory appended app=\(panel.bundleID) path=\(jumpPath)")
             emit("[10] RESULT: PASS 自动跳转链路完成")
         case .failure(let error):

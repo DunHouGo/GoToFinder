@@ -659,6 +659,23 @@ final class AppCoordinator {
             }
             switch result {
             case .success:
+                // 红线：先复核面板真实目录，未通过不得写历史、不得显示成功。
+                let after = PanelPathReader.currentDirectory(for: live)
+                let label = PanelPathReader.directoryLabel(for: live)
+                let verification = JumpVerification.evaluate(target: target, panelDirAfter: after?.path)
+                Diagnostics.shared.log("auto jump verify target=\(target) "
+                    + "panelDir=\(after?.path ?? "<unreadable>") "
+                    + "saveWhere=\(label ?? "-") evidence=\(verification.evidence)")
+                guard verification.passed else {
+                    let detail = "panelDir after=\"\(after?.path ?? "<unreadable>")\" "
+                        + "evidence=\(verification.evidence)"
+                    Diagnostics.shared.error("auto jump unverified: \(detail)")
+                    self.overlay.showFailure(
+                        message: JumpFailure.jumpNotConfirmed(detail: detail).errorDescription
+                            ?? L10n.t(.overlayFailureAuto),
+                        path: target, retryable: true)
+                    return
+                }
                 do {
                     _ = try self.store.record(JumpRecord(path: target, bundleID: live.bundleID,
                                                         appName: live.appName, source: .dialogOpen))
@@ -667,13 +684,6 @@ final class AppCoordinator {
                 } catch {
                     Diagnostics.shared.error("memory: auto jump write failed path=\(target): \(error.localizedDescription)")
                 }
-                let after = PanelPathReader.currentDirectory(for: live)
-                let label = PanelPathReader.directoryLabel(for: live)
-                let match = after.map { PathKey.normalize($0.path) == PathKey.normalize(target) }
-                    ?? (live.kind == .save && label == (target as NSString).lastPathComponent)
-                Diagnostics.shared.log("auto jump verify target=\(target) "
-                    + "panelDir=\(after?.path ?? "<unreadable>") "
-                    + "saveWhere=\(label ?? "-") match=\(match)")
                 self.refreshItems(for: live)
                 let displayName = (target as NSString).lastPathComponent
                 if let previous = panelDirectoryPath {
@@ -787,6 +797,21 @@ final class AppCoordinator {
             }
             switch result {
             case .success:
+                // 红线：只有面板真实目录复核到目标才算成功；否则不写历史、不显示绿色成功。
+                let after = PanelPathReader.currentDirectory(for: live)?.path
+                let verification = JumpVerification.evaluate(target: item.path, panelDirAfter: after)
+                guard verification.passed else {
+                    let detail = "panelDir after=\"\(after ?? "<unreadable>")\" "
+                        + "evidence=\(verification.evidence)"
+                    Diagnostics.shared.error("jump unverified \(live.bundleID) -> \(item.path) \(detail)")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(item.path, forType: .string)
+                    self.overlay.showFailure(
+                        message: JumpFailure.jumpNotConfirmed(detail: detail).errorDescription
+                            ?? L10n.t(.overlayFailureJump),
+                        path: item.path, retryable: true)
+                    return
+                }
                 do {
                     _ = try self.store.record(JumpRecord(path: item.path, bundleID: live.bundleID,
                                                         appName: live.appName,
@@ -799,7 +824,6 @@ final class AppCoordinator {
                 }
                 self.refreshItems(for: live)
                 let completionStatus = await completion?(live)
-                let after = PanelPathReader.currentDirectory(for: live)?.path
                 self.overlay.showStatus(completionStatus ?? L10n.format(.overlayStatusJumpedFormat, item.displayName),
                                         isError: false)
                 Diagnostics.shared.log("jump verified \(live.bundleID) -> \(item.path) "

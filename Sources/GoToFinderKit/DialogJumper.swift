@@ -518,10 +518,10 @@ public final class DialogJumper {
 
     /// Return 之后以“面板真实目录”为准判定成败，并给表单残留补一次终止动作。
     /// 只有「panelDir == target 且表单已关闭」才算成功；表单残留一律判失败，避免假成功。
+    /// Save 面板的位置显示名只写日志，不参与判定：同名不能证明同目录。
     private func confirmNavigation(path: String, panel: PanelInfo, field: AXFieldSnapshot,
                                    directoryBefore: String?,
                                    isAborted: @Sendable () -> Bool) async -> Result<Void, JumpFailure> {
-        let targetBase = (path as NSString).lastPathComponent
         let afterReturn = panelDirectory(panel)
         let labelAfterReturn = panelDirectoryLabel(panel)
         log("panelDir before=\"\(directoryBefore ?? "<unreadable>")\" "
@@ -539,15 +539,15 @@ public final class DialogJumper {
             lastDir = directory
             lastLabel = label
             lastForm = form
-            let matches = directory.map { PathKey.normalize($0) == PathKey.normalize(path) } ?? false
-            // Save 面板拿不到完整路径，只能拿“位置”显示名；同名即认为目录已切换。
-            let labelMatches = panel.kind == .save && label != nil && label == targetBase
+            // 红线：只认面板真实目录。Save 面板的位置显示名只写进日志，不参与判定。
+            let verification = JumpVerification.evaluate(target: path, panelDirAfter: directory)
             // 逐字打印参与比较的两个值，不再用省略号，便于核对 B/A 不会看错。
             log("verify[\(poll)] compare target=\"\(path)\" "
                 + "panelDirBefore=\"\(directoryBefore ?? "<unreadable>")\" "
-                + "panelDirAfter=\"\(directory ?? "<unreadable>")\" equal=\(matches) "
-                + "saveWhere=\"\(label ?? "-")\" labelEqual=\(labelMatches) form=\(form)")
-            guard matches || labelMatches else { continue }
+                + "panelDirAfter=\"\(directory ?? "<unreadable>")\" "
+                + "evidence=\(verification.evidence) "
+                + "saveWhere=\"\(label ?? "-")\" form=\(form)")
+            guard verification.passed else { continue }
 
             if form {
                 // 导航成功但表单未关：补一次终止动作。不要用 Esc，否则可能把目录退回去。
@@ -565,10 +565,9 @@ public final class DialogJumper {
                 log("form after terminate=\(stillForm) panelDir=\"\(dirAfterTerminate ?? "<unreadable>")\" "
                     + "saveWhere=\"\(labelAfterTerminate ?? "-")\"")
                 // 终止动作不能把目录退回去；若退回，继续轮询而不是报成功。
-                let stillMatches = dirAfterTerminate.map {
-                    PathKey.normalize($0) == PathKey.normalize(path)
-                } ?? (panel.kind == .save && labelAfterTerminate == targetBase)
-                guard stillMatches else {
+                let afterTerminate = JumpVerification.evaluate(target: path,
+                                                               panelDirAfter: dirAfterTerminate)
+                guard afterTerminate.passed else {
                     log("terminate moved panelDir away from target -> keep polling")
                     continue
                 }
@@ -579,14 +578,8 @@ public final class DialogJumper {
                     return .failure(.jumpNotConfirmed(detail: detail))
                 }
             }
-            if matches {
-                let after = panelDirectory(panel) ?? "<unreadable>"
-                log("jump confirmed target=\"\(path)\" panelDir=\"\(after)\" form=\(formPresent(panel))")
-            } else {
-                let label = panelDirectoryLabel(panel) ?? "<unreadable>"
-                log("jump confirmed via saveWhere target=\"\(path)\" "
-                    + "targetBase=\"\(targetBase)\" saveWhere=\"\(label)\" form=\(formPresent(panel))")
-            }
+            let after = panelDirectory(panel) ?? "<unreadable>"
+            log("jump confirmed target=\"\(path)\" panelDir=\"\(after)\" form=\(formPresent(panel))")
             return .success(())
         }
         let detail = "panelDir=\"\(lastDir ?? "<unreadable>")\" saveWhere=\"\(lastLabel ?? "-")\" "

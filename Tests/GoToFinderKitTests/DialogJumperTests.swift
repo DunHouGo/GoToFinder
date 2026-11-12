@@ -363,7 +363,7 @@ enum DialogJumperTests {
             try expect(lines.last?.contains("jump not confirmed") == true, "no success line")
         }
 
-        suite.test("save panel confirms via where label when full path is unreadable") {
+        suite.test("save panel with only a matching where label is unverified, not success") {
             var lines: [String] = []
             let ax = FakeAXBridge()
             let poster = FakePoster()
@@ -373,18 +373,38 @@ enum DialogJumperTests {
                                       identifier: "save-panel", title: "")
             let jumper = makeJumper(ax, poster,
                                     panelDirectory: { _ in nil },
-                                    panelDirectoryLabel: { _ in "B" },
+                                    panelDirectoryLabel: { _ in "Projects" },
                                     formPresent: { _ in false },
                                     trace: { lines.append($0) })
-            let result = await jumper.jump(to: "/Users/dunhou/gtf-verify/B", panel: savePanel)
-            guard case .success = result else {
-                throw failure("expected save-panel label confirmation, got \(result)")
+            // 位置显示名只是目录的最后一段：同名不能证明同目录，必须判未验证。
+            let result = await jumper.jump(to: "/B/Projects", panel: savePanel)
+            guard case .failure(.jumpNotConfirmed(let detail)) = result else {
+                throw failure("label-only save panel must not pass, got \(result)")
             }
-            let confirmLine = lines.first { $0.contains("jump confirmed via saveWhere") }
-            try expect(confirmLine?.contains("saveWhere=\"B\"") == true,
-                       "confirmation must print the where label: \(confirmLine ?? "-")")
-            try expect(confirmLine?.contains("targetBase=\"B\"") == true,
-                       "confirmation must print the compared basename")
+            try expect(detail.contains("saveWhere=\"Projects\""),
+                       "detail must still carry the where label for diagnosis: \(detail)")
+            try expect(!lines.contains { $0.contains("jump confirmed") },
+                       "must not log a confirmation: \(lines.filter { $0.contains("confirmed") })")
+        }
+
+        suite.test("same folder name in another directory never passes the red line") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            // Save 面板能读到目录但目录不对，位置显示名恰好与目标同名：旧的 label 通道会误报成功。
+            let savePanel = PanelInfo(pid: 4242, bundleID: "com.example.testapp", appName: "TestApp",
+                                      kind: .save,
+                                      frame: CGRect(x: 100, y: 100, width: 430, height: 197),
+                                      identifier: "save-panel", title: "")
+            let result = await makeJumper(ax, poster,
+                                          panelDirectory: { _ in "/A/Projects" },
+                                          panelDirectoryLabel: { _ in "Projects" },
+                                          formPresent: { _ in false })
+                .jump(to: "/B/Projects", panel: savePanel)
+            guard case .failure(.jumpNotConfirmed(let detail)) = result else {
+                throw failure("same basename in a different directory must fail, got \(result)")
+            }
+            try expect(detail.contains("/A/Projects"),
+                       "detail must show the real panel directory: \(detail)")
         }
 
         suite.test("save panel label mismatch is a failure") {
