@@ -20,6 +20,17 @@ public enum PanelSearchSync {
 
     /// 浮层隐藏 / Esc 关闭时必须清空，否则面板会永远停在过滤状态。
     public static let onHideWrite: String? = ""
+
+    /// 文本类控件：只有这些角色才可能“接手”用户输入。
+    public static let textEntryRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox"]
+
+    /// 面板里另一个文本框（新建文件夹的命名框、另存为的文件名框……）持有焦点时，
+    /// 按键属于它而不是浮层：浮层必须让出键盘，也不能再把关键字抄进面板搜索框。
+    /// 面板自己的搜索框（id 为 `fieldIdentifier`）仍然归浮层，输入即搜不变。
+    public static func shouldYieldText(focusedRole: String?, focusedIdentifier: String?) -> Bool {
+        guard let role = focusedRole, textEntryRoles.contains(role) else { return false }
+        return focusedIdentifier != fieldIdentifier
+    }
 }
 
 /// 记录已经写入面板的关键字，避免重复写同值；关闭/重开时强制清空。

@@ -139,12 +139,6 @@ public enum OverlayKeyPolicy {
     public static func consumesText(isVisible: Bool, isInputActive: Bool) -> Bool {
         isVisible && isInputActive
     }
-
-    /// 是否需要先探一次 AX 焦点。浮层收起时 Return 本来就不归浮层，
-    /// 这时再发 AX 查询只会白等（目标窗口卡住时等于冻住主线程）。
-    public static func needsFocusProbe(isVisible: Bool, selectionUserDriven: Bool) -> Bool {
-        isVisible && !selectionUserDriven
-    }
 }
 
 /// 点击语义（与 OverlayView 的行手势一一对应）：

@@ -59,6 +59,9 @@ final class OverlayController {
     private var returnGate = ReturnPressGate(window: 0.4)
     /// 最近一次文本输入时间：这之后的一小段静默期内 Tab 让给对话框（保护“输入即搜”）。
     private var lastTextInputAt: CFAbsoluteTime = -.greatestFiniteMagnitude
+    /// 文本键前的 AX 焦点探测限频：命名框一出现，第一次按键就要把键盘还回去。
+    private var lastTextTargetProbeAt: CFAbsoluteTime = -.greatestFiniteMagnitude
+    private static let textTargetProbeInterval: CFAbsoluteTime = 0.25
     let model = OverlayModel()
     /// 输入事件日志（探针用）；正式运行时只写 Diagnostics。
     var inputLog: ((String) -> Void)?
@@ -416,6 +419,17 @@ final class OverlayController {
 
     // MARK: - 键盘
 
+    /// 面板里出现了“别的文本框”（新建文件夹命名框、另存为文件名框）时，键盘归它。
+    /// AX 查询限频 0.25s：命名框一出现，第一次按键就足以把浮层踢出输入态。
+    private func panelOwnsTypedText() -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - lastTextTargetProbeAt >= Self.textTargetProbeInterval else { return false }
+        lastTextTargetProbeAt = now
+        guard let focused = AXSystemBridge().focusedField() else { return false }
+        return PanelSearchSync.shouldYieldText(focusedRole: focused.role,
+                                               focusedIdentifier: focused.identifier)
+    }
+
     /// 事件 tap 的回调（主 RunLoop）：浮层不可见时一律放行。
     /// Return 的消费边界见 `OverlayKeyPolicy.consumesReturn`：
     /// 用户已经选过行 → 一次即跳；否则只有面板焦点不在文本输入框时才接管。
@@ -468,6 +482,11 @@ final class OverlayController {
         case .text(let text):
             guard OverlayKeyPolicy.consumesText(isVisible: visible,
                                                 isInputActive: model.inputFocused) else { return false }
+            guard !panelOwnsTypedText() else {
+                model.blurInput()
+                note("key: text=\(text) yields to panel text field")
+                return false
+            }
             lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.appendQuery(text)
             note("key: text=\(text) query=\(model.query) visible=\(model.visibleItems.count)")
@@ -476,6 +495,11 @@ final class OverlayController {
             guard OverlayKeyPolicy.consumesText(isVisible: visible,
                                                 isInputActive: model.inputFocused),
                   !model.query.isEmpty else { return false }
+            guard !panelOwnsTypedText() else {
+                model.blurInput()
+                note("key: backspace yields to panel text field")
+                return false
+            }
             lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.deleteBackward()
             note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
@@ -514,6 +538,11 @@ final class OverlayController {
             // 空格也是普通字符：浮层没进入输入态时放行，别把别的 App 里的空格吃掉。
             guard OverlayKeyPolicy.consumesText(isVisible: visible,
                                                 isInputActive: model.inputFocused) else { return false }
+            guard !panelOwnsTypedText() else {
+                model.blurInput()
+                note("key: preview yields to panel text field")
+                return false
+            }
             if let item = model.selectedItem {
                 let info = L10n.format(.overlayPreviewFormat,
                                        (item.path as NSString).abbreviatingWithTildeInPath)
@@ -538,12 +567,17 @@ final class OverlayController {
             }
             // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
             OverlayInputClock.shared.markKey()
-            // 只有“浮层确实要接管 Return”时才查 AX 焦点；否则查询本身也会拖慢跳转。
             // 浮层收起时 Return 不归浮层，AX 查询纯属白等（面板卡住会把主线程一起冻住）。
-            let focusIsTextEntry = OverlayKeyPolicy.needsFocusProbe(isVisible: visible,
-                                                                   selectionUserDriven: model.selectionUserDriven)
-                ? AXSystemBridge().focusedField() != nil
-                : false
+            let focusedField = visible ? AXSystemBridge().focusedField() : nil
+            // 命名框/文件名框（不是面板搜索框）持有焦点：Return 属于它。
+            // 哪怕之前用方向键选过行，也不能把“确认名字”抢成一次跳转。
+            if let focusedField,
+               PanelSearchSync.shouldYieldText(focusedRole: focusedField.role,
+                                               focusedIdentifier: focusedField.identifier) {
+                note("key: Return yields to panel text field \(focusedField.summary)")
+                return false
+            }
+            let focusIsTextEntry = focusedField != nil
             let consumed = OverlayKeyPolicy.consumesReturn(isVisible: visible, hasItems: hasItems,
                                                             selectionUserDriven: model.selectionUserDriven,
                                                             focusIsTextEntry: focusIsTextEntry)
