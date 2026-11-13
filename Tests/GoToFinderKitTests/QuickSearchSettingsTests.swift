@@ -20,7 +20,7 @@ enum QuickSearchSettingsTests {
             let defaults = UserDefaults(suiteName: "QuickSearchSettings-\(UUID().uuidString)")!
             let settings = AppSettings(defaults: defaults)
             try expect(settings.typeToFilterPanel, "Type-to-filter 默认开启")
-            try expectEqual(settings.quickSearchHotkey, .optionSpace, "默认热键 ⌥Space")
+            try expectEqual(settings.quickSearchHotkeyBinding.displayName, "⌥Space", "默认热键 ⌥Space")
             try expect(!settings.quickSearchInvocation.usesDoubleControl, "双击 Ctrl 默认关闭")
             try expectNil(settings.legacyScanDepthCap, "没有旧设置时扫描深度完全自动")
         }
@@ -32,8 +32,9 @@ enum QuickSearchSettingsTests {
             try expectEqual(settings.legacyScanDepthCap, 1, "下限 1")
             defaults.set(9, forKey: "quickSearchScanDepth")
             try expectEqual(settings.legacyScanDepthCap, 3, "上限 3")
-            settings.quickSearchHotkey = .commandShiftSpace
-            try expectEqual(settings.quickSearchHotkey, .commandShiftSpace, "热键持久化")
+            settings.quickSearchHotkeyBinding = HotkeyBinding(keyCode: 49, modifiers: [.command, .shift])
+            try expectEqual(settings.quickSearchHotkeyBinding,
+                            HotkeyBinding(keyCode: 49, modifiers: [.command, .shift]), "热键持久化")
         }
 
         suite.test("sync state clears the panel on hide and show") {

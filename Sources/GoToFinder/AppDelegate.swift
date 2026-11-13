@@ -550,6 +550,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             loadQuickSearchHotKeyStatus: { [weak self] in
                 self?.coordinator?.quickSearchHotKeyStatusText() ?? ""
             },
+            loadQuickSearchHotkeyName: { [weak self] in
+                self?.coordinator?.settings.quickSearchHotkeyBinding.displayName ?? ""
+            },
+            onRecordQuickSearchHotkey: { [weak self] binding in
+                self?.coordinator?.recordQuickSearchHotkey(binding)
+            },
             loadAutoScanDepthLabel: { [weak self] in
                 self?.autoScanDepthLabel() ?? L10n.t(.scanDepthAutoUnknown)
             },

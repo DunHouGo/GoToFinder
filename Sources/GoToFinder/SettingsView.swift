@@ -13,7 +13,6 @@ struct SettingsView: View {
     @AppStorage("overlaySurfaceOpacityPercent") private var surfaceOpacityPercent = 100
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
-    @AppStorage("quickSearchHotkey") private var quickSearchHotkeyRaw = QuickSearchHotkey.defaultValue.rawValue
     @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
@@ -30,6 +29,9 @@ struct SettingsView: View {
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var fdaStatus: FDAStatus = .unknown
     @State private var quickHotKeyStatus = ""
+    @State private var hotkeyRecording = false
+    @State private var hotkeyMessage: String?
+    @State private var hotkeyMonitor: Any?
     @State private var autoScanDepthLabel = ""
     @State private var note: String?
     @State private var showClearConfirm = false
@@ -58,6 +60,10 @@ struct SettingsView: View {
     var exportMemoryJSON: () throws -> Data
     var onPruneHistory: (Int) -> Void
     var loadQuickSearchHotKeyStatus: () -> String
+    /// 当前热键的显示名（录制按钮的标题）。
+    var loadQuickSearchHotkeyName: () -> String
+    /// 录制结果落盘并立即重注册；返回 nil 表示成功，否则是系统给出的失败原因。
+    var onRecordQuickSearchHotkey: (HotkeyBinding) -> String?
     /// 只读展示当前 Finder 目录的自动扫描档位。
     var loadAutoScanDepthLabel: () -> String
     /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
@@ -129,6 +135,7 @@ struct SettingsView: View {
             refreshLoginItem()
             refreshHotKeys()
         }
+        .onDisappear { stopHotkeyRecording() }
         .sheet(isPresented: $showExclusions) {
             ExclusionsSheet(language: language,
                             onClose: { showExclusions = false },
@@ -399,14 +406,18 @@ struct SettingsView: View {
             SettingsCard {
                 SettingsRow(t(.quickSearchHotkey), help: t(.quickSearchHotkeyHelp)) {
                     HStack(spacing: 8) {
-                        hotkeyStatusText(quickHotKeyStatus)
-                        Picker("", selection: liveBinding("quickSearchHotkey", $quickSearchHotkeyRaw)) {
-                            ForEach(QuickSearchHotkey.allCases) { preset in
-                                Text(preset.displayName).tag(preset.rawValue)
-                            }
+                        hotkeyStatusText(hotkeyRecording
+                            ? (hotkeyMessage ?? t(.hotkeyRecordingPrompt))
+                            : (hotkeyMessage ?? quickHotKeyStatus))
+                        Button {
+                            if hotkeyRecording { stopHotkeyRecording() } else { startHotkeyRecording() }
+                        } label: {
+                            Text(hotkeyRecording ? t(.hotkeyRecordingButton)
+                                                 : loadQuickSearchHotkeyName())
+                                .frame(minWidth: 76)
                         }
-                        .labelsHidden()
-                        .frame(width: 110)
+                        .controlSize(.small)
+                        .help(t(.quickSearchHotkeyHelp))
                     }
                 }
                 settingsDivider
@@ -775,6 +786,48 @@ struct SettingsView: View {
 
     private func refreshHotKeys() {
         quickHotKeyStatus = loadQuickSearchHotKeyStatus()
+    }
+
+    /// 点一下进入录制：只在本 App 的 keyDown 上截获，Esc 取消，离开设置页自动退出。
+    private func startHotkeyRecording() {
+        guard !hotkeyRecording else { return }
+        hotkeyMessage = nil
+        hotkeyRecording = true
+        hotkeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handleHotkeyCapture(event)
+        }
+    }
+
+    private func stopHotkeyRecording() {
+        if let hotkeyMonitor { NSEvent.removeMonitor(hotkeyMonitor) }
+        hotkeyMonitor = nil
+        hotkeyRecording = false
+    }
+
+    /// 录制期间返回 nil：按键只用于录制，不再传给设置窗口里的控件。
+    private func handleHotkeyCapture(_ event: NSEvent) -> NSEvent? {
+        let capture = HotkeyRecorder.capture(
+            keyCode: event.keyCode,
+            modifiers: HotkeyModifierSet.from(nsFlags: event.modifierFlags))
+        switch capture {
+        case .cancelled:
+            stopHotkeyRecording()
+            hotkeyMessage = nil
+        case .ignored:
+            // 只按了修饰键：继续等真正的键。
+            break
+        case let .invalid(reason):
+            hotkeyMessage = reason
+        case let .binding(binding):
+            if let failure = onRecordQuickSearchHotkey(binding) {
+                hotkeyMessage = failure
+            } else {
+                stopHotkeyRecording()
+                hotkeyMessage = nil
+                refreshHotKeys()
+            }
+        }
+        return nil
     }
 
     private func refreshLoginItem() {

@@ -68,6 +68,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingAuthorize
     case typeToFilter, typeToFilterHelp
     case quickSearchHotkey, quickSearchHotkeyHelp
+    case hotkeyRecordingPrompt, hotkeyRecordingButton
     case quickSearchInvocation, quickSearchInvocationHelp
     case invocationHotkey, invocationDoubleControl, invocationBoth
     case advancedOptions
@@ -271,7 +272,9 @@ public enum L10n {
         case .typeToFilter: return "输入即过滤面板"
         case .typeToFilterHelp: return "同时过滤浮层候选与面板文件列表；关闭后只过滤候选。"
         case .quickSearchHotkey: return "快速搜索快捷键"
-        case .quickSearchHotkeyHelp: return "默认 ⌥Space，改完立即生效。无面板浮层不再单独占热键。"
+        case .quickSearchHotkeyHelp: return "点一下按钮，按下任意组合（需含 ⌘/⌥/⌃）；Esc 取消。被占用时保留原键。"
+        case .hotkeyRecordingPrompt: return "按下新组合…"
+        case .hotkeyRecordingButton: return "录制中…"
         case .quickSearchInvocation: return "唤起方式"
         case .quickSearchInvocationHelp: return "选择用热键、双击 Ctrl，或两者都能唤起快速搜索。"
         case .invocationHotkey: return "仅热键"
@@ -555,7 +558,9 @@ public enum L10n {
         case .typeToFilter: return "Type-to-filter the panel"
         case .typeToFilterHelp: return "Filters both the overlay and the panel list; off = overlay only."
         case .quickSearchHotkey: return "Quick search hotkey"
-        case .quickSearchHotkeyHelp: return "Default ⌥Space; applies immediately. The global overlay no longer needs its own hotkey."
+        case .quickSearchHotkeyHelp: return "Click the button and press any combination with ⌘/⌥/⌃; Esc cancels. A taken combo keeps the old key."
+        case .hotkeyRecordingPrompt: return "Press a new combination…"
+        case .hotkeyRecordingButton: return "Recording…"
         case .quickSearchInvocation: return "Activation"
         case .quickSearchInvocationHelp: return "Choose whether the hotkey, double-Control, or both open quick search."
         case .invocationHotkey: return "Hotkey only"

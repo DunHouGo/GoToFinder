@@ -83,7 +83,7 @@ final class GlobalHotKey {
     private let identity: HotkeyIdentity
     private let label: String
 
-    private(set) var registered: QuickSearchHotkey?
+    private(set) var registered: HotkeyBinding?
     private(set) var status = HotKeyRegistrationStatus()
     /// 当前实际生效的路径：carbon / eventMonitor / none。
     private(set) var mechanism: HotkeyMechanism = .none
@@ -93,22 +93,23 @@ final class GlobalHotKey {
         self.label = label
     }
 
-    func register(_ preset: QuickSearchHotkey, action: @escaping () -> Void) {
-        register(keyCode: preset.keyCode, carbonModifiers: preset.carbonModifiers,
-                 modifiers: preset.requiredModifiers,
-                 display: preset.displayName, preset: preset, action: action)
+    /// `allowFallback=false` 用于用户录制的组合：被别人占用时不静默降级，
+    /// 让调用方拿到真实 OSStatus 并回退到原键。
+    func register(_ binding: HotkeyBinding, allowFallback: Bool = true,
+                  action: @escaping () -> Void) {
+        registerCore(binding, display: binding.displayName,
+                     allowFallback: allowFallback, action: action)
     }
 
     /// 诊断探针入口：任意组合。
     func register(_ spec: HotkeySpec, action: @escaping () -> Void) {
-        register(keyCode: spec.keyCode, carbonModifiers: spec.carbonModifiers,
-                 modifiers: spec.modifiers, display: spec.displayName,
-                 preset: nil, action: action)
+        registerCore(HotkeyBinding(keyCode: spec.keyCode, modifiers: spec.modifiers),
+                     display: spec.displayName, allowFallback: true, action: action)
     }
 
-    private func register(keyCode: UInt32, carbonModifiers: UInt32, modifiers: HotkeyModifierSet,
-                          display: String, preset: QuickSearchHotkey?,
-                          action: @escaping () -> Void) {
+    private func registerCore(_ binding: HotkeyBinding, display: String,
+                              allowFallback: Bool,
+                              action: @escaping () -> Void) {
         unregister()
         self.action = action
 
@@ -117,35 +118,43 @@ final class GlobalHotKey {
         center.add(identity) { [weak self] in self?.fire() }
 
         let eventID = EventHotKeyID(signature: OSType(identity.signature), id: identity.id)
-        let registerStatus = RegisterEventHotKey(keyCode, carbonModifiers, eventID,
+        let registerStatus = RegisterEventHotKey(binding.keyCode, binding.carbonModifiers, eventID,
                                                  GetApplicationEventTarget(), 0, &hotKeyRef)
         let resolved = HotkeyRegistrationPolicy.mechanism(handlerStatus: center.installStatus,
                                                           registerStatus: registerStatus)
         status = HotKeyRegistrationStatus(handlerStatus: center.installStatus,
                                           registerStatus: registerStatus)
-        registered = preset
+        registered = binding
 
         switch resolved {
         case .carbon:
             mechanism = .carbon
         case .eventMonitor, .none:
-            // 注册失败不能让热键静默失效：换一条可靠的监听路径，并在日志里写明原因。
             if let hotKeyRef {
                 UnregisterEventHotKey(hotKeyRef)
                 self.hotKeyRef = nil
             }
             center.remove(identity)
-            installEventMonitor(keyCode: keyCode, modifiers: modifiers)
+            if allowFallback {
+                // 注册失败不能让热键静默失效：换一条可靠的监听路径，并在日志里写明原因。
+                installEventMonitor(keyCode: binding.keyCode, modifiers: binding.modifiers)
+            } else {
+                mechanism = .none
+            }
         }
 
         let detail = "\(label) hotkey \(display) \(status.summary) "
             + "identity=\(identifierText) mechanism=\(mechanism.rawValue)"
         if mechanism == .carbon {
             Diagnostics.shared.log(detail)
-        } else {
+        } else if allowFallback {
             Diagnostics.shared.error(detail
                 + " reason=\(HotkeyRegistrationPolicy.osStatusReason(registerStatus)) "
                 + "-> fallback=event monitor")
+        } else {
+            Diagnostics.shared.error(detail
+                + " reason=\(HotkeyRegistrationPolicy.osStatusReason(registerStatus)) "
+                + "-> keep previous binding")
         }
     }
 

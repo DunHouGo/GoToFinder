@@ -104,15 +104,11 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue, forKey: "typeToFilterPanel") }
     }
 
-    public var quickSearchHotkey: QuickSearchHotkey {
-        get {
-            guard let raw = defaults.string(forKey: "quickSearchHotkey"),
-                  let value = QuickSearchHotkey(rawValue: raw) else {
-                return .defaultValue
-            }
-            return value
-        }
-        nonmutating set { defaults.set(newValue.rawValue, forKey: "quickSearchHotkey") }
+    /// 唯一的全局热键。用户可录制任意组合；旧预设值（`optionSpace` 等）仍可读，
+    /// 第一次写入新值时升级为 v2 编码。
+    public var quickSearchHotkeyBinding: HotkeyBinding {
+        get { HotkeyBinding.decode(defaults.string(forKey: "quickSearchHotkey")) ?? .defaultValue }
+        nonmutating set { defaults.set(newValue.encoded, forKey: "quickSearchHotkey") }
     }
 
     /// 快速搜索的唤起方式。旧版是「热键常开 + 可选双击 Ctrl」两个独立入口，
@@ -144,12 +140,13 @@ public struct AppSettings {
 
         // 两个热键合并：保留快速搜索热键。旧的无面板浮层热键只在快速搜索热键
         // 没有有效值时迁移过来（修饰键不变、键位换成 Space），随后删除旧键。
-        let quickIsValid = defaults.string(forKey: "quickSearchHotkey")
-            .flatMap(QuickSearchHotkey.init(rawValue:)) != nil
+        let quickIsValid = HotkeyBinding.decode(defaults.string(forKey: "quickSearchHotkey")) != nil
         if !quickIsValid,
            let legacyOverlay = defaults.string(forKey: "globalOverlayHotkey"),
            let mapped = HotkeyMerge.quickSearchPreset(forLegacyOverlay: legacyOverlay) {
-            defaults.set(mapped.rawValue, forKey: "quickSearchHotkey")
+            defaults.set(HotkeyBinding(keyCode: mapped.keyCode,
+                                       modifiers: mapped.requiredModifiers).encoded,
+                         forKey: "quickSearchHotkey")
         }
         defaults.removeObject(forKey: "globalOverlayHotkey")
     }

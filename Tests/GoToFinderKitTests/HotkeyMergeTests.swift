@@ -11,7 +11,7 @@ enum HotkeyMergeTests {
 
             settings.migrateLegacySettings()
 
-            try expectEqual(settings.quickSearchHotkey, .controlSpace,
+            try expectEqual(settings.quickSearchHotkeyBinding.displayName, "⌃Space",
                             "⌃G 必须迁移成 ⌃Space，而不是被静默丢掉")
             try expectNil(defaults.string(forKey: "globalOverlayHotkey"),
                           "迁移后要删掉旧键")
@@ -25,7 +25,8 @@ enum HotkeyMergeTests {
 
             settings.migrateLegacySettings()
 
-            try expectEqual(settings.quickSearchHotkey, .commandShiftSpace,
+            try expectEqual(settings.quickSearchHotkeyBinding,
+                            HotkeyBinding(keyCode: 49, modifiers: [.command, .shift]),
                             "用户已经改过的快速搜索热键不能被旧浮层热键覆盖")
             try expectNil(defaults.string(forKey: "globalOverlayHotkey"),
                           "旧键仍要清理")
@@ -36,9 +37,9 @@ enum HotkeyMergeTests {
             let settings = AppSettings(defaults: defaults)
 
             settings.migrateLegacySettings()
-            try expectEqual(settings.quickSearchHotkey, .optionSpace, "没有旧键时用默认 ⌥Space")
+            try expectEqual(settings.quickSearchHotkeyBinding.displayName, "⌥Space", "没有旧键时用默认 ⌥Space")
             settings.migrateLegacySettings()
-            try expectEqual(settings.quickSearchHotkey, .optionSpace, "重复迁移不改变结果")
+            try expectEqual(settings.quickSearchHotkeyBinding.displayName, "⌥Space", "重复迁移不改变结果")
         }
 
         suite.test("every legacy overlay key keeps its modifiers") {

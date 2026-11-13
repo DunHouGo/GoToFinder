@@ -202,17 +202,38 @@ final class AppCoordinator {
 
     private func applyHotKey(force: Bool = false) {
         let invocation = settings.quickSearchInvocation
-        let quickPreset = settings.quickSearchHotkey
+        let binding = settings.quickSearchHotkeyBinding
         if invocation.usesHotkey {
-            if force || HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.rawValue,
-                                                                 desiredPreset: quickPreset.rawValue) {
-                hotKey.register(quickPreset) { [weak self] in
+            if force || HotkeyRegistrationPolicy.shouldReRegister(currentPreset: hotKey.registered?.encoded,
+                                                                 desiredPreset: binding.encoded) {
+                hotKey.register(binding) { [weak self] in
                     self?.quickSearch.toggle()
                 }
             }
         } else if hotKey.registered != nil {
             // 用户显式选了「只双击 Ctrl」：热键必须真的注销，否则等于没改。
             hotKey.unregister()
+        }
+    }
+
+    /// 设置页录制的新组合：严格走 Carbon、不静默降级。
+    /// 被别的 App 占用时把旧键装回去，并把系统返回的真实原因交给界面显示。
+    func recordQuickSearchHotkey(_ candidate: HotkeyBinding) -> String? {
+        guard HotkeyBinding.isValid(candidate) else { return HotkeyRecorder.needsModifierMessage }
+        let previous = settings.quickSearchHotkeyBinding
+        let action: () -> Void = { [weak self] in self?.quickSearch.toggle() }
+        hotKey.register(candidate, allowFallback: false, action: action)
+        switch HotkeyConflictDecision.afterRegistration(status: hotKey.status.registerStatus,
+                                                        candidate: candidate,
+                                                        previous: previous) {
+        case .applied:
+            settings.quickSearchHotkeyBinding = candidate
+            // 唤起方式可能是「只双击 Ctrl」：录制只改键值，是否注册仍按原来的选择。
+            applyHotKey(force: true)
+            return nil
+        case let .reverted(previousKey, reason):
+            hotKey.register(previousKey, allowFallback: true, action: action)
+            return reason
         }
     }
 
@@ -253,7 +274,7 @@ final class AppCoordinator {
     /// 设置页显示真实注册结果：register != 0 就是被别的 App 占用。
     func quickSearchHotKeyStatusText() -> String {
         hotKeyStatusText(label: L10n.t(.hotkeyQuickLabel),
-                         preset: settings.quickSearchHotkey.displayName,
+                         preset: settings.quickSearchHotkeyBinding.displayName,
                          status: hotKey.status,
                          mechanism: hotKey.mechanism,
                          advice: L10n.t(.hotkeyQuickAdvice))
@@ -262,7 +283,7 @@ final class AppCoordinator {
     /// 菜单栏用的一行真实状态；热键正常时返回 nil，不占菜单空间。
     func hotkeyMenuStatusText() -> String? {
         guard hotKey.mechanism != .carbon else { return nil }
-        return "\(settings.quickSearchHotkey.displayName) "
+        return "\(settings.quickSearchHotkeyBinding.displayName) "
             + "\(hotKey.status.summary) \(mechanismLabel(hotKey.mechanism))"
     }
 
