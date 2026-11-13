@@ -127,9 +127,17 @@ public enum OverlayKeyPolicy {
         return !focusIsTextEntry
     }
 
-    /// 方向键只在浮层有候选时消费，否则放行给面板列表。
-    public static func consumesMovement(isVisible: Bool, hasItems: Bool) -> Bool {
-        isVisible && hasItems
+    /// 方向键只在“浮层可见 + 有候选 + 键盘已交给浮层”时消费，否则放行给面板列表。
+    /// 浮层是非 key 窗口：没进入输入态时它只是被动 HUD，方向键要留给目标 App。
+    public static func consumesMovement(isVisible: Bool, hasItems: Bool,
+                                        isInputActive: Bool) -> Bool {
+        isVisible && hasItems && isInputActive
+    }
+
+    /// 文本输入（字符 / 退格 / 空格）只在浮层处于输入态时消费。
+    /// 否则在别的 App 或存盘对话框里打字会被浮层吃掉——这正是用户报的“抢夺输入”。
+    public static func consumesText(isVisible: Bool, isInputActive: Bool) -> Bool {
+        isVisible && isInputActive
     }
 
     /// 是否需要先探一次 AX 焦点。浮层收起时 Return 本来就不归浮层，

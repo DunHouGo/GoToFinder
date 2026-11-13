@@ -1197,6 +1197,15 @@ public struct OverlayView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        // 侧栏布局没有横栏输入区：整个标题栏就是“点一下进输入态”的命中区，
+        // 否则非 key 浮层在侧栏模式下没有任何办法把键盘交给自己。
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: OverlayBarInputRectKey.self,
+                    value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace)))
+            }
+        )
     }
 
     private var headerTitle: String {

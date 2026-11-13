@@ -440,18 +440,22 @@ final class OverlayController {
         }
         switch command {
         case .moveUp, .moveDown:
-            if model.isExpansionVisible {
+            // 二次面板只属于输入态：失焦后仍保留查询时，方向键要还给目标 App。
+            if model.inputFocused, model.isExpansionVisible {
                 model.moveExpansion(by: command == .moveUp ? -1 : 1)
                 note("key: \(command) expansion index=\(model.expansionIndex) rows=\(model.expansionRows.count)")
                 return true
             }
-            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems)
-            note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems)")
+            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems,
+                                                             isInputActive: model.inputFocused)
+            note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems) "
+                + "inputActive=\(model.inputFocused)")
             guard consumed else { return false }
             moveSelection(by: command == .moveUp ? -1 : 1)
             return true
         case .home, .end, .pageUp, .pageDown, .nextGroup, .previousGroup:
-            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems)
+            let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems,
+                                                             isInputActive: model.inputFocused)
             note("key: \(command) consumed=\(consumed) visible=\(visible) items=\(hasItems)")
             guard consumed else { return false }
             let current = model.selectedID.flatMap { id in items.firstIndex(where: { $0.id == id }) }
@@ -462,13 +466,16 @@ final class OverlayController {
             model.select(items[index])
             return true
         case .text(let text):
-            guard visible else { return false }
+            guard OverlayKeyPolicy.consumesText(isVisible: visible,
+                                                isInputActive: model.inputFocused) else { return false }
             lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.appendQuery(text)
             note("key: text=\(text) query=\(model.query) visible=\(model.visibleItems.count)")
             return true
         case .deleteBackward:
-            guard visible, !model.query.isEmpty else { return false }
+            guard OverlayKeyPolicy.consumesText(isVisible: visible,
+                                                isInputActive: model.inputFocused),
+                  !model.query.isEmpty else { return false }
             lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.deleteBackward()
             note("key: backspace query=\(model.query) visible=\(model.visibleItems.count)")
@@ -480,7 +487,8 @@ final class OverlayController {
             let typing = model.isSearching || recentlyTyped
             let consumes = OverlayFocusGate.consumesTab(isVisible: visible,
                                                         isTextInputActive: typing,
-                                                        isReadOnly: model.readOnlyMessage != nil)
+                                                        isReadOnly: model.readOnlyMessage != nil,
+                                                        isKeyboardActive: model.inputFocused)
             note("key: \(command) consumed=\(consumes) visible=\(visible) typing=\(typing) "
                 + "query=\"\(model.query)\"")
             guard consumes else { return false }
@@ -503,7 +511,9 @@ final class OverlayController {
             model.onFavorite?(index)
             return true
         case .preview:
-            guard visible else { return false }
+            // 空格也是普通字符：浮层没进入输入态时放行，别把别的 App 里的空格吃掉。
+            guard OverlayKeyPolicy.consumesText(isVisible: visible,
+                                                isInputActive: model.inputFocused) else { return false }
             if let item = model.selectedItem {
                 let info = L10n.format(.overlayPreviewFormat,
                                        (item.path as NSString).abbreviatingWithTildeInPath)
@@ -852,7 +862,7 @@ final class OverlayController {
         let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
                                               menu: model.isBarMode ? model.barMenuRect : nil,
                                               undo: model.undo != nil ? model.undoRect : nil,
-                                              input: model.isBarMode ? model.barInputRect : nil)
+                                              input: model.barInputRect)
         if case .menu = hit {
             note("mouse: click point=\(point) hitBarMenu=true")
             model.focusedElement = .overflow

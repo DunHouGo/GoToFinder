@@ -95,10 +95,26 @@ enum OverlayInteractionTests {
                                                         selectionUserDriven: true,
                                                         focusIsTextEntry: false),
                        "no candidates → pass through")
-            try expect(!OverlayKeyPolicy.consumesMovement(isVisible: true, hasItems: false),
+            try expect(!OverlayKeyPolicy.consumesMovement(isVisible: true, hasItems: false,
+                                                          isInputActive: true),
                        "arrow keys pass through with no candidates")
-            try expect(OverlayKeyPolicy.consumesMovement(isVisible: true, hasItems: true),
+            try expect(OverlayKeyPolicy.consumesMovement(isVisible: true, hasItems: true,
+                                                         isInputActive: true),
                        "arrow keys move the selection when candidates exist")
+        }
+
+        suite.test("text keys pass through while the overlay is not in input mode") {
+            // 浮层可见但键盘没交给浮层（用户没点输入区）：它只是被动 HUD，
+            // 在别的 App / 存盘对话框里打字必须原样透传。
+            try expect(!OverlayKeyPolicy.consumesText(isVisible: true, isInputActive: false),
+                       "visible but idle overlay must not eat typing from the target app")
+            try expect(!OverlayKeyPolicy.consumesText(isVisible: false, isInputActive: true),
+                       "hidden overlay never consumes text")
+            try expect(OverlayKeyPolicy.consumesText(isVisible: true, isInputActive: true),
+                       "clicking into the input area hands the keyboard to the overlay")
+            try expect(!OverlayKeyPolicy.consumesMovement(isVisible: true, hasItems: true,
+                                                          isInputActive: false),
+                       "arrow keys pass through until the overlay owns the keyboard")
         }
 
         suite.test("hidden overlay never probes AX focus for Return") {

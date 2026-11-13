@@ -76,14 +76,20 @@ enum OverlayFocusChainTests {
 
         suite.test("tab passes through when the overlay is hidden, read-only, or the user is typing") {
             try expect(OverlayFocusGate.consumesTab(isVisible: true, isTextInputActive: false,
-                                                   isReadOnly: false), "可见且空闲时接管 Tab")
+                                                   isReadOnly: false, isKeyboardActive: true),
+                       "可见且空闲时接管 Tab")
             try expect(!OverlayFocusGate.consumesTab(isVisible: false, isTextInputActive: false,
-                                                    isReadOnly: false), "浮层不可见一律放行")
+                                                    isReadOnly: false, isKeyboardActive: true),
+                       "浮层不可见一律放行")
             try expect(!OverlayFocusGate.consumesTab(isVisible: true, isTextInputActive: true,
-                                                    isReadOnly: false),
+                                                    isReadOnly: false, isKeyboardActive: true),
                        "用户正在输入/面板搜索框有查询时必须放行，不能破坏输入即搜")
             try expect(!OverlayFocusGate.consumesTab(isVisible: true, isTextInputActive: false,
-                                                    isReadOnly: true), "只读浮层不接管键盘")
+                                                    isReadOnly: true, isKeyboardActive: true),
+                       "只读浮层不接管键盘")
+            try expect(!OverlayFocusGate.consumesTab(isVisible: true, isTextInputActive: false,
+                                                    isReadOnly: false, isKeyboardActive: false),
+                       "未进入输入态时 Tab 必须透传给目标 App")
         }
 
         suite.test("tab key maps to the focus chain instead of group cycling") {

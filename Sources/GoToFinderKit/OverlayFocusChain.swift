@@ -91,6 +91,7 @@ public enum OverlayFocusActivation {
 
 /// Tab 的消费边界。
 /// - 浮层不可见：放行给前台 App / 面板。
+/// - 键盘还没交给浮层（用户没点输入区）：放行。
 /// - 用户正在输入（浮层已有过滤词，或刚在面板搜索框打过字）：放行，
 ///   否则会抢走对话框自己的 Tab 键，破坏“输入即搜”。
 /// - 只读浮层（没有可跳转目标）：不接管键盘。
@@ -99,8 +100,8 @@ public enum OverlayFocusGate {
     public static let typingGrace: TimeInterval = 1.5
 
     public static func consumesTab(isVisible: Bool, isTextInputActive: Bool,
-                                   isReadOnly: Bool) -> Bool {
-        isVisible && !isTextInputActive && !isReadOnly
+                                   isReadOnly: Bool, isKeyboardActive: Bool) -> Bool {
+        isVisible && isKeyboardActive && !isTextInputActive && !isReadOnly
     }
 }
 
