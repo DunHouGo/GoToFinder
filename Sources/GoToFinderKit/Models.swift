@@ -107,6 +107,7 @@ public struct JumpRecord: Sendable {
         case favorite = "favorite"
         case overlay = "overlay"
         case manual = "manual"
+        case finderBrowse = "finder_browse"
     }
 
     public let path: String

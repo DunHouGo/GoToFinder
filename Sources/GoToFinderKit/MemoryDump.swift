@@ -61,11 +61,12 @@ public enum MemoryDump {
 
         print("""
         WRITE CONDITIONS
-          recents/visits : 只在一次“成功跳转”后写入（浮层双击或自动跳转）；仅打开面板不会写。
+          recents/visits : 一次“成功跳转”后写入（浮层双击或自动跳转）；仅打开面板不会写。
+                           Finder 里换目录并停留满 3 秒也会并入（source=finder_browse，连续去重）。
           favorites      : 只在浮层里点收藏时写入；收藏会 upsert 目录，不要求目录此前被访问过。
           app_memory     : 与 recents 同一次成功跳转写入，按面板所属 App 记录最后目录。
-          finder_state   : Finder 前台窗口目录变化/Finder 激活时写入；独立于面板与跳转，
-                           永不进入 recents/visits；设置里“清空记忆”时会一并删除。
+          finder_state   : Finder 前台窗口目录变化/Finder 激活时写入；记录“当前”目录，
+                           与 visits 分表；设置里“清空记忆”时会一并删除。
         """)
         return 0
     }

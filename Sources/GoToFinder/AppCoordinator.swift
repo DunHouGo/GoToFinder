@@ -37,6 +37,10 @@ final class AppCoordinator {
     private var finderSidebarEntries: [FinderSidebarEntry] = []
     private var finderSidebarLoadedAt: Date?
     private var finderSidebarDirty = true
+    /// Finder 浏览记录：目录变化驻留满 3 秒后并入 visits（连续相同目录去重）。
+    private var finderBrowseRecorder = FinderBrowseRecorder()
+    private var finderBrowseLastSeenPath: String?
+    private var finderBrowseTimer: DispatchWorkItem?
     private(set) var fdaStatus: FDAStatus = .unknown
     /// 基准模式（--bench-panels）不触发自动跳转，避免污染测量与用户数据。
     private let isBenchmark = CommandLine.arguments.contains("--bench-panels")
@@ -324,6 +328,31 @@ final class AppCoordinator {
         // Finder 导航即视为侧边栏可能变化：标记脏，5 分钟节流内只读一次 sfl4。
         finderSidebarDirty = true
         reloadFinderSidebarIfNeeded()
+        scheduleFinderBrowseCheck(update)
+    }
+
+    /// 目录变化时重置停留计时；同一路径的重复事件（touch）不重置，
+    /// 计时到点由 `flushFinderBrowse` 判定是否写入浏览记录。
+    private func scheduleFinderBrowseCheck(_ update: FinderDirectoryUpdate) {
+        finderBrowseRecorder.directoryChanged(to: update.path, at: update.capturedAt)
+        guard update.path != finderBrowseLastSeenPath else { return }
+        finderBrowseLastSeenPath = update.path
+        finderBrowseTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.flushFinderBrowse() }
+        finderBrowseTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + finderBrowseRecorder.dwellInterval,
+                                      execute: work)
+    }
+
+    private func flushFinderBrowse() {
+        guard let path = finderBrowseRecorder.evaluate(now: Date()) else { return }
+        do {
+            _ = try store.record(JumpRecord(path: path, bundleID: nil, appName: nil,
+                                            source: .finderBrowse))
+            Diagnostics.shared.log("memory: visit appended source=finder_browse path=\(path)")
+        } catch {
+            Diagnostics.shared.error("memory: finder browse write failed path=\(path): \(error.localizedDescription)")
+        }
     }
 
     /// 启动后必读；之后只在 Finder 有变化且满 5 分钟时重读。失败只写日志，不弹窗。
