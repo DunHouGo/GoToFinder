@@ -148,6 +148,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingLater, onboardingStart, onboardingWelcomeTitle
     // 系统弹窗
     case appDbOpenTitle, appDbOpenMessage, appAccessibilityTitle, appAccessibilityMessage
+    case appAlreadyRunningTitle, appAlreadyRunningMessage
     case appReportTitle, appReportMissingTitle, appReportMissingMessage
     case appOpenReport, appOpenSettingsButton, appLaterButton, appOKButton
     case clipboardPathTitle, clipboardPathMessageFormat, clipboardPathJump
@@ -476,6 +477,8 @@ public enum L10n {
         case .appDbOpenMessage: return "%@\nGoToFinder 仍会启动，但不会记录目录历史。"
         case .appAccessibilityTitle: return "需要辅助功能权限"
         case .appAccessibilityMessage: return "GoToFinder 需要读取文件对话框。请到系统设置的隐私与安全性中授权。"
+        case .appAlreadyRunningTitle: return "GoToFinder 已在运行"
+        case .appAlreadyRunningMessage: return "请使用菜单栏图标或快速搜索快捷键；本实例不会注册热键，将自动退出。"
         case .appReportTitle: return "诊断报告已生成"
         case .appReportMissingTitle: return "没有生成诊断报告"
         case .appReportMissingMessage: return "可能当前没有前台对话框，或权限不足。"
@@ -766,6 +769,8 @@ public enum L10n {
         case .appDbOpenMessage: return "%@\nGoToFinder will still launch, but folder history will not be recorded."
         case .appAccessibilityTitle: return "Accessibility permission required"
         case .appAccessibilityMessage: return "GoToFinder needs to read file dialogs. Grant access in System Settings → Privacy & Security."
+        case .appAlreadyRunningTitle: return "GoToFinder is already running"
+        case .appAlreadyRunningMessage: return "Use the menu bar icon or your quick search shortcut. This instance will not register hotkeys and will exit."
         case .appReportTitle: return "Diagnostic report created"
         case .appReportMissingTitle: return "No diagnostic report created"
         case .appReportMissingMessage: return "There may be no frontmost dialog, or permissions are missing."

@@ -177,6 +177,7 @@ final class OverlayController {
     private let panelSearch = PanelSearchBridge()
     private var panelSearchState = PanelSearchSyncState()
     private var panelSearchWork: DispatchWorkItem?
+    private var pathCompletionTask: Task<Void, Never>?
     /// 查询非空时从横栏展开的二次结果面板（独立的非 key 窗口）。
     /// 非 private：探针需要把面板提到 screenSaver 层拍截图。
     var expansionWindow: NonActivatingPanel?
@@ -192,11 +193,28 @@ final class OverlayController {
         model.onQueryChanged = { [weak self] query in
             self?.syncPanelSearch(query)
         }
+        model.onQueryChangedForPaths = { [weak self] query in
+            self?.schedulePathCompletion(query)
+        }
         model.onUndoAutoJump = { [weak self] path in
             self?.onUndoAutoJump?(path)
         }
         model.onResultsChanged = { [weak self] in
             self?.refreshExpansion()
+        }
+    }
+
+    private func schedulePathCompletion(_ query: String) {
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
+        guard PathCompletion.isPathQuery(query) else { return }
+        let exclusions = ExclusionStore().rules
+        pathCompletionTask = Task { [weak self] in
+            let suggestions = await Task.detached(priority: .userInitiated) {
+                PathCompletion.folderSuggestions(for: query, exclusions: exclusions, limit: 30)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.model.setPathSuggestions(suggestions, for: query)
         }
     }
 
@@ -243,6 +261,9 @@ final class OverlayController {
         lastTextTargetProbeAt = -.greatestFiniteMagnitude
         panelSearchWork?.cancel()
         panelSearchState.markWritten(nil)
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
+        model.pathSuggestions = []
         model.isLoading = isLoading
         model.selectionUserDriven = false
         model.resetClickCoalescer()
@@ -304,6 +325,9 @@ final class OverlayController {
         panelSearchWork?.cancel()
         panelSearchWork = nil
         panelSearchState.markWritten(nil)
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
+        model.pathSuggestions = []
         model.isLoading = false
         model.selectionUserDriven = false
         model.resetClickCoalescer()
@@ -380,6 +404,9 @@ final class OverlayController {
         model.inputFocused = false
         model.focusedElement = nil
         inputFocusBaselineField = nil
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
+        model.pathSuggestions = []
         model.setFileItems([])
         window?.orderOut(nil)
         model.panel = nil
@@ -603,6 +630,38 @@ final class OverlayController {
                 + "inputActive=\(model.inputFocused)")
             guard consumed else { return false }
             moveSelection(by: command == .moveUp ? -1 : 1)
+            return true
+        case .moveLeft, .moveRight:
+            guard visible, model.inputFocused else { return false }
+            guard !panelOwnsTypedText() else {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
+                model.blurInput()
+                return false
+            }
+            model.moveCaret(by: command == .moveLeft ? -1 : 1)
+            note("key: \(command) caret=\(model.caretIndex)/\(model.query.count)")
+            return true
+        case .selectAll:
+            guard visible, model.inputFocused else { return false }
+            model.selectAllQuery()
+            note("key: selectAll query=\"\(model.query)\"")
+            return true
+        case .paste:
+            guard visible, model.inputFocused else { return false }
+            guard !panelOwnsTypedText() else {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
+                model.blurInput()
+                return false
+            }
+            if let pasted = NSPasteboard.general.string(forType: .string)?
+                .trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty {
+                let singleLine = pasted.components(separatedBy: .newlines).first ?? pasted
+                lastTextInputAt = CFAbsoluteTimeGetCurrent()
+                model.insertQueryText(singleLine)
+                note("key: paste=\"\(singleLine)\" query=\"\(model.query)\"")
+            }
             return true
         case .home, .end, .pageUp, .pageDown, .nextGroup, .previousGroup:
             let consumed = OverlayKeyPolicy.consumesMovement(isVisible: visible, hasItems: hasItems,

@@ -35,6 +35,10 @@ public enum OverlayClickMode: String, CaseIterable, Sendable {
 public enum OverlayKeyCommand: Equatable, Sendable {
     case moveUp
     case moveDown
+    case moveLeft
+    case moveRight
+    case paste
+    case selectAll
     case jump
     case closeOverlay
     case home
@@ -73,7 +77,12 @@ public enum OverlayKeyCommand: Equatable, Sendable {
     }
 
     public static func map(keyCode: UInt16, modifiers: Modifiers = []) -> OverlayKeyCommand? {
-        // ⌘ 修饰的任何组合键一律透传给系统/对话框。
+        if modifiers == .command {
+            if keyCode == 9 { return .paste }      // ⌘V
+            if keyCode == 0 { return .selectAll }  // ⌘A
+            return nil
+        }
+        // ⌘ 修饰的其他组合键一律透传给系统/对话框。
         if modifiers.contains(.command) { return nil }
         if modifiers == .control, let number = favoriteIndex(for: keyCode) {
             return .favorite(number)
@@ -113,6 +122,8 @@ public enum OverlayKeyCommand: Equatable, Sendable {
         switch keyCode {
         case 126: return .moveUp      // ↑
         case 125: return .moveDown    // ↓
+        case 123: return .moveLeft    // ←
+        case 124: return .moveRight   // →
         case 36, 76: return .jump     // Return / keypad Enter
         case 53: return .closeOverlay // Esc
         case 115: return .home        // Home
@@ -398,7 +409,7 @@ public enum OverlayKeyboard {
             return groupTarget(current: index, count: count, starts: groupStarts, forward: true)
         case .previousGroup:
             return groupTarget(current: index, count: count, starts: groupStarts, forward: false)
-        case .moveUp, .moveDown, .jump, .closeOverlay, .text, .deleteBackward,
+        case .moveUp, .moveDown, .moveLeft, .moveRight, .paste, .selectAll, .jump, .closeOverlay, .text, .deleteBackward,
              .jumpFinder, .favorite, .preview, .focusNext, .focusPrevious:
             return nil
         }

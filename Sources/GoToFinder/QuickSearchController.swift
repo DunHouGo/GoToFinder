@@ -9,7 +9,11 @@ final class QuickSearchModel: ObservableObject {
         didSet {
             guard query != oldValue else { return }
             session.update(query: query, exclusions: exclusions)
+            if !PathCompletion.isPathQuery(query) {
+                pathResults = []
+            }
             publish()
+            onQueryChanged?(query)
         }
     }
     @Published private(set) var results: [QuickResult] = []
@@ -18,21 +22,34 @@ final class QuickSearchModel: ObservableObject {
     @Published private(set) var mode: QuickSearchMode = .folders
     @Published var focusToken = 0
 
+    var onQueryChanged: ((String) -> Void)?
+
     private var session = QuickSearchSession()
+    private var pathResults: [QuickResult] = []
     private var exclusions = ExclusionRules()
     private var onActivate: ((QuickResult) -> Void)?
 
-    var selected: QuickResult? { session.selected }
+    var selected: QuickResult? {
+        guard let selectedIndex, results.indices.contains(selectedIndex) else { return nil }
+        return results[selectedIndex]
+    }
 
     func reset(base: [QuickResult], exclusions: ExclusionRules,
                onActivate: @escaping (QuickResult) -> Void) {
         self.exclusions = exclusions
         self.onActivate = onActivate
         session = QuickSearchSession(base: base)
+        pathResults = []
         mode = .folders
         query = ""
         publish()
         focusToken += 1
+    }
+
+    func setPathResults(_ newResults: [QuickResult], for targetQuery: String) {
+        guard query == targetQuery, PathCompletion.isPathQuery(query) else { return }
+        pathResults = newResults
+        publish()
     }
 
     func beginScan() {
@@ -52,8 +69,12 @@ final class QuickSearchModel: ObservableObject {
     }
 
     func move(by delta: Int) {
-        session.moveSelection(by: delta)
-        publish()
+        guard !results.isEmpty else {
+            selectedIndex = nil
+            return
+        }
+        let current = selectedIndex ?? (delta > 0 ? -1 : results.count)
+        selectedIndex = max(0, min(results.count - 1, current + delta))
     }
 
     func activateSelected() {
@@ -66,9 +87,25 @@ final class QuickSearchModel: ObservableObject {
     }
 
     private func publish() {
-        results = session.results
+        let previousPath = selected?.path
+        if mode == .folders, PathCompletion.isPathQuery(query), !pathResults.isEmpty {
+            var merged: [QuickResult] = []
+            var seen = Set<String>()
+            for item in pathResults + session.results {
+                let key = PathKey.normalize(item.path)
+                guard seen.insert(key).inserted else { continue }
+                merged.append(item)
+            }
+            results = merged
+        } else {
+            results = session.results
+        }
         isIndexing = session.isIndexing
-        selectedIndex = session.selectedIndex
+        if let previousPath, let index = results.firstIndex(where: { $0.path == previousPath }) {
+            selectedIndex = index
+        } else {
+            selectedIndex = results.isEmpty ? nil : 0
+        }
     }
 }
 
@@ -193,10 +230,12 @@ struct QuickSearchView: View {
     private func row(_ result: QuickResult, selected: Bool) -> some View {
         let content = ResultRowContent.quick(result)
         return HStack(spacing: ResultRowLayout.spacing) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: result.path))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: ResultRowLayout.iconWidth, height: ResultRowLayout.iconWidth)
+            AsyncFileIcon(
+                path: result.path,
+                size: ResultRowLayout.iconWidth,
+                fallbackSystemName: result.kind == .application ? "app.fill" : "folder.fill",
+                fallbackColor: result.kind == .application ? .secondary : .orange
+            )
             VStack(alignment: .leading, spacing: 1) {
                 Text(content.name)
                     .font(.system(size: QuickSearchTypography.size(for: .rowName),
@@ -245,6 +284,7 @@ final class QuickSearchController {
     private var resignObserver: NSObjectProtocol?
     private var scanTask: Task<Void, Never>?
     private var applicationScanTask: Task<Void, Never>?
+    private var pathCompletionTask: Task<Void, Never>?
     private var previousApp: NSRunningApplication?
     private(set) var isVisible = false
 
@@ -272,6 +312,9 @@ final class QuickSearchController {
         let exclusions = ExclusionStore().rules
         let started = Date().timeIntervalSinceReferenceDate
         let base = loadBase(exclusions: exclusions)
+        model.onQueryChanged = { [weak self] query in
+            self?.schedulePathCompletion(query: query, exclusions: exclusions)
+        }
         model.reset(base: base, exclusions: exclusions) { [weak self] result in
             self?.activate(result)
         }
@@ -313,6 +356,8 @@ final class QuickSearchController {
         scanTask = nil
         applicationScanTask?.cancel()
         applicationScanTask = nil
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
         removeKeyMonitor()
         if let resignObserver {
             NotificationCenter.default.removeObserver(resignObserver)
@@ -378,6 +423,19 @@ final class QuickSearchController {
             guard !Task.isCancelled else { return }
             self?.model.finishScan(applications)
             Diagnostics.shared.log("quick search application catalog count=\(applications.count)")
+        }
+    }
+
+    private func schedulePathCompletion(query: String, exclusions: ExclusionRules) {
+        pathCompletionTask?.cancel()
+        pathCompletionTask = nil
+        guard PathCompletion.isPathQuery(query) else { return }
+        pathCompletionTask = Task { [weak self] in
+            let results = await Task.detached(priority: .userInitiated) {
+                PathCompletion.complete(query, exclusions: exclusions, limit: 50)
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.model.setPathResults(results, for: query)
         }
     }
 

@@ -119,15 +119,18 @@ struct BarExpansionView: View {
         if sections.isEmpty {
             emptyState
         } else {
+            let sectionBases = Self.sectionBaseIndices(sections)
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                        ForEach(Array(sections.enumerated()), id: \.offset) { sectionOffset, section in
+                            let base = sectionBases[sectionOffset]
                             sectionHeader(section.kind)
-                            ForEach(Array(rowsWithIndex(of: section).enumerated()),
-                                    id: \.element.row.path) { _, entry in
-                                row(entry.row, index: entry.index)
-                                    .id(entry.index)
+                            ForEach(Array(section.rows.enumerated()),
+                                    id: \.element.path) { rowOffset, item in
+                                let index = base + rowOffset
+                                row(item, index: index)
+                                    .id(index)
                             }
                         }
                     }
@@ -176,18 +179,15 @@ struct BarExpansionView: View {
         .padding(.bottom, BarOverlayVisualStyle.sectionHeaderBottomPadding)
     }
 
-    private struct IndexedRow {
-        let index: Int
-        let row: BarResultRow
-    }
-
-    private func rowsWithIndex(of section: BarExpansionSection) -> [IndexedRow] {
+    private static func sectionBaseIndices(_ sections: [BarExpansionSection]) -> [Int] {
         var base = 0
-        for s in model.expansionSections {
-            if s == section { break }
-            base += s.rows.count
+        var bases: [Int] = []
+        bases.reserveCapacity(sections.count)
+        for section in sections {
+            bases.append(base)
+            base += section.rows.count
         }
-        return section.rows.enumerated().map { IndexedRow(index: base + $0.offset, row: $0.element) }
+        return bases
     }
 
     private func row(_ row: BarResultRow, index: Int) -> some View {

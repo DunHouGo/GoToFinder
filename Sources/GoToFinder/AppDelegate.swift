@@ -31,8 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 otherRunningBundleIDs: others.compactMap { $0.bundleIdentifier }) {
                 Diagnostics.shared.log("duplicate instance rejected pid=\(getpid()) "
                     + "existing=\(others.map { Int($0.processIdentifier) })")
-                presentAlert(title: "GoToFinder 已在运行",
-                             message: "请使用菜单栏图标或 ⌥G；本实例不会注册热键，将自动退出。")
+                presentAlert(title: L10n.t(.appAlreadyRunningTitle),
+                             message: L10n.t(.appAlreadyRunningMessage))
                 NSApp.terminate(nil)
                 return
             }

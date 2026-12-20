@@ -41,6 +41,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/GoToFinder"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+for lproj in Resources/*.lproj; do
+  [[ -d "$lproj" ]] && cp -R "$lproj" "$APP/Contents/Resources/"
+done
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "==> generate AppIcon.icns"

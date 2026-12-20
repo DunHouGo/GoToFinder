@@ -83,6 +83,57 @@ enum DiagnosticsGateTests {
             try expect(text.contains("visible-line"), "enabled must write the line")
             try expect(!text.contains("hidden-line"), "disabled lines must stay out")
         }
+
+        suite.test("diagnostics rolls log file across days and prunes old logs") {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtf-log-roll-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+
+            let calendar = Calendar(identifier: .gregorian)
+            let day1 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1))!
+            let day2 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2))!
+            let lock = NSLock()
+            var currentDate = day1
+            let log = Diagnostics(
+                logDirectory: directory,
+                retentionCount: 2,
+                now: {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    return currentDate
+                },
+                isEnabled: { true }
+            )
+
+            // 预置两条更早的旧日志
+            try Data("old1".utf8).write(to: directory.appendingPathComponent("gotofinder-2026-11-28.log"))
+            try Data("old2".utf8).write(to: directory.appendingPathComponent("gotofinder-2026-11-29.log"))
+
+            log.log("day-one-entry")
+            log.flush()
+            try expectEqual(log.logFileURL.lastPathComponent, "gotofinder-2026-12-01.log", "day1 file")
+
+            lock.lock()
+            currentDate = day2
+            lock.unlock()
+
+            log.log("day-two-entry")
+            log.flush()
+            try expectEqual(log.logFileURL.lastPathComponent, "gotofinder-2026-12-02.log", "rolled to day2")
+
+            let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .filter { $0.hasPrefix("gotofinder-") && $0.hasSuffix(".log") }
+                .sorted()
+            try expectEqual(files, ["gotofinder-2026-12-01.log", "gotofinder-2026-12-02.log"],
+                            "retains newest 2 daily logs")
+            let day1Text = try String(contentsOf: directory.appendingPathComponent("gotofinder-2026-12-01.log"),
+                                      encoding: .utf8)
+            let day2Text = try String(contentsOf: directory.appendingPathComponent("gotofinder-2026-12-02.log"),
+                                      encoding: .utf8)
+            try expect(day1Text.contains("day-one-entry"), "day1 contains first entry")
+            try expect(day2Text.contains("day-two-entry"), "day2 contains second entry")
+        }
     }
 }
 

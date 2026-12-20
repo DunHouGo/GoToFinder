@@ -44,13 +44,15 @@ Sources/
     MemoryDump.swift      # --dump-memory：打印四条记忆链路内容与写入条件
     OverlayPlacement.swift# 多屏贴边几何（纯函数）
     AXTreeDumper.swift    # S1/S2 诊断 dump
-    Diagnostics.swift     # os.Logger + 落盘日志
+    PathCompletion.swift  # `/` 与 `~` 实时父目录子目录补全
+    Diagnostics.swift     # os.Logger + 按天滚动落盘日志（默认保留 7 天）
     AppSettings.swift     # UserDefaults 开关
   GoToFinder/             # App 入口与 UI
     main.swift            # 参数分发 / NSApplication
     AppDelegate.swift     # 菜单栏、窗口、测试面板、诊断
     AppCoordinator.swift  # 监听 / 浮层 / 自动跳转 / 失败恢复
-    OverlayView.swift     # 浮层 UI（三种点击模式 + 方向键/Return/Esc）
+    AsyncFileIcon.swift   # 异步文件图标缓存与占位渲染
+    OverlayView.swift     # 浮层 UI（横栏/侧栏、点击模式、光标与快捷键）
     OverlayController.swift # 非激活 NSPanel
     SettingsView.swift    # 设置 + 首次授权引导
     OverlayProbe.swift    # 非激活点击探针
@@ -87,7 +89,7 @@ swift build -c release --product GoToFinder     # release
 swift run GoToFinderKitTests
 ```
 
-当前结果：**125/125 passed, 0 failed**。覆盖：
+当前结果：**617/617 passed, 0 failed**。覆盖：
 
 - `Frecency`：半衰、频率、收藏 2x、同 App 1.35x、零访问
 - `PathKey`：尾斜杠、大小写、`..`、`~`、排除目录
@@ -183,20 +185,20 @@ defaults delete com.gotofinder.app 2>/dev/null || true
 ## 运行与授权（一次性）
 
 ```bash
-open /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app
+open ./dist/GoToFinder.app
 ```
 
 启动后 App 会自己调用 `AXIsProcessTrustedWithOptions(prompt: true)` 弹出系统引导，**你只需要**：
 
 1. 在弹窗里点 **「打开系统设置」**。
 2. 在「隐私与安全性 → 辅助功能」里：先把列表里**旧的 GoToFinder 条目**点 `−` 删除，
-   再用 `+` 添加 `/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app`，打开开关。
+   再用 `+` 添加 `./dist/GoToFinder.app`，打开开关。
 3. 菜单栏 GoToFinder 图标 → **Quit**，再启动一次。
 
 确认（应打印 `ax=true`、退出码 0）：
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --check-permissions
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --check-permissions
 ```
 
 `CGEvent` 发送按键（PostEvent）权限同理：若 `--check-permissions` 里 `postEvent=false`，
@@ -223,9 +225,9 @@ open /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app
 自动化方式（不需要辅助功能授权，因为读的是本进程自己的 AX 树）：
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --test-dialog
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --open-settings
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --show-onboarding
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --test-dialog
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --open-settings
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --show-onboarding
 ```
 
 启动 1 秒后自动打开测试面板；日志里出现
@@ -235,10 +237,10 @@ open /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app
 
 ```bash
 # 只观察：打开任意 App 的 Open/Save 面板，事件会实时追加到日志
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --watch-panels
+open -n ./dist/GoToFinder.app --args --watch-panels
 
 # 自证：自动把 ⌘O 发给 TextEdit，复现一次真实的跨 App Open 面板
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --watch-panels --trigger-app com.apple.TextEdit
+open -n ./dist/GoToFinder.app --args --watch-panels --trigger-app com.apple.TextEdit
 sleep 6
 cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/watch-panels-*.txt | head -1)"
 ```
@@ -281,14 +283,14 @@ Finder 路径的读取顺序：窗口 `AXDocument` → `AXURL` / `AXPathField` �
 等价的手动方式：
 
 ```bash
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --watch-finder --seconds 45
+open -n ./dist/GoToFinder.app --args --watch-finder --seconds 45
 cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/watch-finder-*.txt | head -1)"
 ```
 
 ### 查看记忆库内容与写入条件
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-memory
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-memory
 ```
 
 会打印 `finder_state`、最近目录、收藏、按 App 记忆、自动跳转设置，以及每条链路“什么条件下才写入”。
@@ -297,21 +299,21 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/watch-finder-*.txt | head -1)
 
 ```bash
 # 只看收藏现状（顺序 = 浮层 FAVORITES 分组顺序）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-favorites
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-favorites
 
 # 真实写入 favorites 表并验证：置顶、全局跨 App 可见、与最近去重
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder \
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder \
   --verify-favorites /Users/dunhou/gtf-verify/B --app com.apple.TextEdit
 
 # 连 Unpin 一起验证（并清理测试收藏）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder \
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder \
   --verify-favorites /Users/dunhou/gtf-verify/B --unpin
 ```
 
 ### 四种自动跳转优先级（不打开面板的决策验证）
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder \
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder \
   --verify-policies --dir-a /Users/dunhou/gtf-verify/A --dir-b /Users/dunhou/gtf-verify/B
 ```
 
@@ -323,7 +325,7 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/watch-finder-*.txt | head -1)
 ### 查看 Finder 路径来源
 
 ```bash
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --probe-finder
+open -n ./dist/GoToFinder.app --args --probe-finder
 cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/probe-finder-*.txt | head -1)"
 ```
 
@@ -332,7 +334,7 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/probe-finder-*.txt | head -1)
 先退出正在运行的 GoToFinder（避免两个实例同时响应面板），然后：
 
 ```bash
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n ./dist/GoToFinder.app \
   --args --verify-auto-jump /Users/dunhou/gtf-verify/B --finder-a /Users/dunhou/gtf-verify/A
 sleep 14
 cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/auto-jump-*.txt | head -1)"
@@ -345,7 +347,7 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/auto-jump-*.txt | head -1)"
 反向场景（面板目录就是 Finder 目录，不应跳）：
 
 ```bash
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n ./dist/GoToFinder.app \
   --args --verify-auto-jump /Users/dunhou/gtf-verify/B --expect-no-jump --panel-dir /Users/dunhou/gtf-verify/B
 ```
 
@@ -362,11 +364,11 @@ open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
 
 ```bash
 # 监听到保存面板出现
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n ./dist/GoToFinder.app \
   --args --watch-panels --trigger-app com.apple.TextEdit --trigger-save-as
 
 # 保存面板的自动跳转验证
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n ./dist/GoToFinder.app \
   --args --verify-auto-jump /Users/dunhou/gtf-verify/B --finder-a /Users/dunhou/gtf-verify/A --panel-kind-save
 ```
 
@@ -378,7 +380,7 @@ open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
 
 ```bash
 # 面板出现后自动发 ⌘H，验证浮层消失（日志出现 CLOSE + OVERLAY hide）
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n ./dist/GoToFinder.app \
   --args --watch-panels --trigger-app com.apple.TextEdit --trigger-hide
 ```
 
@@ -440,7 +442,7 @@ t=+2848ms jump confirmed target="/Users/dunhou/gtf-verify/B" panelDir="/Users/du
 授权确认 `ax=true` 后，执行（绝对路径，可在任意目录照抄）：
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-all /Users/dunhou/dev
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-all /Users/dunhou/dev
 ```
 
 它自己打开一个受控 `NSOpenPanel`（真实走 `openAndSavePanelService` XPC），然后依次打印：
@@ -460,7 +462,7 @@ t=+2848ms jump confirmed target="/Users/dunhou/gtf-verify/B" panelDir="/Users/du
 如果终端里报 `ax=false`（TCC 可能按 responsible process 归到终端），改用 GUI 上下文，读最新 transcript：
 
 ```bash
-open -n /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --verify-all /Users/dunhou/dev
+open -n ./dist/GoToFinder.app --args --verify-all /Users/dunhou/dev
 sleep 10
 cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/verify-*.txt | head -1)"
 ```
@@ -470,7 +472,7 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/verify-*.txt | head -1)"
 先打开目标 App 的 Open/Save 对话框并保持显示，再执行：
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-jump /Users/dunhou/dev
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-jump /Users/dunhou/dev
 ```
 
 输出同样的逐步 AX 结果，但没有受控面板与前后目录复核。
@@ -478,9 +480,9 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/verify-*.txt | head -1)"
 ### S2 面板 AX 树
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose
 # 指定 App pid：
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose --pid <pid>
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose --pid <pid>
 ```
 
 - 报告写到 `~/Library/Logs/GoToFinder/s2-<timestamp>.txt`，并打印到终端。
@@ -491,7 +493,7 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/verify-*.txt | head -1)"
 
 照着点一遍即可判断是否达标；每条都对应上面的自动化证据。
 
-- [ ] **1. 识别**：TextEdit 按 `⌘O` → 浮层出现，分组标题是英文 `FAVORITES / THIS APP / RECENT`（不汉化），路径用 `~` 缩写。
+- [ ] **1. 识别**：TextEdit 按 `⌘O` → 浮层出现，分组标题随当前界面语言切换（如中文“收藏 / 此 App / 最近访问”或英文 `Favorites / This app / Recent`），路径用 `~` 缩写。
 - [ ] **2. 点击跳转**：单击任意最近目录 → 面板跳到该目录，前台仍是 TextEdit，浮层显示 `Jumped to …`。
 - [ ] **3. 收藏写入**：右键某行 → Pin → 关闭并重新打开面板，该行出现在 `FAVORITES` 顶部；`--dump-favorites` 能看到同一条。
 - [ ] **4. 收藏全局 + 去重**：在 TextEdit 收藏的目录，打开 Preview 的 `⌘O` 也出现在 `FAVORITES`；同一路径在列表里只出现一次。
@@ -507,25 +509,25 @@ cat "$(ls -t /Users/dunhou/Library/Logs/GoToFinder/verify-*.txt | head -1)"
 
 ```bash
 # 一次完整验证（需要辅助功能 + PostEvent）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-all /Users/dunhou/dev
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-all /Users/dunhou/dev
 
 # 一次真实跳转到别的 App 面板的逐步 AX 取证
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-jump /Users/dunhou/dev
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --verify-jump /Users/dunhou/dev
 
 # 权限速查（打印 ax= / postEvent=）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --check-permissions
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --check-permissions
 
 # S2 / 面板 AX 树（需要辅助功能权限）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --diagnose
 
 # 多显示器贴边几何（无需权限）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --probe-displays
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --probe-displays
 
 # 非激活 NSPanel 收鼠标探针（需人工点击，12 秒）
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --probe-overlay
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --probe-overlay
 
 # 自动探针：真实 OverlayView + 合成单击 + 方向键/Return/Esc（需 PostEvent）
-open -n --stdout /tmp/gtf-probe.out /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app --args --probe-overlay --auto
+open -n --stdout /tmp/gtf-probe.out ./dist/GoToFinder.app --args --probe-overlay --auto
 ```
 
 `--probe-overlay` 步骤：先点一下别的 App 窗口，再单击屏幕中央的蓝色浮层；终端会打印
@@ -540,7 +542,7 @@ open -n --stdout /tmp/gtf-probe.out /Users/dunhou/dev/GoToFinder/dist/GoToFinder
 排查“装了但看不到图标”：
 
 ```bash
-/Users/dunhou/dev/GoToFinder/dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-status-items
+./dist/GoToFinder.app/Contents/MacOS/GoToFinder --dump-status-items
 ```
 
 会打印 `count`、`item.visible/length`、`button.frame`、`image` 尺寸与 `template`、
@@ -561,7 +563,7 @@ defaults write com.gotofinder.app showInDock -bool true
 ### 端到端耗时基准（`--bench-panels`）
 
 ```bash
-open -n --stdout /tmp/gtf-bench.out /Users/dunhou/dev/GoToFinder/dist/GoToFinder.app \
+open -n --stdout /tmp/gtf-bench.out ./dist/GoToFinder.app \
   --args --bench-panels --iterations 10 --trigger-app com.apple.TextEdit
 # 约 18 秒后读取
 cat /tmp/gtf-bench.out

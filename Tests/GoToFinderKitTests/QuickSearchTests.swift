@@ -153,5 +153,35 @@ enum QuickSearchTests {
             let depth2 = DirectoryScan.scan(root: root.path, depth: 2, exclusions: rules)
             try expect(depth2.contains { $0.displayName == "b" }, "二级目录")
         }
+
+        suite.test("path completion parses slash and tilde queries and lists live subdirectories") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("path-comp-\(UUID().uuidString)", isDirectory: true)
+            let fm = FileManager.default
+            defer { try? fm.removeItem(at: root) }
+            try fm.createDirectory(at: root.appendingPathComponent("Alpha"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: root.appendingPathComponent("Alpine"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: root.appendingPathComponent("Beta"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: root.appendingPathComponent("node_modules"), withIntermediateDirectories: true)
+            try Data("file".utf8).write(to: root.appendingPathComponent("AlphaFile.txt"))
+
+            try expectEqual(PathCompletion.isPathQuery("/usr"), true)
+            try expectEqual(PathCompletion.isPathQuery("~/Desktop"), true)
+            try expectEqual(PathCompletion.isPathQuery("Desktop"), false)
+
+            let parsed = PathCompletion.parse("~/Doc", home: "/Users/alice")
+            try expectEqual(parsed?.parentDirectory, "/Users/alice")
+            try expectEqual(parsed?.prefix, "doc")
+
+            let rules = ExclusionRules(folderEntries: ["node_modules"], extensionEntries: [])
+            let children = PathCompletion.complete(root.path + "/al", exclusions: rules)
+            try expectEqual(children.map(\.displayName), ["Alpha", "Alpine"], "只补全匹配目录并过滤文件")
+
+            let exact = PathCompletion.complete(root.path + "/Alpha", exclusions: rules)
+            try expectEqual(exact.first?.displayName, "Alpha", "精确存在目录置顶直达")
+
+            let all = PathCompletion.complete(root.path + "/", exclusions: rules)
+            try expect(!all.contains { $0.displayName == "node_modules" }, "排除目录不进实时补全")
+        }
     }
 }

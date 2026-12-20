@@ -67,5 +67,19 @@ enum BarInputCaretModelTests {
             try expectEqual(model(active: true, text: "a").showsPlaceholder, false)
             try expectEqual(model(active: true, text: "").showsPlaceholder, true)
         }
+
+        suite.test("caretIndex moves caret inside text and selectAll hides caret") {
+            let mid = BarInputCaretModel(isActive: true, text: "Desktop", placeholder: "",
+                                         caretIndex: 3, measureTextWidth: measure)
+            try expectEqual(mid.showsCaret, true, "未全选时显示光标")
+            try expectEqual(mid.caretX, BarInputCaretModel.horizontalPadding + 18,
+                            accuracy: 0.01, "光标位于前 3 个字符后")
+
+            let all = BarInputCaretModel(isActive: true, text: "Desktop", placeholder: "",
+                                         selectAll: true, measureTextWidth: measure)
+            try expectEqual(all.showsCaret, false, "全选态不画闪烁竖线")
+            try expectEqual(all.showsSelection, true, "全选态显示选区底色")
+            try expectEqual(all.selectionWidth, 42, accuracy: 0.01, "选区宽度等于全文宽")
+        }
     }
 }

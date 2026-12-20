@@ -105,7 +105,9 @@ struct OverlaySettingsActionRectKey: PreferenceKey {
 
 @MainActor
 public final class OverlayModel: ObservableObject {
-    @Published public var items: [FolderSuggestion] = []
+    @Published public var items: [FolderSuggestion] = [] {
+        didSet { invalidateDerivedCache() }
+    }
     @Published public var panel: PanelInfo?
     @Published public var selectedID: Int64?
     /// 非失败的一次性状态（例如“已跳转”）。
@@ -117,7 +119,17 @@ public final class OverlayModel: ObservableObject {
     /// 上一次跳转失败（面板目录没变）。失败没被解决前不会被“有候选”覆盖。
     @Published public var failure: JumpFailureInfo?
     /// 浮层内过滤词。
-    @Published public var query = ""
+    @Published public var query = "" {
+        didSet {
+            if query != oldValue { invalidateDerivedCache() }
+            if caretIndex > query.count { caretIndex = query.count }
+            if query.isEmpty { selectAll = false }
+        }
+    }
+    /// 光标在 `query` 中的字符偏移（0...query.count）。
+    @Published public var caretIndex: Int = 0
+    /// 是否全选了 `query`（⌘A）。
+    @Published public var selectAll: Bool = false
     /// 输入法组词中的未上屏文本（如拼音 `zhongw`）。
     @Published public var markedText = ""
     @Published public var clickMode: OverlayClickMode = .defaultValue
@@ -139,7 +151,9 @@ public final class OverlayModel: ObservableObject {
     /// 本次实际解析出的位置；`.side` 表示沿用旧侧栏布局。
     @Published public var resolvedPlacement: OverlayPlacementMode = .side
     /// 面板当前目录（来自 Finder 状态），横栏第一个 chip。
-    @Published public var currentFolderPath: String?
+    @Published public var currentFolderPath: String? {
+        didSet { invalidateDerivedCache() }
+    }
 
     /// 横栏模式（bottom/top）与旧侧栏模式的渲染开关。
     public var isBarMode: Bool {
@@ -147,7 +161,9 @@ public final class OverlayModel: ObservableObject {
     }
 
     /// 横栏当前可见的 chip 数量上限（随窗口宽度更新，供 `+N` 菜单复用）。
-    @Published public var barChipLimit = 8
+    @Published public var barChipLimit = 8 {
+        didSet { if barChipLimit != oldValue { cachedBarChipSet = nil } }
+    }
 
     /// 横栏输入区是否处于真正的输入态：只有这时才画光标；浮层刚出现/鼠标 hover chip 时为 false。
     @Published public var inputFocused = false
@@ -166,7 +182,13 @@ public final class OverlayModel: ObservableObject {
             expansionRowCount: isExpansionVisible ? expansionRows.count : 0)
     }
     /// 当前目录一层扫描出的文件（只在有查询时展示，不做全盘索引）。
-    @Published public var fileItems: [SearchResultItem] = []
+    @Published public var fileItems: [SearchResultItem] = [] {
+        didSet { invalidateDerivedCache() }
+    }
+    /// 输入 `/` 或 `~` 时后台枚举出的父目录实时子目录补全。
+    @Published public var pathSuggestions: [FolderSuggestion] = [] {
+        didSet { invalidateDerivedCache() }
+    }
     /// 二次弹出面板里键盘选中的行（与 chips 的 selectedID 独立）。
     @Published public var expansionIndex = 0
     /// 鼠标 hover 的行（非 key 窗口由 AppKit 跟踪区驱动）；与键盘选中分开，选中态优先。
@@ -175,12 +197,38 @@ public final class OverlayModel: ObservableObject {
     /// 二次弹出行在宿主视图坐标（左上原点）里的 frame，供非 key 窗口的 AppKit 点击命中。
     public var expansionRowFrames: [CGRect] = []
 
+    // MARK: - 派生结果缓存（避免单帧重复分组/排序/拼音转换）
+    private var cachedGroupedSections: SuggestionGrouping.Sections?
+    private var cachedVisibleItems: [FolderSuggestion]?
+    private var cachedSections: SuggestionGrouping.Sections?
+    private var cachedExpansionSections: [BarExpansionSection]?
+    private var cachedExpansionRows: [BarResultRow]?
+    private var cachedBarChipSet: (limit: Int, set: OverlayBarChipSet)?
+
+    private func invalidateDerivedCache() {
+        cachedGroupedSections = nil
+        cachedVisibleItems = nil
+        cachedSections = nil
+        cachedExpansionSections = nil
+        cachedExpansionRows = nil
+        cachedBarChipSet = nil
+    }
+
+    private var groupedSections: SuggestionGrouping.Sections {
+        if let cachedGroupedSections { return cachedGroupedSections }
+        let computed = SuggestionGrouping.sections(items)
+        cachedGroupedSections = computed
+        return computed
+    }
+
     /// 结果变化时通知控制器重排二次弹出面板（控制器注入，模型不碰窗口）。
     public var onResultsChanged: (() -> Void)?
     /// 文件行点击：跳到父目录后尝试写入文件名（由 App 层实现）。
     public var onOpenFile: ((SearchResultItem) -> Void)?
     /// 查询变化后由 App 层扫描当前目录一层，补文件结果。
     public var onQueryChangedForFiles: ((String) -> Void)?
+    /// 查询为 `/` 或 `~` 开头时由 App 层后台补全父目录子项。
+    public var onQueryChangedForPaths: ((String) -> Void)?
 
     public var isExpansionVisible: Bool {
         guard isBarMode else { return false }
@@ -189,22 +237,41 @@ public final class OverlayModel: ObservableObject {
     }
 
     /// 二次面板的分段：空闲态只列 RECENT → THIS APP（固定入口已由横栏承担，避免内容重复）；
-    /// 搜索态 Folders → Files。空段由 Kit 省略。
+    /// 搜索态 Folders → Files；`/` 或 `~` 路径态置顶实时父目录补全。空段由 Kit 省略。
     public var expansionSections: [BarExpansionSection] {
-        let grouped = SuggestionGrouping.sections(items)
-        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return BarExpansionSections.idlePanel(recent: grouped.recent, app: grouped.app)
+        if let cachedExpansionSections { return cachedExpansionSections }
+        let grouped = groupedSections
+        let result: [BarExpansionSection]
+        if !isSearching {
+            result = BarExpansionSections.idlePanel(recent: grouped.recent, app: grouped.app)
+        } else {
+            var built = BarExpansionSections.build(query: query,
+                                                   recent: grouped.recent,
+                                                   favorites: grouped.favorites,
+                                                   app: grouped.app,
+                                                   current: currentFolderSuggestion(),
+                                                   files: fileItems)
+            if PathCompletion.isPathQuery(query), !pathSuggestions.isEmpty {
+                let liveRows = pathSuggestions.map { BarResultRow.folder($0) }
+                let liveKeys = Set(pathSuggestions.map { PathKey.normalize($0.path) })
+                if let folderIdx = built.firstIndex(where: { $0.kind == .folders }) {
+                    let remaining = built[folderIdx].rows.filter { !liveKeys.contains(PathKey.normalize($0.path)) }
+                    built[folderIdx] = BarExpansionSection(kind: .folders, rows: liveRows + remaining)
+                } else {
+                    built.insert(BarExpansionSection(kind: .folders, rows: liveRows), at: 0)
+                }
+            }
+            result = built
         }
-        return BarExpansionSections.build(query: query,
-                                          recent: grouped.recent,
-                                          favorites: grouped.favorites,
-                                          app: grouped.app,
-                                          current: currentFolderSuggestion(),
-                                          files: fileItems)
+        cachedExpansionSections = result
+        return result
     }
 
     public var expansionRows: [BarResultRow] {
-        expansionSections.flatMap(\.rows)
+        if let cachedExpansionRows { return cachedExpansionRows }
+        let rows = expansionSections.flatMap(\.rows)
+        cachedExpansionRows = rows
+        return rows
     }
 
     public var selectedExpansionRow: BarResultRow? {
@@ -215,6 +282,14 @@ public final class OverlayModel: ObservableObject {
 
     public func setFileItems(_ newItems: [SearchResultItem]) {
         if fileItems != newItems { fileItems = newItems }
+        let rows = expansionRows
+        if expansionIndex >= rows.count { expansionIndex = max(0, rows.count - 1) }
+        onResultsChanged?()
+    }
+
+    public func setPathSuggestions(_ newItems: [FolderSuggestion], for targetQuery: String) {
+        guard query == targetQuery, PathCompletion.isPathQuery(query) else { return }
+        if pathSuggestions != newItems { pathSuggestions = newItems }
         let rows = expansionRows
         if expansionIndex >= rows.count { expansionIndex = max(0, rows.count - 1) }
         onResultsChanged?()
@@ -233,13 +308,18 @@ public final class OverlayModel: ObservableObject {
 
     /// `limit` 由横栏宽度决定，保证宽度不足时走 `+N` 而不是把 chip 裁掉。
     public func barChipSet(limit: Int) -> OverlayBarChipSet {
+        if let cachedBarChipSet, cachedBarChipSet.limit == limit {
+            return cachedBarChipSet.set
+        }
         // 用未拉平的分组，过滤交给 `chips`，这样搜索时分组仍按原顺序追加。
-        let sections = SuggestionGrouping.sections(items)
-        return OverlayBarLayout.shortcutChips(currentPath: currentFolderPath,
-                                              favorites: sections.favorites,
-                                              finderSidebar: sections.finderSidebar,
-                                              query: query,
-                                              limit: limit)
+        let grouped = groupedSections
+        let set = OverlayBarLayout.shortcutChips(currentPath: currentFolderPath,
+                                                 favorites: grouped.favorites,
+                                                 finderSidebar: grouped.finderSidebar,
+                                                 query: query,
+                                                 limit: limit)
+        cachedBarChipSet = (limit, set)
+        return set
     }
 
     public var barChips: [OverlayBarChip] { barChipSet.visible }
@@ -349,22 +429,31 @@ public final class OverlayModel: ObservableObject {
 
     /// 界面分组后的可见顺序（收藏 → 当前 App → 最近），键盘选择必须与之一致。
     public var orderedItems: [FolderSuggestion] {
-        SuggestionGrouping.ordered(items)
+        groupedSections.all
     }
 
     /// 过滤后的可见顺序：
     /// - 无过滤词：按分组（收藏 → APP → 最近）；
     /// - 有过滤词：按 `FolderSearch` 的相关度拉平展示（名称前缀优先）。
     public var visibleItems: [FolderSuggestion] {
-        isSearching ? SuggestionRanking.deduped(FolderSearch.filter(items, query: query))
-                    : SuggestionGrouping.ordered(items)
+        if let cachedVisibleItems { return cachedVisibleItems }
+        let computed = isSearching
+            ? SuggestionRanking.deduped(FolderSearch.filter(items, query: query))
+            : groupedSections.all
+        cachedVisibleItems = computed
+        return computed
     }
 
     public var sections: SuggestionGrouping.Sections {
+        if let cachedSections { return cachedSections }
+        let computed: SuggestionGrouping.Sections
         if isSearching {
-            return SuggestionGrouping.Sections(favorites: visibleItems, app: [], recent: [])
+            computed = SuggestionGrouping.Sections(favorites: visibleItems, app: [], recent: [])
+        } else {
+            computed = groupedSections
         }
-        return SuggestionGrouping.sections(items)
+        cachedSections = computed
+        return computed
     }
 
     public var state: OverlayState {
@@ -384,9 +473,19 @@ public final class OverlayModel: ObservableObject {
         onResultsChanged?()
     }
 
-    public func setQuery(_ newQuery: String) {
-        guard newQuery != query else { return }
+    public func setQuery(_ newQuery: String, caretIndex newCaret: Int? = nil) {
+        let changed = newQuery != query
+        guard changed else {
+            if let newCaret { caretIndex = min(max(0, newCaret), query.count) }
+            selectAll = false
+            return
+        }
         query = newQuery
+        caretIndex = min(max(0, newCaret ?? newQuery.count), newQuery.count)
+        selectAll = false
+        if !PathCompletion.isPathQuery(newQuery) {
+            pathSuggestions = []
+        }
         status = nil
         statusProgress = false
         failure = nil
@@ -398,38 +497,85 @@ public final class OverlayModel: ObservableObject {
         onInputEvent?("query: \"\(newQuery)\" visible=\(visibleItems.count)")
         onQueryChanged?(newQuery)
         onQueryChangedForFiles?(newQuery)
+        onQueryChangedForPaths?(newQuery)
         onResultsChanged?()
+    }
+
+    /// 在光标位置插入文本（若处于全选态则替换整个查询）。
+    public func insertQueryText(_ text: String) {
+        guard !text.isEmpty else { return }
+        inputFocused = true
+        if selectAll {
+            setQuery(text, caretIndex: text.count)
+            return
+        }
+        let idx = min(max(0, caretIndex), query.count)
+        let insertPos = query.index(query.startIndex, offsetBy: idx)
+        var updated = query
+        updated.insert(contentsOf: text, at: insertPos)
+        setQuery(updated, caretIndex: idx + text.count)
     }
 
     public func appendQuery(_ text: String) {
         // 用户开始打字就是进入输入态：光标出现，二次面板按 focused 的规则展开。
-        inputFocused = true
-        setQuery(query + text)
+        insertQueryText(text)
+    }
+
+    public func moveCaret(by delta: Int) {
+        guard !query.isEmpty else {
+            caretIndex = 0
+            selectAll = false
+            return
+        }
+        if selectAll {
+            caretIndex = delta < 0 ? 0 : query.count
+            selectAll = false
+            return
+        }
+        caretIndex = min(max(0, caretIndex + delta), query.count)
+    }
+
+    public func selectAllQuery() {
+        guard !query.isEmpty else { return }
+        selectAll = true
+        caretIndex = query.count
     }
 
     /// 点击横栏输入区：进入输入态并立即展开二级面板（即使查询为空）。
     public func focusInput() {
         guard !inputFocused else { return }
         inputFocused = true
+        caretIndex = query.count
+        selectAll = false
         selectionUserDriven = false
         onResultsChanged?()
     }
 
     public func blurInput() {
-        guard inputFocused || focusedElement != nil || !markedText.isEmpty else { return }
+        guard inputFocused || focusedElement != nil || !markedText.isEmpty || selectAll else { return }
         inputFocused = false
         focusedElement = nil
         markedText = ""
+        selectAll = false
         onResultsChanged?()
     }
 
     public func deleteBackward() {
         guard !query.isEmpty else { return }
-        setQuery(String(query.dropLast()))
+        if selectAll {
+            setQuery("", caretIndex: 0)
+            return
+        }
+        let idx = min(max(0, caretIndex), query.count)
+        guard idx > 0 else { return }
+        var updated = query
+        let removeIndex = updated.index(updated.startIndex, offsetBy: idx - 1)
+        updated.remove(at: removeIndex)
+        setQuery(updated, caretIndex: idx - 1)
     }
 
     public func clearQuery() {
-        setQuery("")
+        setQuery("", caretIndex: 0)
     }
 
     private func syncSelection() {
@@ -1014,10 +1160,15 @@ public struct OverlayView: View {
         let hasClearButton = !displayText.isEmpty
         let maxTextWidth = 190.0 - 16.0 - 20.0 - (hasClearButton ? 22.0 : 0.0)
             - BarInputCaretModel.horizontalPadding - 6.0
+        let effectiveCaretIndex = model.markedText.isEmpty
+            ? model.caretIndex
+            : displayText.count
         let caret = BarInputCaretModel(
             isActive: model.inputFocused,
             text: displayText,
             placeholder: t(.overlayBarPlaceholder),
+            caretIndex: effectiveCaretIndex,
+            selectAll: model.selectAll && model.markedText.isEmpty,
             maxTextWidth: maxTextWidth,
             measureTextWidth: { Self.textWidth($0, weight: displayText.isEmpty ? .regular : .medium) })
         return HStack(spacing: 6) {
@@ -1031,6 +1182,13 @@ public struct OverlayView: View {
                         .foregroundStyle(ink.opacity(surface.tertiaryTextOpacity))
                         .lineLimit(1)
                         .padding(.leading, caret.placeholderX)
+                }
+                if caret.showsSelection {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.32))
+                        .frame(width: max(4, min(caret.selectionWidth, maxTextWidth)), height: 15)
+                        .padding(.leading, BarInputCaretModel.horizontalPadding)
+                        .offset(x: caret.textOffset)
                 }
                 if !displayText.isEmpty {
                     (Text(model.query) + Text(model.markedText).underline())
@@ -1404,26 +1562,43 @@ public struct OverlayView: View {
                 .font(.system(size: OverlayTypography.size(for: .secondary), design: .monospaced))
                 .foregroundStyle(.tertiary)
             Spacer()
-            if model.isSearching {
+            if model.isSearching || model.inputFocused {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: OverlayTypography.size(for: .secondary)))
-                    Text(model.query)
-                        .font(.system(size: OverlayTypography.size(for: .secondary),
-                                      design: .monospaced))
-                        .lineLimit(1)
-                    Button {
-                        model.clearQuery()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: OverlayTypography.size(for: .secondary)))
+                    if model.isSearching {
+                        Text(model.query)
+                            .font(.system(size: OverlayTypography.size(for: .secondary),
+                                          design: .monospaced))
+                            .lineLimit(1)
+                        Button {
+                            model.clearQuery()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: OverlayTypography.size(for: .secondary)))
+                        }
+                        .buttonStyle(.borderless)
+                        .background(reportRect(OverlayClearQueryRectKey.self))
+                    } else {
+                        TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
+                            let elapsed = context.date.timeIntervalSince1970
+                            RoundedRectangle(cornerRadius: 0.8)
+                                .fill(Color.primary.opacity(0.75))
+                                .frame(width: BarInputCaretModel.caretWidth, height: 11)
+                                .opacity(BarSearchFeedback.caretVisible(at: elapsed) ? 1 : 0.3)
+                        }
+                        Text(t(.overlayBarPlaceholder))
+                            .font(.system(size: OverlayTypography.size(for: .caption)))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.borderless)
-                    .background(reportRect(OverlayClearQueryRectKey.self))
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.07), in: Capsule())
+                .background(Color.primary.opacity(model.inputFocused ? 0.10 : 0.07), in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(Color.primary.opacity(model.inputFocused ? 0.14 : 0), lineWidth: 0.5)
+                )
                 .foregroundStyle(.secondary)
             }
             if let kind = model.panel?.kind {
@@ -1837,10 +2012,7 @@ public struct OverlayView: View {
 
     private func folderIcon(_ item: FolderSuggestion) -> some View {
         ZStack(alignment: .bottomTrailing) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.path))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 16, height: 16)
+            AsyncFileIcon(path: item.path, size: 16, fallbackSystemName: "folder.fill", fallbackColor: .orange)
             if item.isFavorite {
                 Image(systemName: "star.fill")
                     .font(.system(size: 6.5, weight: .bold))
