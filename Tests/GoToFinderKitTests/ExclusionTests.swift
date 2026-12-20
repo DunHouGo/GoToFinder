@@ -76,5 +76,18 @@ enum ExclusionTests {
             try expectEqual(items.count, 1, "node_modules 子树不应进入建议")
             try expectEqual(items.first?.path, root + "/src", "保留未被排除的目录")
         }
+
+        suite.test("normalizedFolderEntry honors supplied home directory") {
+            try expectEqual(ExclusionRules.normalizedFolderEntry("~/Library", home: "/Users/alice"),
+                            "/Users/alice/Library", "must expand ~ using injected home")
+            try expectEqual(ExclusionRules.normalizedFolderEntry("~", home: "/Users/alice"),
+                            "/Users/alice", "bare ~ expands to injected home")
+        }
+
+        suite.test("bare folder name matching is case-insensitive") {
+            let rules = ExclusionRules(folderEntries: ["node_modules"], extensionEntries: [])
+            try expect(rules.isExcluded(path: "/Users/x/proj/NODE_MODULES/pkg", isDirectory: true),
+                       "bare folder match must be case-insensitive like extension match")
+        }
     }
 }

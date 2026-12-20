@@ -9,9 +9,9 @@ final class PanelSearchBridge {
 
     /// `keyword` 为空串表示清空面板搜索框。
     @discardableResult
-    func write(_ keyword: String, to pid: pid_t) -> Bool {
+    func write(_ keyword: String, to pid: pid_t, panel: PanelInfo? = nil) -> Bool {
         guard Permissions.accessibilityTrusted else { return false }
-        guard let field = searchField(for: pid) else { return false }
+        guard let field = searchField(for: pid, panel: panel) else { return false }
         guard AXSupport.isSettable(kAXValueAttribute as String, field) else {
             Diagnostics.shared.log("panel search: field not settable pid=\(pid)")
             return false
@@ -25,12 +25,19 @@ final class PanelSearchBridge {
         return rc == .success
     }
 
-    private func searchField(for pid: pid_t) -> AXUIElement? {
+    private func searchField(for pid: pid_t, panel: PanelInfo?) -> AXUIElement? {
         if let cachedField, cachedPid == pid, AXSupport.isAlive(cachedField) {
             return cachedField
         }
         cachedField = nil
-        for window in AXSupport.windows(of: pid) {
+        // 优先限定在目标文件面板窗口内查找，避免误写宿主文档窗口自带的 Search 输入框。
+        let windows: [AXUIElement]
+        if let panel, let target = PanelPathReader.window(for: panel) {
+            windows = [target]
+        } else {
+            windows = AXSupport.windows(of: pid)
+        }
+        for window in windows {
             var budget = 400
             if let field = findSearchField(in: window, depth: 0, budget: &budget) {
                 cachedPid = pid

@@ -68,6 +68,8 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
     public let lastVisited: Date?
     public let isFavorite: Bool
     public let isAppMemory: Bool
+    /// 是否是当前 App 通过 `app_memory` 显式设定的默认目录（区别于普通历史访问）。
+    public let isAppDefault: Bool
     public let isMissing: Bool
     /// 该 App 自己的访问次数：frecency 同分时用它做第二排序键。
     public let appVisitCount: Int
@@ -77,7 +79,7 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
     public init(id: Int64, path: String, displayName: String, score: Double,
                 visitCount: Int, lastVisited: Date?, isFavorite: Bool,
                 isAppMemory: Bool, isMissing: Bool, appVisitCount: Int = 0,
-                isFinderSidebar: Bool = false) {
+                isFinderSidebar: Bool = false, isAppDefault: Bool = false) {
         self.id = id
         self.path = path
         self.displayName = displayName
@@ -86,6 +88,7 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
         self.lastVisited = lastVisited
         self.isFavorite = isFavorite
         self.isAppMemory = isAppMemory
+        self.isAppDefault = isAppDefault
         self.isMissing = isMissing
         self.appVisitCount = appVisitCount
         self.isFinderSidebar = isFinderSidebar
@@ -96,7 +99,8 @@ public struct FolderSuggestion: Identifiable, Equatable, Sendable {
         FolderSuggestion(id: id, path: path, displayName: displayName, score: score,
                          visitCount: visitCount, lastVisited: lastVisited,
                          isFavorite: isFavorite, isAppMemory: isAppMemory, isMissing: missing,
-                         appVisitCount: appVisitCount, isFinderSidebar: isFinderSidebar)
+                         appVisitCount: appVisitCount, isFinderSidebar: isFinderSidebar,
+                         isAppDefault: isAppDefault)
     }
 }
 

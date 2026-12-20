@@ -3,6 +3,7 @@ import Foundation
 /// 菜单栏菜单项：设置 / 日志 / 清理遗留面板 ｜ 测试对话框 / 诊断 ｜ 版本号 / 热键状态 ｜ 退出。
 /// 退出固定在最末并单独分组，符合 macOS 菜单惯例。
 public enum AppMenuAction: String, CaseIterable, Sendable {
+    case quickSearch
     case openSettings
     case openLogs
     case cleanupPanels
@@ -12,6 +13,7 @@ public enum AppMenuAction: String, CaseIterable, Sendable {
 
     public var titleKey: L10nKey {
         switch self {
+        case .quickSearch: return .menuQuickSearch
         case .openSettings: return .menuSettings
         case .openLogs: return .menuOpenLogs
         case .cleanupPanels: return .menuCleanupPanels
@@ -75,6 +77,7 @@ public enum AppMenu {
         } ?? L10n.t(.menuVersionShort, language: language)
 
         var result: [AppMenuItem] = [
+            actionItem(.quickSearch, language: language),
             actionItem(.openSettings, language: language),
             actionItem(.openLogs, language: language),
             actionItem(.cleanupPanels, language: language),

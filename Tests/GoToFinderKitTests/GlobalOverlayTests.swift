@@ -142,5 +142,47 @@ enum GlobalOverlayTests {
             try expectEqual(GlobalOverlayHotkeyAdvice.suggestion(for: .optionG), .controlG,
                             "被占用时给出替代快捷键")
         }
+
+        suite.test("retry copy dismiss and clear-query hits win over input and rows") {
+            let input = CGRect(x: 0, y: 0, width: 320, height: 34)
+            let clear = CGRect(x: 210, y: 8, width: 16, height: 16)
+            let retry = CGRect(x: 220, y: 50, width: 44, height: 28)
+            let copy = CGRect(x: 268, y: 50, width: 44, height: 28)
+            let dismiss = CGRect(x: 290, y: 8, width: 28, height: 28)
+            let rows = [OverlayRowRect(id: 1, rect: CGRect(x: 8, y: 45, width: 304, height: 36))]
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 218, y: 16),
+                                                       rows: rows, gear: nil,
+                                                       input: input, clearQuery: clear),
+                            .clearQuery, "clear button inside header wins over input area")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 240, y: 64),
+                                                       rows: rows, gear: nil,
+                                                       retry: retry, copyPath: copy),
+                            .retry, "retry wins over row")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 280, y: 64),
+                                                       rows: rows, gear: nil,
+                                                       retry: retry, copyPath: copy),
+                            .copyPath, "copyPath wins over row")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 300, y: 16),
+                                                       rows: rows, gear: nil,
+                                                       input: input, dismissFeedback: dismiss),
+                            .dismissFeedback, "dismiss wins over input")
+        }
+
+        suite.test("overflow hit wins over rows and is disabled while feedback banner is shown") {
+            let overflow = CGRect(x: 240, y: 8, width: 32, height: 24)
+            let rows = [OverlayRowRect(id: 1, rect: CGRect(x: 8, y: 4, width: 300, height: 32))]
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 256, y: 20),
+                                                       rows: rows, gear: nil,
+                                                       overflow: overflow),
+                            .overflow, "overflow +N button wins over rows when active")
+            try expectEqual(OverlayChromeHitTesting.hit(point: CGPoint(x: 256, y: 20),
+                                                       rows: [], gear: nil,
+                                                       overflow: nil),
+                            .none, "stale overflow rect must be suppressed during feedback banner")
+            try expect(OverlayChromeHitTesting.shouldEnableClearQuery(query: "", markedText: "ni"),
+                       "clear button stays clickable when IME markedText is active even if query is empty")
+            try expect(!OverlayChromeHitTesting.shouldEnableClearQuery(query: "", markedText: ""),
+                       "clear button stays disabled when both query and markedText are empty")
+        }
     }
 }

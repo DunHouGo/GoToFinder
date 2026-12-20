@@ -634,12 +634,14 @@ public final class SQLiteStore {
                COUNT(v.id) AS visit_count,
                MAX(v.visited_at) AS last_visit,
                SUM(CASE WHEN v.app_bundle_id = ? THEN 1 ELSE 0 END) AS app_count,
-               EXISTS(SELECT 1 FROM favorites fav WHERE fav.folder_id = f.id) AS is_fav
+               EXISTS(SELECT 1 FROM favorites fav WHERE fav.folder_id = f.id) AS is_fav,
+               EXISTS(SELECT 1 FROM app_memory am WHERE am.folder_id = f.id AND am.app_bundle_id = ?) AS is_app_default
         FROM folders f
         LEFT JOIN visits v ON v.folder_id = f.id
         GROUP BY f.id;
         """)
         bindText(stmt, 1, bundleID)
+        bindText(stmt, 2, bundleID)
 
         struct Raw {
             let id: Int64
@@ -650,6 +652,7 @@ public final class SQLiteStore {
             let last: Date?
             let appVisits: Int
             let fav: Bool
+            let appDefault: Bool
         }
         var rows: [Raw] = []
         try forEachRow(stmt, "select suggestions") {
@@ -665,7 +668,8 @@ public final class SQLiteStore {
                 last: sqlite3_column_int64(stmt, 5) == 0 ? nil
                     : Date(timeIntervalSince1970: TimeInterval(sqlite3_column_int64(stmt, 5))),
                 appVisits: Int(sqlite3_column_int64(stmt, 6)),
-                fav: sqlite3_column_int(stmt, 7) != 0
+                fav: sqlite3_column_int(stmt, 7) != 0,
+                appDefault: sqlite3_column_int(stmt, 8) != 0
             ))
         }
         trace?.mark("db")
@@ -680,13 +684,15 @@ public final class SQLiteStore {
         }
         let maxCount = rows.map(\.visits).max() ?? 1
         let scored = rows.map { r in
+            let isSameApp = r.appVisits > 0 || r.appDefault
             let score = Frecency.score(visitCount: r.visits, lastVisited: r.last, now: now,
                                        maxCount: maxCount, isFavorite: r.fav,
-                                       isSameApp: r.appVisits > 0)
+                                       isSameApp: isSameApp)
             return FolderSuggestion(id: r.id, path: r.path, displayName: r.name,
                                     score: score, visitCount: r.visits, lastVisited: r.last,
-                                    isFavorite: r.fav, isAppMemory: r.appVisits > 0,
-                                    isMissing: r.missing, appVisitCount: r.appVisits)
+                                    isFavorite: r.fav, isAppMemory: isSameApp,
+                                    isMissing: r.missing, appVisitCount: r.appVisits,
+                                    isAppDefault: r.appDefault)
         }
         // 统一走 SuggestionRanking：frecency 同分时按该 App 访问次数、最近时间、路径排序，
         // 同时按规范化路径去重，保证同一目录在浮层里只出现一次。

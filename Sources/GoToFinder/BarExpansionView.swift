@@ -3,15 +3,10 @@ import AppKit
 import GoToFinderKit
 
 /// 二次弹出行矩形：坐标空间“左上原点、y 向下”，与 OverlayView 的行上报一致。
-struct ExpansionRowRect: Equatable {
-    let index: Int
-    let rect: CGRect
-}
-
 struct ExpansionRowRectsKey: PreferenceKey {
     static let coordinateSpace = "expansion-rows"
-    static let defaultValue: [ExpansionRowRect] = []
-    static func reduce(value: inout [ExpansionRowRect], nextValue: () -> [ExpansionRowRect]) {
+    static let defaultValue: [BarExpansionRowRect] = []
+    static func reduce(value: inout [BarExpansionRowRect], nextValue: () -> [BarExpansionRowRect]) {
         value.append(contentsOf: nextValue())
     }
 }
@@ -38,7 +33,7 @@ final class ExpansionClickHostView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let rects = rowRectsProvider?() ?? []
-        onRowHover?(rects.firstIndex(where: { $0.contains(point) }))
+        onRowHover?(BarExpansionHitRects.hitIndex(at: point, frames: rects))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -48,13 +43,13 @@ final class ExpansionClickHostView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let rects = rowRectsProvider?() ?? []
-        if let index = rects.firstIndex(where: { $0.contains(point) }) {
+        if let index = BarExpansionHitRects.hitIndex(at: point, frames: rects) {
             onRowClick?(index)
         }
     }
 
     override func resetCursorRects() {
-        (rowRectsProvider?() ?? []).forEach { addCursorRect($0, cursor: .pointingHand) }
+        (rowRectsProvider?() ?? []).filter { !$0.isEmpty }.forEach { addCursorRect($0, cursor: .pointingHand) }
     }
 }
 
@@ -64,6 +59,7 @@ struct BarExpansionView: View {
     @AccessibilityFocusState private var accessibilityFocus: OverlayFocusElement?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var surface: OverlaySurfaceTokens {
         OverlaySurfaceStyle.tokens(tone: colorScheme == .dark ? .dark : .light,
@@ -98,6 +94,11 @@ struct BarExpansionView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: BarOverlayVisualStyle.panelCornerRadius,
                                     style: .continuous))
+        .coordinateSpace(name: ExpansionRowRectsKey.coordinateSpace)
+        .onPreferenceChange(ExpansionRowRectsKey.self) { rects in
+            model.expansionRowFrames = BarExpansionHitRects.frames(
+                from: rects, rowCount: model.expansionRows.count)
+        }
         .onChange(of: model.focusedElement) { _, focus in
             accessibilityFocus = focus
         }
@@ -118,17 +119,30 @@ struct BarExpansionView: View {
         if sections.isEmpty {
             emptyState
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                        sectionHeader(section.kind)
-                        ForEach(Array(rowsWithIndex(of: section).enumerated()),
-                                id: \.element.row.path) { _, entry in
-                            row(entry.row, index: entry.index)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                            sectionHeader(section.kind)
+                            ForEach(Array(rowsWithIndex(of: section).enumerated()),
+                                    id: \.element.row.path) { _, entry in
+                                row(entry.row, index: entry.index)
+                                    .id(entry.index)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .onChange(of: model.expansionIndex) { _, newIndex in
+                    guard model.expansionRows.indices.contains(newIndex) else { return }
+                    if reduceMotion {
+                        proxy.scrollTo(newIndex, anchor: .center)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            proxy.scrollTo(newIndex, anchor: .center)
                         }
                     }
                 }
-                .padding(.vertical, 4)
             }
         }
     }
@@ -233,15 +247,11 @@ struct BarExpansionView: View {
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: ExpansionRowRectsKey.self,
-                                       value: [ExpansionRowRect(index: index,
-                                                                rect: proxy.frame(in: .named(ExpansionRowRectsKey.coordinateSpace)))])
+                                       value: [BarExpansionRowRect(
+                                           index: index,
+                                           rect: proxy.frame(in: .named(ExpansionRowRectsKey.coordinateSpace)))])
             }
         )
-        .onPreferenceChange(ExpansionRowRectsKey.self) { rects in
-            var frames = Array(repeating: CGRect.zero, count: max(1, model.expansionRows.count))
-            for item in rects where item.index < frames.count { frames[item.index] = item.rect }
-            model.expansionRowFrames = frames
-        }
         .onTapGesture {
             model.expansionIndex = index
             model.focusedElement = .expansionRow(index)

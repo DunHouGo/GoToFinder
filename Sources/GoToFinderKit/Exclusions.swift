@@ -22,8 +22,11 @@ public struct ExclusionRules: Equatable, Sendable {
                                              home: String = NSHomeDirectory()) -> String? {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
-        if value.hasPrefix("~") {
-            value = (value as NSString).expandingTildeInPath
+        if value == "~" {
+            value = home
+        } else if value.hasPrefix("~/") {
+            let trimmedHome = home.hasSuffix("/") ? String(home.dropLast()) : home
+            value = trimmedHome + String(value.dropFirst())
         }
         if value.hasPrefix("/") {
             value = (value as NSString).standardizingPath
@@ -62,8 +65,9 @@ public struct ExclusionRules: Equatable, Sendable {
                 if path == entry { return true }
                 if path.hasPrefix(entry + "/") { return true }
             } else {
-                // 裸名字：只匹配完整路径分量，避免 node_modules-old 之类的误伤。
-                if path.split(separator: "/").contains(Substring(entry)) { return true }
+                // 裸名字：只匹配完整路径分量（大小写不敏感，与后缀匹配一致），避免 node_modules-old 之类的误伤。
+                let target = entry.lowercased()
+                if path.split(separator: "/").contains(where: { $0.lowercased() == target }) { return true }
             }
         }
         return false

@@ -56,5 +56,46 @@ enum PanelClassifierTests {
                                         subrole: "AXStandardWindow", buttonTitles: ["Cancel", "Open"])
             try expectNil(PanelClassifier.classify(attrs))
         }
+
+        suite.test("maybePanel matches every classifier keyword and untitled sheets") {
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "Export", role: "AXWindow"),
+                       "Export title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "导出", role: "AXWindow"),
+                       "导出 title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "Choose Folder", role: "AXWindow"),
+                       "Choose title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "选择", role: "AXWindow"),
+                       "选择 title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "儲存", role: "AXWindow"),
+                       "儲存 title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "另存為", role: "AXWindow"),
+                       "另存為 title must pass pre-filter")
+            try expect(PanelClassifier.maybePanel(identifier: nil, title: "", role: "AXSheet"),
+                       "untitled AXSheet must pass pre-filter for Cancel+Open/Save fallback")
+            try expect(!PanelClassifier.maybePanel(identifier: "main-window", title: "README.md", role: "AXWindow"),
+                       "ordinary document window stays filtered out")
+        }
+
+        suite.test("panel window matcher selects matching sheet without falling back to host window") {
+            let host = PanelWindowCandidate(role: "AXWindow", identifier: "editor-window",
+                                            title: "Document.swift",
+                                            frame: CGRect(x: 0, y: 0, width: 1200, height: 800))
+            let saveSheet = PanelWindowCandidate(role: "AXSheet", identifier: "save-panel",
+                                                 title: "Save",
+                                                 frame: CGRect(x: 300, y: 200, width: 600, height: 420))
+            let matched = PanelWindowMatcher.matchIndex(
+                in: [host, saveSheet],
+                identifier: "save-panel",
+                title: "Save",
+                frame: CGRect(x: 300, y: 200, width: 600, height: 420))
+            try expectEqual(matched, 1, "must pick save sheet, never host window")
+
+            let missing = PanelWindowMatcher.matchIndex(
+                in: [host],
+                identifier: "save-panel",
+                title: "Save",
+                frame: CGRect(x: 300, y: 200, width: 600, height: 420))
+            try expectNil(missing, "must not return unrelated host document window when sheet is absent")
+        }
     }
 }

@@ -300,5 +300,37 @@ enum StoreTests {
             try expectEqual(memories.first?.bundleID, "com.example.testapp", "app memory row")
             try expectEqual(memories.first?.path, "/Users/Shared/gtf-new-row", "app memory path")
         }
+
+        suite.test("setAppDefault marks suggestion as app memory and default without visits") {
+            let (store, dir) = try makeStore()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let bundle = "com.example.defaultapp"
+            let visited = dir.appendingPathComponent("visited", isDirectory: true)
+            let chosen = dir.appendingPathComponent("chosen", isDirectory: true)
+            try FileManager.default.createDirectory(at: visited, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+
+            try store.record(JumpRecord(path: visited.path, bundleID: bundle,
+                                        appName: "DefaultApp", source: .dialogJump), now: now)
+            try store.setAppDefault(bundleID: bundle, path: chosen.path)
+
+            let items = try store.suggestions(for: bundle, now: now)
+            let chosenKey = PathKey.normalize(chosen.path)
+            let visitedKey = PathKey.normalize(visited.path)
+            let chosenRow = items.first { PathKey.normalize($0.path) == chosenKey }
+            let visitedRow = items.first { PathKey.normalize($0.path) == visitedKey }
+
+            try expectNotNil(chosenRow, "app default folder must appear in suggestions")
+            try expectEqual(chosenRow?.isAppMemory, true, "default folder joins THIS APP section")
+            try expectEqual(chosenRow?.isAppDefault, true, "default folder is flagged as app default")
+            try expectEqual(visitedRow?.isAppDefault, false, "historically visited folder is not the default")
+
+            // Clearing recent visits must still keep the app default visible in THIS APP.
+            try store.clearRecent()
+            let afterClear = try store.suggestions(for: bundle, now: now)
+            let surviving = afterClear.first { PathKey.normalize($0.path) == chosenKey }
+            try expectEqual(surviving?.isAppMemory, true, "app default stays in THIS APP after clearRecent")
+            try expectEqual(surviving?.isAppDefault, true, "app default flag survives clearRecent")
+        }
     }
 }

@@ -6,6 +6,8 @@ import CoreGraphics
 public enum OverlayFocusElement: Hashable, Sendable {
     case searchField
     case chip(Int64)
+    /// "+N 更多" 溢出芯片按钮——展示剩余 chip 的菜单，区别于 `…` 主菜单（.overflow）。
+    case moreChips
     case gear
     case overflow
     case expansionRow(Int)
@@ -15,6 +17,7 @@ public enum OverlayFocusElement: Hashable, Sendable {
         switch self {
         case .searchField: return "searchField"
         case .chip(let id): return "chip(\(id))"
+        case .moreChips: return "moreChips"
         case .gear: return "gear"
         case .overflow: return "overflow"
         case .expansionRow(let index): return "expansionRow(\(index))"
@@ -28,9 +31,11 @@ public enum OverlayFocusElement: Hashable, Sendable {
 /// 展开面板行是最后一层，只在面板可见时入链，避免焦点落到看不见的控件。
 public enum OverlayFocusChain {
     public static func elements(chipIDs: [Int64], hasGear: Bool, hasOverflow: Bool,
+                                hasMoreChips: Bool = false,
                                 expansionRowCount: Int) -> [OverlayFocusElement] {
         var chain: [OverlayFocusElement] = [.searchField]
         chain.append(contentsOf: chipIDs.map { .chip($0) })
+        if hasMoreChips { chain.append(.moreChips) }
         if hasGear { chain.append(.gear) }
         if hasOverflow { chain.append(.overflow) }
         if expansionRowCount > 0 {
@@ -51,6 +56,17 @@ public enum OverlayFocusChain {
         let next = (index + delta + elements.count) % elements.count
         return elements[next]
     }
+
+    /// 方向键是否允许滚动列表。
+    /// chip、+N、齿轮、省略号获得焦点时，↑↓ 不应移动列表选中项。
+    public static func allowsListMovement(focusedElement: OverlayFocusElement?) -> Bool {
+        switch focusedElement {
+        case .chip, .moreChips, .gear, .overflow:
+            return false
+        default:
+            return true
+        }
+    }
 }
 
 /// 激活键（空格 / Return）在焦点元素上的语义。纯分派，不碰 UI。
@@ -58,6 +74,8 @@ public enum OverlayFocusAction: Equatable, Sendable {
     case beginTextInput
     case openSettings
     case showOverflowMenu
+    /// +N 按钮弹出芯片溢出菜单（区别于 showOverflowMenu 的主 … 菜单）。
+    case showMoreChipsMenu
     case jumpChip(Int64)
     case openRow(Int)
 }
@@ -82,6 +100,7 @@ public enum OverlayFocusActivation {
         switch element {
         case .searchField: return .beginTextInput
         case .chip(let id): return .jumpChip(id)
+        case .moreChips: return .showMoreChipsMenu
         case .gear: return .openSettings
         case .overflow: return .showOverflowMenu
         case .expansionRow(let index): return .openRow(index)

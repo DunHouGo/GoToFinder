@@ -228,11 +228,8 @@ public enum SidebarSelector {
     }
 
     private static func panelWindow(for panel: PanelInfo) -> AXUIElement? {
-        let windows = AXSupport.windows(of: panel.pid)
-        return windows.first { window in
-            guard let frame = AXSupport.frame(of: window) else { return false }
-            return abs(frame.width - panel.frame.width) < 4 && abs(frame.height - panel.frame.height) < 4
-        } ?? windows.first
+        // 统一复用 PanelPathReader.window(for:)：兼容 AXSheet Save 面板且不会盲目回退到宿主主窗口。
+        PanelPathReader.window(for: panel)
     }
 
     private static func findOutline(in element: AXUIElement, depth: Int, budget: Int) -> AXUIElement? {

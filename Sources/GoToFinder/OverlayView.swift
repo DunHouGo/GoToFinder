@@ -62,6 +62,47 @@ struct OverlayUndoRectKey: PreferenceKey {
     }
 }
 
+/// 失败横幅 Retry / Copy / Dismiss 与清空搜索按钮的 AppKit 命中矩形。
+struct OverlayRetryRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+struct OverlayCopyPathRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+struct OverlayDismissRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+struct OverlayClearQueryRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
+struct OverlaySettingsActionRectKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0, next.height > 0 { value = next }
+    }
+}
+
 @MainActor
 public final class OverlayModel: ObservableObject {
     @Published public var items: [FolderSuggestion] = []
@@ -77,6 +118,8 @@ public final class OverlayModel: ObservableObject {
     @Published public var failure: JumpFailureInfo?
     /// 浮层内过滤词。
     @Published public var query = ""
+    /// 输入法组词中的未上屏文本（如拼音 `zhongw`）。
+    @Published public var markedText = ""
     @Published public var clickMode: OverlayClickMode = .defaultValue
     /// 表面背景不透明度（1 = 当前观感）。设置页拖动时直接改这里做实时预览，不写盘；
     /// 视图再按当前深/浅外观与 Increase Contrast 夹到对比度下限。
@@ -119,6 +162,7 @@ public final class OverlayModel: ObservableObject {
             chipIDs: isBarMode ? barChips.map(\.id) : [],
             hasGear: true,
             hasOverflow: isBarMode,
+            hasMoreChips: isBarMode && !barOverflowChips.isEmpty,
             expansionRowCount: isExpansionVisible ? expansionRows.count : 0)
     }
     /// 当前目录一层扫描出的文件（只在有查询时展示，不做全盘索引）。
@@ -222,7 +266,7 @@ public final class OverlayModel: ObservableObject {
     public var currentFolderIsDefaultForApp: Bool {
         guard sessionMode == .panel, let currentFolderPath else { return false }
         let key = PathKey.normalize(currentFolderPath)
-        return items.contains { PathKey.normalize($0.path) == key && $0.isAppMemory }
+        return items.contains { PathKey.normalize($0.path) == key && $0.isAppDefault }
     }
 
     public var barMenuContext: OverlayBarMenuContext {
@@ -372,8 +416,10 @@ public final class OverlayModel: ObservableObject {
     }
 
     public func blurInput() {
-        guard inputFocused else { return }
+        guard inputFocused || focusedElement != nil || !markedText.isEmpty else { return }
         inputFocused = false
+        focusedElement = nil
+        markedText = ""
         onResultsChanged?()
     }
 
@@ -412,6 +458,14 @@ public final class OverlayModel: ObservableObject {
     }
 
     public func clearUndo() {
+        undo = nil
+    }
+
+    /// 清除横栏或侧栏上的当前反馈提示（失败/状态/撤销），让列表或 chips 立即恢复。
+    public func dismissFeedback() {
+        failure = nil
+        status = nil
+        statusProgress = false
         undo = nil
     }
 
@@ -513,6 +567,31 @@ public final class OverlayModel: ObservableObject {
         if barInputRect != rect { barInputRect = rect }
     }
 
+    public private(set) var retryRect: CGRect = .zero
+    public func setRetryRect(_ rect: CGRect) {
+        if retryRect != rect { retryRect = rect }
+    }
+
+    public private(set) var copyPathRect: CGRect = .zero
+    public func setCopyPathRect(_ rect: CGRect) {
+        if copyPathRect != rect { copyPathRect = rect }
+    }
+
+    public private(set) var dismissFeedbackRect: CGRect = .zero
+    public func setDismissFeedbackRect(_ rect: CGRect) {
+        if dismissFeedbackRect != rect { dismissFeedbackRect = rect }
+    }
+
+    public private(set) var clearQueryRect: CGRect = .zero
+    public func setClearQueryRect(_ rect: CGRect) {
+        if clearQueryRect != rect { clearQueryRect = rect }
+    }
+
+    public private(set) var readOnlySettingsRect: CGRect = .zero
+    public func setReadOnlySettingsRect(_ rect: CGRect) {
+        if readOnlySettingsRect != rect { readOnlySettingsRect = rect }
+    }
+
     /// AppKit 层唯一的点击入口。语义与 SwiftUI 手势时代一致，统一由 `OverlayClickSemantics` 决定。
     public func handleClick(_ item: FolderSuggestion, mode: OverlayClickMode, clickCount: Int) {
         switch OverlayClickSemantics.intent(mode: mode, clickCount: clickCount) {
@@ -604,6 +683,7 @@ public struct OverlayView: View {
     @State private var languageTick = 0
     /// 每次按键的短促强调：背景变亮 80ms，让输入有即时反馈。
     @State private var queryPulse = false
+    @State private var queryPulseToken = 0
     /// 焦点链变化时同步 VoiceOver 焦点；非 key 窗口能否真正跟随由探针/实录验证。
     @AccessibilityFocusState private var accessibilityFocus: OverlayFocusElement?
     @Environment(\.colorScheme) private var colorScheme
@@ -682,6 +762,11 @@ public struct OverlayView: View {
         .onPreferenceChange(OverlayBarInputRectKey.self) { rect in
             model.setBarInputRect(rect)
         }
+        .onPreferenceChange(OverlayRetryRectKey.self) { model.setRetryRect($0) }
+        .onPreferenceChange(OverlayCopyPathRectKey.self) { model.setCopyPathRect($0) }
+        .onPreferenceChange(OverlayDismissRectKey.self) { model.setDismissFeedbackRect($0) }
+        .onPreferenceChange(OverlayClearQueryRectKey.self) { model.setClearQueryRect($0) }
+        .onPreferenceChange(OverlaySettingsActionRectKey.self) { model.setReadOnlySettingsRect($0) }
         .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
             languageTick += 1
         }
@@ -695,7 +780,7 @@ public struct OverlayView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             divider
-            if let notice = model.readOnlyMessage {
+            if model.sessionMode == .panel, let notice = model.readOnlyMessage {
                 readOnlyBanner(notice)
                 divider
             }
@@ -734,12 +819,22 @@ public struct OverlayView: View {
     }
 
     private var barLayout: some View {
-        GeometryReader { proxy in
+        let feedback = BarFeedbackPolicy.resolve(
+            readOnlyMessage: model.readOnlyMessage,
+            failure: model.failure,
+            status: model.status,
+            statusProgress: model.statusProgress,
+            hasUndo: model.undo != nil)
+        return GeometryReader { proxy in
             let limit = OverlayBarLayout.chipLimit(availableWidth: proxy.size.width)
             HStack(spacing: BarOverlayVisualStyle.barItemSpacing) {
                 barAppBadge
                 barSearchField
-                barChipsRow(limit: limit)
+                if feedback == .none {
+                    barChipsRow(limit: limit)
+                } else {
+                    barFeedbackBanner(feedback)
+                }
                 Spacer(minLength: 2)
                 if OverlayBarLayout.showsShortcutHint(mode: model.resolvedPlacement) {
                     barShortcutHint
@@ -757,6 +852,133 @@ public struct OverlayView: View {
         .overlay(barCornerShape.strokeBorder(
             ink.opacity(surface.borderOpacity), lineWidth: 1))
         .shadow(color: Color.black.opacity(0.28), radius: 10, y: 4)
+    }
+
+    @ViewBuilder
+    private func barFeedbackBanner(_ feedback: BarFeedbackContent) -> some View {
+        switch feedback {
+        case .none:
+            EmptyView()
+        case .readOnly(let message):
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(.orange)
+                Text(message)
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
+                    .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                barActionChip(t(.menuSettings), tint: .orange,
+                              key: OverlaySettingsActionRectKey.self)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(Color.orange.opacity(0.16),
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
+            .help(message)
+        case .failure(let info):
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(.red)
+                Text(info.message)
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .medium))
+                    .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if OverlayStateMachine.retryPath(for: info) != nil {
+                    barActionChip(t(.overlayRetry), tint: .red, key: OverlayRetryRectKey.self)
+                }
+                if info.path != nil {
+                    barActionChip(t(.overlayCopyPath), tint: ink.opacity(surface.primaryTextOpacity),
+                                  key: OverlayCopyPathRectKey.self)
+                }
+                Image(systemName: "xmark")
+                    .font(.system(size: OverlayTypography.size(for: .caption), weight: .semibold))
+                    .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+                    .frame(width: 22, height: OverlayMetrics.minimumHitTarget)
+                    .contentShape(Rectangle())
+                    .background(reportRect(OverlayDismissRectKey.self))
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(Color.red.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
+                    .strokeBorder(Color.red.opacity(0.28), lineWidth: 0.5)
+            )
+            .help(info.path.map { "\(info.message)\n\($0)" } ?? info.message)
+        case .undo(let message):
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(message)
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
+                    .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(t(.overlayUndoAutoJump))
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: OverlayUndoLink.minimumHitWidth,
+                           minHeight: OverlayMetrics.minimumHitTarget)
+                    .background(ink.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                                     style: .continuous))
+                    .background(reportRect(OverlayUndoRectKey.self))
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(ink.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
+        case .status(let message, let inProgress):
+            HStack(spacing: 6) {
+                Image(systemName: inProgress ? "arrow.right.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(message)
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
+                    .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(ink.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
+            .help(message)
+        }
+    }
+
+    private func barActionChip<Key: PreferenceKey>(
+        _ title: String, tint: Color, key: Key.Type
+    ) -> some View where Key.Value == CGRect {
+        Text(title)
+            .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .frame(minHeight: OverlayMetrics.minimumHitTarget)
+            .background(ink.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                                             style: .continuous))
+            .contentShape(Rectangle())
+            .background(reportRect(key))
+    }
+
+    private func reportRect<Key: PreferenceKey>(_ key: Key.Type) -> some View where Key.Value == CGRect {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: key,
+                value: proxy.frame(in: .named(OverlayRowRectsKey.coordinateSpace)))
+        }
     }
 
     /// 横栏最左侧的 App 徽标：白字首字母 + 圆角方块，对应参考图里搜索框左边的方块图标。
@@ -788,11 +1010,16 @@ public struct OverlayView: View {
     /// 这里只是同一份 `model.query` 的只读展示。
     /// 光标只在真正的输入态出现，位置按输入文字的真实排版宽度计算。
     private var barSearchField: some View {
+        let displayText = model.query + model.markedText
+        let hasClearButton = !displayText.isEmpty
+        let maxTextWidth = 190.0 - 16.0 - 20.0 - (hasClearButton ? 22.0 : 0.0)
+            - BarInputCaretModel.horizontalPadding - 6.0
         let caret = BarInputCaretModel(
             isActive: model.inputFocused,
-            text: model.query,
+            text: displayText,
             placeholder: t(.overlayBarPlaceholder),
-            measureTextWidth: { Self.textWidth($0, weight: model.query.isEmpty ? .regular : .medium) })
+            maxTextWidth: maxTextWidth,
+            measureTextWidth: { Self.textWidth($0, weight: displayText.isEmpty ? .regular : .medium) })
         return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: OverlayTypography.size(for: .secondary), weight: .medium))
@@ -805,13 +1032,14 @@ public struct OverlayView: View {
                         .lineLimit(1)
                         .padding(.leading, caret.placeholderX)
                 }
-                if !model.query.isEmpty {
-                    Text(model.query)
+                if !displayText.isEmpty {
+                    (Text(model.query) + Text(model.markedText).underline())
                         .font(.system(size: OverlayTypography.size(for: .body), weight: .medium))
                         .foregroundStyle(ink.opacity(surface.primaryTextOpacity))
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.leading, BarInputCaretModel.horizontalPadding)
+                        .offset(x: caret.textOffset)
                 }
                 if caret.showsCaret {
                     TimelineView(.periodic(from: .now, by: BarSearchFeedback.caretPeriod)) { context in
@@ -826,6 +1054,15 @@ public struct OverlayView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
+            if hasClearButton {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: OverlayTypography.size(for: .secondary)))
+                    .foregroundStyle(ink.opacity(surface.secondaryTextOpacity))
+                    .frame(width: 18, height: OverlayMetrics.minimumHitTarget)
+                    .contentShape(Rectangle())
+                    .help(t(.overlayClearFilter))
+                    .background(reportRect(OverlayClearQueryRectKey.self))
+            }
         }
         .padding(.horizontal, 8)
         .frame(width: 190, height: OverlayMetrics.minimumHitTarget, alignment: .leading)
@@ -856,8 +1093,11 @@ public struct OverlayView: View {
         .overlayFocusRing(model.focusedElement == .searchField, style: focusRingStyle(),
                           cornerRadius: OverlayControlMetrics.cornerRadius)
         .onChange(of: model.query) { _ in
+            queryPulseToken += 1
+            let token = queryPulseToken
             queryPulse = true
             DispatchQueue.main.asyncAfter(deadline: .now() + BarSearchFeedback.keyEmphasisDuration) {
+                guard queryPulseToken == token else { return }
                 queryPulse = false
             }
         }
@@ -963,7 +1203,7 @@ public struct OverlayView: View {
         .contentShape(RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius))
         .onHover { hovering in
             hoveredChipID = hovering ? chip.id : nil
-            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         }
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.03)
@@ -1046,8 +1286,8 @@ public struct OverlayView: View {
             .help(t(.overlayBarMore))
             .accessibilityLabel(Text(t(.overlayBarMore)))
             .accessibilityValue(Text("\(count)"))
-            .accessibilityFocused($accessibilityFocus, equals: .overflow)
-            .overlayFocusRing(model.focusedElement == .overflow, style: focusRingStyle())
+            .accessibilityFocused($accessibilityFocus, equals: .moreChips)
+            .overlayFocusRing(model.focusedElement == .moreChips, style: focusRingStyle())
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(
@@ -1179,6 +1419,7 @@ public struct OverlayView: View {
                             .font(.system(size: OverlayTypography.size(for: .secondary)))
                     }
                     .buttonStyle(.borderless)
+                    .background(reportRect(OverlayClearQueryRectKey.self))
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -1272,6 +1513,7 @@ public struct OverlayView: View {
                 Button(t(.overlayClearFilter)) { model.clearQuery() }
                     .buttonStyle(.borderless)
                     .font(.system(size: OverlayTypography.size(for: .secondary), weight: .semibold))
+                    .background(reportRect(OverlayClearQueryRectKey.self))
             }
         }
         .padding(.horizontal, 24)
@@ -1324,11 +1566,13 @@ public struct OverlayView: View {
                         .buttonStyle(.borderless)
                         .font(.system(size: OverlayTypography.size(for: .secondary),
                                       weight: .semibold))
+                        .background(reportRect(OverlayRetryRectKey.self))
                 }
                 if let path = info.path {
                     Button(t(.overlayCopyPath)) { model.onCopyPath?(path) }
                         .buttonStyle(.borderless)
                         .font(.system(size: OverlayTypography.size(for: .secondary)))
+                        .background(reportRect(OverlayCopyPathRectKey.self))
                 }
             }
         }

@@ -84,5 +84,37 @@ enum BarExpansionLayoutTests {
                                                  gap: 8, rowCount: 30)
             try expectLessThanOrEqual(many.frame.height, 280)
         }
+
+        suite.test("hit rects aggregate all reported rows and resolve clicked index") {
+            let reported = [
+                BarExpansionRowRect(index: 0, rect: CGRect(x: 0, y: 30, width: 400, height: 36)),
+                BarExpansionRowRect(index: 1, rect: CGRect(x: 0, y: 66, width: 400, height: 36)),
+                BarExpansionRowRect(index: 2, rect: CGRect(x: 0, y: 120, width: 400, height: 36)),
+            ]
+            let frames = BarExpansionHitRects.frames(from: reported, rowCount: 3)
+            try expectEqual(frames.count, 3, "preserves every row frame without zeroing siblings")
+            try expectEqual(frames[0], reported[0].rect, "row 0 preserved")
+            try expectEqual(frames[1], reported[1].rect, "row 1 preserved")
+            try expectEqual(BarExpansionHitRects.hitIndex(at: CGPoint(x: 20, y: 80), frames: frames), 1, "hits row 1")
+            try expectNil(BarExpansionHitRects.hitIndex(at: CGPoint(x: 20, y: 10), frames: frames), "header misses")
+        }
+
+        suite.test("panelLocalFrame converts AX frame on vertically offset secondary screen") {
+            // Main screen: 0..1440 x 0..900 (maxY = 900).
+            // Secondary screen positioned to the right and shifted UP by 200pt in Cocoa coords:
+            // Cocoa frame = (1440, 200, 1920, 1080) -> maxY = 1280.
+            // AX coords have origin at main screen top-left (y downward):
+            // Secondary screen top in AX = 900 - 1280 = -380.
+            // A panel 100pt below the secondary screen's top has AX minY = -280.
+            let secondary = CGRect(x: 1440, y: 200, width: 1920, height: 1080)
+            let axPanel = CGRect(x: 1640, y: -280, width: 600, height: 400)
+            let local = BarExpansionLayout.panelLocalFrame(axFrame: axPanel,
+                                                           screenFrame: secondary,
+                                                           mainScreenHeight: 900)
+            try expectEqual(local.minX, 200, accuracy: 0.01, "x relative to secondary screen")
+            try expectEqual(local.minY, 100, accuracy: 0.01, "y relative to secondary screen top, not main screen")
+            try expectEqual(local.width, 600, accuracy: 0.01)
+            try expectEqual(local.height, 400, accuracy: 0.01)
+        }
     }
 }

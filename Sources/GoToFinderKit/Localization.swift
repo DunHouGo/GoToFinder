@@ -44,7 +44,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 
 public enum L10nKey: String, CaseIterable, Sendable {
     // 菜单 / 窗口
-    case menuSettings, menuOpenLogs, menuCleanupPanels, menuQuit, menuVersion, menuVersionShort
+    case menuQuickSearch, menuSettings, menuOpenLogs, menuCleanupPanels, menuQuit, menuVersion, menuVersionShort
     case menuTestDialog, menuDiagnose
     case settingsWindowTitle, onboardingWindowTitle
     // 设置页
@@ -150,6 +150,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case appDbOpenTitle, appDbOpenMessage, appAccessibilityTitle, appAccessibilityMessage
     case appReportTitle, appReportMissingTitle, appReportMissingMessage
     case appOpenReport, appOpenSettingsButton, appLaterButton, appOKButton
+    case clipboardPathTitle, clipboardPathMessageFormat, clipboardPathJump
     // 跳转错误
     case errorAccessibility, errorPostEvent, errorPanelGone, errorShortcut
     case errorForm, errorReturn, errorTyping, errorNotConfirmedFormat
@@ -210,6 +211,7 @@ public enum L10n {
 
     private static func zhHans(_ key: L10nKey) -> String {
         switch key {
+        case .menuQuickSearch: return "快速搜索…"
         case .menuSettings: return "设置…"
         case .menuOpenLogs: return "打开日志目录"
         case .menuCleanupPanels: return "清理遗留面板"
@@ -481,6 +483,9 @@ public enum L10n {
         case .appOpenSettingsButton: return "打开系统设置"
         case .appLaterButton: return "稍后"
         case .appOKButton: return "好"
+        case .clipboardPathTitle: return "剪贴板中检测到路径"
+        case .clipboardPathMessageFormat: return "剪贴板中包含路径：\n%@\n\n是否跳转到该目录？"
+        case .clipboardPathJump: return "跳转"
         case .errorAccessibility: return "缺少辅助功能权限，无法读取对话框"
         case .errorPostEvent: return "缺少输入模拟权限，无法按 ⌘⇧G"
         case .errorPanelGone: return "对话框已关闭或不在前台"
@@ -496,6 +501,7 @@ public enum L10n {
 
     private static func en(_ key: L10nKey) -> String {
         switch key {
+        case .menuQuickSearch: return "Quick Search…"
         case .menuSettings: return "Settings…"
         case .menuOpenLogs: return "Open log folder"
         case .menuCleanupPanels: return "Clean up leftover panels"
@@ -767,6 +773,9 @@ public enum L10n {
         case .appOpenSettingsButton: return "Open System Settings"
         case .appLaterButton: return "Later"
         case .appOKButton: return "OK"
+        case .clipboardPathTitle: return "Path found in Clipboard"
+        case .clipboardPathMessageFormat: return "The clipboard contains a path:\n%@\n\nJump to this folder?"
+        case .clipboardPathJump: return "Jump"
         case .errorAccessibility: return "Missing Accessibility permission; cannot read the dialog"
         case .errorPostEvent: return "Missing Input Monitoring permission; cannot press ⌘⇧G"
         case .errorPanelGone: return "The dialog closed or is no longer frontmost"

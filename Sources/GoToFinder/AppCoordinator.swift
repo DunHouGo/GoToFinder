@@ -12,6 +12,10 @@ final class AppCoordinator {
     let finderTracker = FinderDirectoryTracker()
     /// 全局快速搜索（⌥Space / 双击 Ctrl）。
     lazy var quickSearch = QuickSearchController(store: store, coordinator: self)
+    /// 剪贴板路径询问：唤起/切换焦点时读一次剪贴板。探针模式（--flag）不弹窗，避免遮挡截图。
+    lazy var clipboardPrompt = ClipboardPathPrompt(
+        coordinator: self,
+        enabled: !CommandLine.arguments.contains { $0.hasPrefix("--") })
     private let hotKey = GlobalHotKey(id: 1, label: "quick search")
     private var hotKeyObserver: NSObjectProtocol?
     /// 打开设置窗口（由 AppDelegate 接线）；齿轮与右键 Settings… 都走这里。
@@ -70,7 +74,7 @@ final class AppCoordinator {
             NSPasteboard.general.setString(path, forType: .string)
         }
         overlay.model.onReveal = { path in
-            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
+            NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
         }
         overlay.model.onJumpFinder = { [weak self] in self?.jumpToFinderDirectory() }
         overlay.model.onFavorite = { [weak self] index in self?.jumpToFavorite(index) }
@@ -83,7 +87,11 @@ final class AppCoordinator {
             } catch {
                 Diagnostics.shared.error("memory: favorite write failed path=\(item.path): \(error.localizedDescription)")
             }
-            if let panel = self.tracker.current { self.refreshItems(for: panel) }
+            if let panel = self.tracker.current {
+                self.refreshItems(for: panel)
+            } else if self.overlay.isGlobalSession {
+                self.overlay.model.items = self.globalItems(bundleID: self.frontmostContext().bundleID)
+            }
         }
         overlay.model.onSetDefaultForApp = { [weak self] item in
             guard let self, let panel = self.tracker.current else { return }
@@ -103,7 +111,11 @@ final class AppCoordinator {
             } catch {
                 Diagnostics.shared.error("memory: remove recent failed path=\(item.path): \(error.localizedDescription)")
             }
-            if let panel = self.tracker.current { self.refreshItems(for: panel) }
+            if let panel = self.tracker.current {
+                self.refreshItems(for: panel)
+            } else if self.overlay.isGlobalSession {
+                self.overlay.model.items = self.globalItems(bundleID: self.frontmostContext().bundleID)
+            }
         }
         // 撤销自动跳转：把面板跳回自动跳转前的目录，不再写一条新历史。
         overlay.onUndoAutoJump = { [weak self] path in
@@ -150,6 +162,14 @@ final class AppCoordinator {
         zOrderMonitor.onHide = { [weak self] reason in
             guard let self else { return }
             self.zOrderMonitor.stop()
+            if let pid = self.tracker.closedCurrent() {
+                self.monitor.dropSession(pid: pid)
+                if reason.shouldResetAutoJumpGate {
+                    self.autoJumpGate.panelClosed(pid: pid)
+                }
+                self.jumpGate.invalidateAll()
+            }
+            guard self.session.end(.panel) else { return }
             self.hideOverlay(reason: "panel session ended: \(reason.text)")
         }
         overlay.prewarm()
@@ -618,11 +638,10 @@ final class AppCoordinator {
         }
         let panelDirectoryPath = PanelPathReader.currentDirectory(for: panel)?.path
         let panelDirectoryLabel = PanelPathReader.directoryLabel(for: panel)
-        // 读不到面板自身目录就不自动跳，避免把面板“跳到它本来就在的目录”。
-        // NSSavePanel 的当前目录只暴露显示名（where popup），允许继续，但在跳转前做同名比对。
-        guard panelDirectoryPath != nil || panel.kind == .save else {
+        // 读不到面板自身目录就不自动跳（含折叠态 Save 面板），避免跳完必判 unverified 并弹红错。
+        guard AutoJumpPolicy.canAutoJump(panelDirectoryPath: panelDirectoryPath) else {
             Diagnostics.shared.log("auto jump skipped: panel directory unreadable pid=\(panel.pid) "
-                + "（避免跳到面板已经在的目录）")
+                + "kind=\(panel.kind.rawValue) （避免跳到面板已经在的目录或无法复核）")
             reportLatency(latency)
             return
         }
@@ -930,6 +949,38 @@ final class AppCoordinator {
                                     score: 0, visitCount: 0, lastVisited: nil,
                                     isFavorite: false, isAppMemory: false, isMissing: false)
         jump(item)
+    }
+
+    /// 剪贴板询问 / 快速搜索结束后本 App 仍是前台；异步把焦点还给面板所属 App 并短暂等待就绪，
+    /// 避免 DialogJumper 校验 frontmostPID 时误判 `.panelGone`。
+    func activateAfterPrompt(path: String) {
+        activateAfterDeactivating(path: path, source: "clipboard")
+    }
+
+    func activateAfterDeactivating(path: String, source: String) {
+        guard let panel = tracker.current else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            Diagnostics.shared.log("\(source) jump without panel -> Finder \(path)")
+            return
+        }
+        NSRunningApplication(processIdentifier: panel.pid)?.activate()
+        waitForFrontmostAndJump(panel: panel, path: path, source: source, remainingAttempts: 20)
+    }
+
+    private func waitForFrontmostAndJump(panel: PanelInfo, path: String, source: String,
+                                         remainingAttempts: Int) {
+        guard tracker.current?.pid == panel.pid else {
+            Diagnostics.shared.log("\(source) jump aborted: panel changed path=\(path)")
+            return
+        }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == panel.pid || remainingAttempts <= 0 {
+            activate(path: path)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
+            self?.waitForFrontmostAndJump(panel: panel, path: path, source: source,
+                                          remainingAttempts: remainingAttempts - 1)
+        }
     }
 
     /// 统一的端到端耗时日志：每段耗时 + 面板出现 → 浮层可见的总耗时。

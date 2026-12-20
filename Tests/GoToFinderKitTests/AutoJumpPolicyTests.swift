@@ -133,5 +133,23 @@ enum AutoJumpPolicyTests {
             }
             try expect(reason.contains("secure input"), "reason=\(reason)")
         }
+
+        suite.test("auto jump requires readable panel directory even for save panels") {
+            try expect(!AutoJumpPolicy.canAutoJump(panelDirectoryPath: nil),
+                       "unreadable panel dir cannot satisfy panelDirAfter == target verification")
+            try expect(!AutoJumpPolicy.canAutoJump(panelDirectoryPath: ""),
+                       "empty panel dir must also skip auto jump")
+            try expect(AutoJumpPolicy.canAutoJump(panelDirectoryPath: "/Users/tester/Documents"),
+                       "readable panel dir permits auto jump")
+        }
+
+        suite.test("only panelGone resets the auto-jump gate on z-order hide") {
+            try expect(OverlayVisibilityDecision.HideReason.panelGone.shouldResetAutoJumpGate,
+                       "panel actually closed -> allow auto-jump on reopen")
+            try expect(!OverlayVisibilityDecision.HideReason.panelOffScreen.shouldResetAutoJumpGate,
+                       "switching Spaces must not re-fire auto-jump on return")
+            try expect(!OverlayVisibilityDecision.HideReason.panelMinimized.shouldResetAutoJumpGate,
+                       "unminimizing must not re-fire auto-jump on return")
+        }
     }
 }

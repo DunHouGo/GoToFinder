@@ -124,5 +124,15 @@ enum PanelLifecycleTests {
                 notification: kAXUIElementDestroyedNotification as String,
                 sameElement: true, panelAlive: true, panelOnScreen: true), "destroyed element hides")
         }
+
+        suite.test("z-order hide clears active panel tracker and returns closed pid") {
+            var tracker = ActivePanelTracker()
+            _ = tracker.appeared(panel(pid: 4321))
+            let closedPid = tracker.closedCurrent()
+            try expectEqual(closedPid, 4321, "returns active pid for cleanup")
+            try expectNil(tracker.current, "active panel cleared after z-order hide")
+            try expectNil(tracker.closedCurrent(), "second close returns nil")
+            try expectEqual(tracker.appeared(panel(pid: 4321)), .show, "reopening same panel shows again")
+        }
     }
 }

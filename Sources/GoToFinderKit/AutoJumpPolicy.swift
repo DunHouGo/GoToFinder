@@ -85,6 +85,13 @@ public enum AutoJumpDecision: Equatable, Sendable {
 
 /// 自动跳转目标选择：纯函数，便于覆盖优先级、新鲜度与“同目录不跳”。
 public enum AutoJumpPolicy {
+    /// 与红线 `panelDirAfter == target` 口径一致：读不到面板自身目录（含折叠态 Save 面板）
+    /// 时不触发自动跳转，避免跳完必判 `.unverified` 并弹红色失败横幅。
+    public static func canAutoJump(panelDirectoryPath: String?) -> Bool {
+        guard let panelDirectoryPath else { return false }
+        return !panelDirectoryPath.isEmpty
+    }
+
     public static func decide(_ input: AutoJumpInput,
                               isDirectory: (String) -> Bool = PathKey.isExistingDirectory)
         -> AutoJumpDecision {

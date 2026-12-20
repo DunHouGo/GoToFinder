@@ -2,12 +2,88 @@ import AppKit
 import SwiftUI
 import GoToFinderKit
 
-/// 非激活浮层：永远不成为 key window，点击不会把 GoToFinder 或浮层变成焦点。
-/// 键盘事件由 `OverlayKeyTap` 在系统层截获，只有浮层可见时才消费。
-/// 点击不走 SwiftUI 手势（非 key 窗口里不可靠），由 `FirstMouseHostingView` 在 AppKit 层命中行。
+/// 平时是非激活非 key 浮层；用户显式进入输入态时临时允许成为 key window（仍保持 `.nonactivatingPanel`），
+/// 让 macOS 输入法（中文拼音等 `NSTextInputClient`）可以把组词与选词直接投递到浮层。
 final class NonActivatingPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    var allowKeyForInput = false
+    override var canBecomeKey: Bool { allowKeyForInput }
     override var canBecomeMain: Bool { false }
+}
+
+/// 承载 `NSTextInputClient` 的隐藏输入视图：在非激活面板成为 key window 时接收 `interpretKeyEvents`，
+/// 把中文输入法组词 (`markedText`) 与上屏文本 (`insertText`) 同步给 `OverlayModel`。
+@MainActor
+final class OverlayIMEInputView: NSView, NSTextInputClient {
+    var onInsertText: ((String) -> Void)?
+    var onMarkedText: ((String) -> Void)?
+    var onDeleteBackward: (() -> Void)?
+    var inputScreenRectProvider: (() -> NSRect)?
+
+    private var markedString = ""
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        interpretKeyEvents([event])
+    }
+
+    override func doCommand(by selector: Selector) {
+        if selector == #selector(NSResponder.deleteBackward(_:)) {
+            onDeleteBackward?()
+        }
+    }
+
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        markedString = ""
+        onMarkedText?("")
+        if !text.isEmpty {
+            onInsertText?(text)
+        }
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let text = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        markedString = text
+        onMarkedText?(text)
+    }
+
+    func unmarkText() {
+        guard !markedString.isEmpty else { return }
+        markedString = ""
+        onMarkedText?("")
+    }
+
+    func selectedRange() -> NSRange {
+        NSRange(location: markedString.utf16.count, length: 0)
+    }
+
+    func markedRange() -> NSRange {
+        markedString.isEmpty
+            ? NSRange(location: NSNotFound, length: 0)
+            : NSRange(location: 0, length: markedString.utf16.count)
+    }
+
+    func hasMarkedText() -> Bool {
+        !markedString.isEmpty
+    }
+
+    func attributedSubstring(forProposedRange range: NSRange,
+                             actualRange: NSRangePointer?) -> NSAttributedString? {
+        nil
+    }
+
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] {
+        []
+    }
+
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        inputScreenRectProvider?() ?? window?.frame ?? .zero
+    }
+
+    func characterIndex(for point: NSPoint) -> Int {
+        0
+    }
 }
 
 /// 非激活 App + 非 key 窗口的第一次点击默认会被 AppKit 吞掉（只用于激活窗口）。
@@ -49,12 +125,17 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 @MainActor
 final class OverlayController {
     private var window: NonActivatingPanel?
+    private var imeView: OverlayIMEInputView?
     private let keyTap = OverlayKeyTap()
     /// 单击跳转后的一段“防漏”窗口：跳转可能让文件面板立刻关闭，
     /// 若不拖住浮层，双击的第二下会落到面板/其他窗口上（误点“打开”）。
     private var clickGuardUntil: CFAbsoluteTime = 0
     /// 延迟 hide 的令牌：每轮显示都会换新，避免旧的延迟隐藏关掉刚唤出的浮层。
     private var hideGate = LatestRequestGate()
+    /// 二次面板淡出动画的令牌：重新展开时作废旧淡出回调，避免新面板被误隐藏。
+    private var expansionHideGate = LatestRequestGate()
+    /// 横栏一次性状态提示的自动回收令牌。
+    private var statusGate = LatestRequestGate()
     /// Return 长按/重复只跳一次。
     private var returnGate = ReturnPressGate(window: 0.4)
     /// 最近一次文本输入时间：这之后的一小段静默期内 Tab 让给对话框（保护“输入即搜”）。
@@ -62,6 +143,8 @@ final class OverlayController {
     /// 文本键前的 AX 焦点探测限频：命名框一出现，第一次按键就要把键盘还回去。
     private var lastTextTargetProbeAt: CFAbsoluteTime = -.greatestFiniteMagnitude
     private static let textTargetProbeInterval: CFAbsoluteTime = 0.25
+    /// 用户显式点进浮层输入区时，底层面板原本持有的 AX 文本框签名（如 Save 面板文件名框）。
+    private var inputFocusBaselineField: String?
     let model = OverlayModel()
     /// 输入事件日志（探针用）；正式运行时只写 Diagnostics。
     var inputLog: ((String) -> Void)?
@@ -86,8 +169,8 @@ final class OverlayController {
     private(set) var zOrderSuppressed = false
     /// 无面板浮层的“点击外部关闭”监听。
     private var outsideClickMonitors: [Any] = []
-    /// 点到浮层/二次面板之外的任意窗口（例如面板的文件列表）时退出输入态，光标随之消失。
-    private var focusMonitor: Any?
+    /// 无面板浮层：⌘Tab 或点击切换前台 App 时立即关闭浮层。
+    private var appSwitchObserver: NSObjectProtocol?
     /// NSMenu 是同步弹出的；持有 target 直到菜单关闭。
     private var barMenuTargets: [MenuActionTarget] = []
 
@@ -153,7 +236,11 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
+        model.markedText = ""
         model.inputFocused = false
+        resignOverlayKeyForInput(reactivatePanel: false)
+        inputFocusBaselineField = nil
+        lastTextTargetProbeAt = -.greatestFiniteMagnitude
         panelSearchWork?.cancel()
         panelSearchState.markWritten(nil)
         model.isLoading = isLoading
@@ -209,8 +296,11 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
+        model.markedText = ""
         // 从无面板唤出时直接进入输入态：光标可见，查询非空时立即展开结果。
         model.inputFocused = true
+        inputFocusBaselineField = nil
+        lastTextTargetProbeAt = -.greatestFiniteMagnitude
         panelSearchWork?.cancel()
         panelSearchWork = nil
         panelSearchState.markWritten(nil)
@@ -235,6 +325,7 @@ final class OverlayController {
         panel.level = .floating
         positionGlobally(panel)
         panel.orderFrontRegardless()
+        activateOverlayKeyForInput()
         installOutsideClickMonitor()
         installFocusMonitor()
         Diagnostics.shared.log("global overlay show app=\(appName ?? "-") "
@@ -285,8 +376,10 @@ final class OverlayController {
         removeOutsideClickMonitor()
         removeFocusMonitor()
         hideExpansion(animated: false)
+        resignOverlayKeyForInput(reactivatePanel: false)
         model.inputFocused = false
         model.focusedElement = nil
+        inputFocusBaselineField = nil
         model.setFileItems([])
         window?.orderOut(nil)
         model.panel = nil
@@ -299,8 +392,11 @@ final class OverlayController {
     /// 降低期间暂停 z 序跟随，避免 150ms 校正又把它抬回面板层级。
     func lowerForSettings(_ lowered: Bool) {
         zOrderSuppressed = lowered
-        guard let window else { return }
-        window.level = lowered ? .normal : .floating
+        let targetLevel: NSWindow.Level = lowered ? .normal : .floating
+        window?.level = targetLevel
+        if let expansion = expansionWindow, expansion.isVisible {
+            expansion.level = targetLevel
+        }
     }
 
     /// 面板会话：浮层（以及展开面板）的窗口层级对齐面板窗口。
@@ -349,22 +445,36 @@ final class OverlayController {
             // 旧的错误入口统一收敛到失败态（红色横幅 + Retry 由状态机决定）。
             showFailure(message: message, path: nil, retryable: false)
         } else {
+            let token = statusGate.begin()
             model.isLoading = false
             model.failure = nil
             model.status = message
             model.statusProgress = progress
             model.clearUndo()
+            // 横栏没有独立页脚：非进行中的一次性提示 2.2 秒后自动收起，把位置还给快捷 chips。
+            if !progress {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+                    guard let self, self.statusGate.isCurrent(token),
+                          self.model.undo == nil, !self.model.statusProgress,
+                          self.model.status == message else { return }
+                    self.model.status = nil
+                }
+            }
         }
     }
 
     /// 自动跳转成功后的 3 秒撤销提示。读不到原目录时调用方不应调用这里。
     func showAutoJumpUndo(message: String, previous: String, target: String, now: Date = Date()) {
         guard let undo = AutoJumpUndo.make(previous: previous, target: target, now: now) else { return }
+        _ = statusGate.begin()
         model.showUndo(undo, message: message)
         let token = undo
         DispatchQueue.main.asyncAfter(deadline: .now() + AutoJumpUndo.window) { [weak self] in
             guard let self, self.model.undo == token else { return }
             self.model.clearUndo()
+            if self.model.status == message {
+                self.model.status = nil
+            }
             Diagnostics.shared.log("auto jump undo expired")
         }
         Diagnostics.shared.log("auto jump undo offered previous=\(previous) target=\(target) window=\(Int(AutoJumpUndo.window))s")
@@ -400,7 +510,7 @@ final class OverlayController {
 
     private func writePanelSearch(_ query: String, pid: pid_t) {
         guard let value = panelSearchState.plan(for: query) else { return }
-        let ok = panelSearch.write(value, to: pid)
+        let ok = panelSearch.write(value, to: pid, panel: model.panel)
         if ok { panelSearchState.markWritten(value) }
         note("panel search write=\"\(value)\" pid=\(pid) ok=\(ok)")
     }
@@ -413,21 +523,44 @@ final class OverlayController {
         guard let pid = model.panel?.pid,
               let last = panelSearchState.lastWritten, !last.isEmpty,
               let value = PanelSearchSync.onHideWrite else { return }
-        let ok = panelSearch.write(value, to: pid)
+        let ok = panelSearch.write(value, to: pid, panel: model.panel)
         note("panel search clear pid=\(pid) ok=\(ok)")
     }
 
     // MARK: - 键盘
 
+    private func captureInputFocusBaseline() {
+        lastTextTargetProbeAt = -.greatestFiniteMagnitude
+        guard model.sessionMode == .panel,
+              let focused = AXSystemBridge().focusedField() else {
+            inputFocusBaselineField = nil
+            return
+        }
+        inputFocusBaselineField = Self.fieldSignature(focused)
+    }
+
+    private static func fieldSignature(_ field: AXFieldSnapshot) -> String {
+        "\(field.role)|\(field.identifier ?? "")|\(field.title ?? "")"
+    }
+
     /// 面板里出现了“别的文本框”（新建文件夹命名框、另存为文件名框）时，键盘归它。
     /// AX 查询限频 0.25s：命名框一出现，第一次按键就足以把浮层踢出输入态。
     private func panelOwnsTypedText() -> Bool {
+        guard model.sessionMode == .panel else { return false }
         let now = CFAbsoluteTimeGetCurrent()
         guard now - lastTextTargetProbeAt >= Self.textTargetProbeInterval else { return false }
         lastTextTargetProbeAt = now
         guard let focused = AXSystemBridge().focusedField() else { return false }
-        return PanelSearchSync.shouldYieldText(focusedRole: focused.role,
-                                               focusedIdentifier: focused.identifier)
+        guard PanelSearchSync.shouldYieldText(focusedRole: focused.role,
+                                              focusedIdentifier: focused.identifier) else {
+            return false
+        }
+        // 用户显式点进浮层输入区时，Save 面板的文件名框本来就持有 AX 焦点；
+        // 只有后续焦点切到了新的文本框（如新建文件夹命名框）才让出键盘。
+        if let baseline = inputFocusBaselineField, Self.fieldSignature(focused) == baseline {
+            return false
+        }
+        return true
     }
 
     /// 事件 tap 的回调（主 RunLoop）：浮层不可见时一律放行。
@@ -454,6 +587,10 @@ final class OverlayController {
         }
         switch command {
         case .moveUp, .moveDown:
+            if model.inputFocused, !OverlayFocusChain.allowsListMovement(focusedElement: model.focusedElement) {
+                note("key: \(command) suppressed on focus=\(model.focusedElement?.debugName ?? "-")")
+                return true
+            }
             // 二次面板只属于输入态：失焦后仍保留查询时，方向键要还给目标 App。
             if model.inputFocused, model.isExpansionVisible {
                 model.moveExpansion(by: command == .moveUp ? -1 : 1)
@@ -480,9 +617,22 @@ final class OverlayController {
             model.select(items[index])
             return true
         case .text(let text):
+            if text == "/",
+               visible, model.isBarMode, !model.inputFocused,
+               model.sessionMode == .panel, model.readOnlyMessage == nil,
+               AXSystemBridge().focusedField() == nil {
+                model.focusedElement = .searchField
+                model.focusInput()
+                captureInputFocusBaseline()
+                activateOverlayKeyForInput()
+                note("key: / focused bar search")
+                return true
+            }
             guard OverlayKeyPolicy.consumesText(isVisible: visible,
                                                 isInputActive: model.inputFocused) else { return false }
             guard !panelOwnsTypedText() else {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
                 model.blurInput()
                 note("key: text=\(text) yields to panel text field")
                 return false
@@ -492,13 +642,18 @@ final class OverlayController {
             note("key: text=\(text) query=\(model.query) visible=\(model.visibleItems.count)")
             return true
         case .deleteBackward:
-            guard OverlayKeyPolicy.consumesText(isVisible: visible,
-                                                isInputActive: model.inputFocused),
-                  !model.query.isEmpty else { return false }
+            guard OverlayKeyPolicy.consumesBackspace(isVisible: visible,
+                                                     isInputActive: model.inputFocused) else { return false }
             guard !panelOwnsTypedText() else {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
                 model.blurInput()
                 note("key: backspace yields to panel text field")
                 return false
+            }
+            guard !model.query.isEmpty else {
+                note("key: backspace swallowed (empty focused input)")
+                return true
             }
             lastTextInputAt = CFAbsoluteTimeGetCurrent()
             model.deleteBackward()
@@ -539,9 +694,17 @@ final class OverlayController {
             guard OverlayKeyPolicy.consumesText(isVisible: visible,
                                                 isInputActive: model.inputFocused) else { return false }
             guard !panelOwnsTypedText() else {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
                 model.blurInput()
                 note("key: preview yields to panel text field")
                 return false
+            }
+            if model.isBarMode, model.inputFocused {
+                lastTextInputAt = CFAbsoluteTimeGetCurrent()
+                model.appendQuery(" ")
+                note("key: space appended in bar search")
+                return true
             }
             if let item = model.selectedItem {
                 let info = L10n.format(.overlayPreviewFormat,
@@ -559,23 +722,26 @@ final class OverlayController {
                 note("key: Return not consumed (read-only overlay: \(notice))")
                 return false
             }
-            // 查询非空：Return 执行二次面板里选中的行（文件夹跳转 / 文件跳父目录）。
-            if model.isExpansionVisible, let row = model.selectedExpansionRow {
-                note("key: Return expansion row=\(row.name) kind=\(row.kind.rawValue)")
-                activateExpansion(row)
-                return true
-            }
             // 从这里开始计时：key→⌘⇧G 必须包含焦点判断的开销，否则数字会假快。
             OverlayInputClock.shared.markKey()
             // 浮层收起时 Return 不归浮层，AX 查询纯属白等（面板卡住会把主线程一起冻住）。
             let focusedField = visible ? AXSystemBridge().focusedField() : nil
-            // 命名框/文件名框（不是面板搜索框）持有焦点：Return 属于它。
-            // 哪怕之前用方向键选过行，也不能把“确认名字”抢成一次跳转。
+            // 命名框/文件名框（不是面板搜索框）持有焦点且不是输入基线时，Return 属于它。
             if let focusedField,
                PanelSearchSync.shouldYieldText(focusedRole: focusedField.role,
-                                               focusedIdentifier: focusedField.identifier) {
+                                               focusedIdentifier: focusedField.identifier),
+               inputFocusBaselineField == nil || Self.fieldSignature(focusedField) != inputFocusBaselineField {
+                inputFocusBaselineField = nil
+                resignOverlayKeyForInput(reactivatePanel: true)
+                model.blurInput()
                 note("key: Return yields to panel text field \(focusedField.summary)")
                 return false
+            }
+            // 查询非空或输入态展开：Return 执行二次面板里选中的行（文件夹跳转 / 文件跳父目录）。
+            if model.isExpansionVisible, let row = model.selectedExpansionRow {
+                note("key: Return expansion row=\(row.name) kind=\(row.kind.rawValue)")
+                activateExpansion(row)
+                return true
             }
             let focusIsTextEntry = focusedField != nil
             let consumed = OverlayKeyPolicy.consumesReturn(isVisible: visible, hasItems: hasItems,
@@ -594,6 +760,7 @@ final class OverlayController {
                 model.showUnavailable(item)
                 return true
             }
+            resignOverlayKeyForInput(reactivatePanel: true)
             model.jump(item)
             return true
         case .closeOverlay:
@@ -603,6 +770,7 @@ final class OverlayController {
                 note("key: Esc cleared query \"\(model.query)\"")
                 model.clearQuery()
                 // Esc 先收二级面板：退出输入态后，失焦且查询为空 → 面板收起。
+                resignOverlayKeyForInput(reactivatePanel: true)
                 model.blurInput()
                 return true
             case .closeOverlay:
@@ -621,12 +789,17 @@ final class OverlayController {
         case .beginTextInput:
             model.focusedElement = .searchField
             model.focusInput()
+            captureInputFocusBaseline()
+            activateOverlayKeyForInput()
             return false
         case .openSettings:
             model.onOpenSettings?()
             return true
         case .showOverflowMenu:
             showBarMenu()
+            return true
+        case .showMoreChipsMenu:
+            showOverflowMenu()
             return true
         case .jumpChip(let id):
             // 只读浮层不接管激活键：让按键继续落到面板。
@@ -638,6 +811,7 @@ final class OverlayController {
             if item.isMissing {
                 model.showUnavailable(item)
             } else {
+                resignOverlayKeyForInput(reactivatePanel: true)
                 model.jump(item)
             }
             return true
@@ -677,8 +851,49 @@ final class OverlayController {
         keyTap.isFilterEmpty = { [weak self] in
             self?.model.query.isEmpty ?? false
         }
+        keyTap.shouldPassThroughToIME = { [weak self] keyCode, flags in
+            guard let self else { return false }
+            guard self.isVisible, !self.passthroughKeys, self.model.inputFocused else { return false }
+            guard let window = self.window, window.isKeyWindow else { return false }
+            let commandKeys: CGEventFlags = [.maskCommand, .maskControl]
+            guard flags.intersection(commandKeys).isEmpty else { return false }
+            if self.imeView?.hasMarkedText() == true {
+                return true
+            }
+            let reservedKeyCodes: Set<UInt16> = [126, 125, 123, 124, 36, 76, 53, 48, 51, 115, 119, 116, 121, 117]
+            if reservedKeyCodes.contains(keyCode) { return false }
+            if keyCode == 49, !self.model.isBarMode, self.model.query.isEmpty { return false }
+            if self.panelOwnsTypedText() {
+                self.inputFocusBaselineField = nil
+                self.resignOverlayKeyForInput(reactivatePanel: true)
+                self.model.blurInput()
+                return false
+            }
+            return true
+        }
         keyTap.start { [weak self] command in
             self?.handleKey(command) ?? false
+        }
+    }
+
+    private func activateOverlayKeyForInput() {
+        guard let window, window.isVisible else { return }
+        window.allowKeyForInput = true
+        window.makeKey()
+        if let imeView {
+            window.makeFirstResponder(imeView)
+        }
+    }
+
+    private func resignOverlayKeyForInput(reactivatePanel: Bool) {
+        imeView?.unmarkText()
+        model.markedText = ""
+        window?.allowKeyForInput = false
+        if window?.isKeyWindow == true {
+            window?.resignKey()
+        }
+        if reactivatePanel, model.sessionMode == .panel, let pid = model.panel?.pid {
+            NSRunningApplication(processIdentifier: pid)?.activate()
         }
     }
 
@@ -702,8 +917,6 @@ final class OverlayController {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
-        // 点击浮层时让它成为 key window（用于方向键/Return/Esc），
-        // 但 `.nonactivatingPanel` 保证 App 不会被激活、前台 App 不变。
         panel.becomesKeyOnlyIfNeeded = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -730,6 +943,36 @@ final class OverlayController {
         host.wantsLayer = true
         host.layer?.cornerRadius = BarOverlayVisualStyle.panelCornerRadius
         host.layer?.masksToBounds = true
+
+        let ime = OverlayIMEInputView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        ime.onInsertText = { [weak self] text in
+            guard let self else { return }
+            self.lastTextInputAt = CFAbsoluteTimeGetCurrent()
+            self.model.appendQuery(text)
+            self.note("ime: insert=\"\(text)\" query=\"\(self.model.query)\"")
+        }
+        ime.onMarkedText = { [weak self] marked in
+            self?.model.markedText = marked
+        }
+        ime.onDeleteBackward = { [weak self] in
+            guard let self, !self.model.query.isEmpty else { return }
+            self.lastTextInputAt = CFAbsoluteTimeGetCurrent()
+            self.model.deleteBackward()
+        }
+        ime.inputScreenRectProvider = { [weak self, weak panel] in
+            guard let self, let panel else { return .zero }
+            let rect = self.model.barInputRect
+            guard rect.width > 0, rect.height > 0, let content = panel.contentView else {
+                return panel.frame
+            }
+            let localY = content.isFlipped ? rect.minY : content.bounds.height - rect.maxY
+            let viewRect = CGRect(x: rect.minX, y: localY, width: rect.width, height: rect.height)
+            let windowRect = content.convert(viewRect, to: nil)
+            return panel.convertToScreen(windowRect)
+        }
+        host.addSubview(ime)
+        imeView = ime
+
         panel.contentView = host
         window = panel
         return panel
@@ -752,10 +995,12 @@ final class OverlayController {
                            y: top - bar.frame.maxY,
                            width: bar.frame.width, height: bar.frame.height)
         let screenTL = CGRect(origin: .zero, size: screen.frame.size)
-        // AX 面板 frame 已经是“左上原点”的全局坐标；主屏下可直接当作屏内坐标。
+        let mainHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? NSScreen.main?.frame.height ?? screen.frame.height
         let panelTL = model.panel.map { info in
-            CGRect(x: info.frame.minX - screen.frame.minX, y: info.frame.minY,
-                   width: info.frame.width, height: info.frame.height)
+            BarExpansionLayout.panelLocalFrame(axFrame: info.frame,
+                                               screenFrame: screen.frame,
+                                               mainScreenHeight: mainHeight)
         }
         let layout = BarExpansionLayout.layout(barFrame: barTL, screenFrame: screenTL,
                                                panelFrame: panelTL,
@@ -769,6 +1014,7 @@ final class OverlayController {
         let target = CGRect(x: screen.frame.minX + layout.frame.minX,
                             y: top - layout.frame.maxY,
                             width: layout.frame.width, height: layout.frame.height)
+        _ = expansionHideGate.begin()
         let expansion = ensureExpansionWindow()
         if expansion.isVisible {
             NSAnimationContext.runAnimationGroup { context in
@@ -840,6 +1086,7 @@ final class OverlayController {
 
     private func hideExpansion(animated: Bool) {
         model.hoveredExpansionIndex = nil
+        let token = expansionHideGate.begin()
         guard let expansion = expansionWindow, expansion.isVisible else { return }
         guard animated else {
             expansion.orderOut(nil)
@@ -849,8 +1096,11 @@ final class OverlayController {
             context.duration = OverlayMotion.duration(BarSearchFeedback.panelTransitionDuration,
                                                       reduceMotion: reduceMotion)
             expansion.animator().alphaValue = 0
-        }, completionHandler: {
-            expansion.orderOut(nil)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.expansionHideGate.isCurrent(token) else { return }
+                expansion.orderOut(nil)
+            }
         })
     }
 
@@ -860,9 +1110,11 @@ final class OverlayController {
             if item.isMissing {
                 model.showUnavailable(item)
             } else {
-                model.jump(item)
+                resignOverlayKeyForInput(reactivatePanel: true)
+                model.jumpFromClick(item)
             }
         case .file(let item):
+            resignOverlayKeyForInput(reactivatePanel: true)
             model.onOpenFile?(item)
         }
     }
@@ -883,43 +1135,81 @@ final class OverlayController {
     /// AppKit 层的唯一点击入口（`FirstMouseHostingView.mouseUp`）。
     /// 三种结果都能在日志里区分：没有行命中 / 命中但未处理 / 命中并请求跳转。
     private func handleOverlayClick(at point: CGPoint, clickCount: Int) {
-        // 横栏 `+N` 溢出按钮优先于 chip：命中即弹原生菜单，不落到 chip 跳转上。
-        if model.isBarMode, model.barOverflowRect.width > 0,
-           model.barOverflowRect.contains(point) {
+        let rows = model.rowRects
+        let hasFeedbackBanner = model.isBarMode
+            && BarFeedbackPolicy.resolve(readOnlyMessage: model.readOnlyMessage,
+                                         failure: model.failure,
+                                         status: model.status,
+                                         statusProgress: model.statusProgress,
+                                         hasUndo: model.undo != nil) != .none
+        let clearEnabled = OverlayChromeHitTesting.shouldEnableClearQuery(
+            query: model.query, markedText: model.markedText)
+        // 撤销 → 重试 → 复制 → 关闭提示 → 清空过滤 → 齿轮 → 次级菜单 → `+N` 溢出按钮 → 输入区 → 行：
+        // 顺序由 Kit 里的纯函数保证，避免命中互相覆盖；反馈横幅显示时屏蔽旧的 `+N` 命中矩形。
+        let hit = OverlayChromeHitTesting.hit(
+            point: point,
+            rows: hasFeedbackBanner ? [] : rows,
+            gear: model.gearRect,
+            menu: model.isBarMode ? model.barMenuRect : nil,
+            undo: model.undo != nil ? model.undoRect : nil,
+            input: model.barInputRect,
+            retry: model.failure != nil ? model.retryRect : nil,
+            copyPath: model.failure?.path != nil ? model.copyPathRect : nil,
+            dismissFeedback: model.failure != nil ? model.dismissFeedbackRect : nil,
+            clearQuery: clearEnabled ? model.clearQueryRect : nil,
+            openSettings: model.readOnlyMessage != nil ? model.readOnlySettingsRect : nil,
+            overflow: (model.isBarMode && !hasFeedbackBanner && !model.barOverflowChips.isEmpty) ? model.barOverflowRect : nil)
+        switch hit {
+        case .overflow:
             note("mouse: click point=\(point) hitBarOverflow=true")
-            model.focusedElement = .overflow
+            model.focusedElement = .moreChips
             showOverflowMenu()
             return
-        }
-        let rows = model.rowRects
-        // 撤销 → 齿轮 → 次级菜单 → 输入区 → 行：顺序由 Kit 里的纯函数保证，避免命中互相覆盖。
-        let hit = OverlayChromeHitTesting.hit(point: point, rows: rows, gear: model.gearRect,
-                                              menu: model.isBarMode ? model.barMenuRect : nil,
-                                              undo: model.undo != nil ? model.undoRect : nil,
-                                              input: model.barInputRect)
-        if case .menu = hit {
+        case .menu:
             note("mouse: click point=\(point) hitBarMenu=true")
             model.focusedElement = .overflow
             showBarMenu()
             return
-        }
-        if case .undo = hit {
+        case .undo:
             note("mouse: click point=\(point) clickCount=\(clickCount) hitUndo=true")
             model.requestUndo()
             return
-        }
-        if case .gear = hit {
+        case .retry:
+            note("mouse: click point=\(point) hitRetry=true")
+            model.retry()
+            return
+        case .copyPath:
+            note("mouse: click point=\(point) hitCopyPath=true")
+            if let path = model.failure?.path {
+                model.onCopyPath?(path)
+                showStatus(L10n.t(.overlayCopyPath), isError: false)
+            }
+            return
+        case .dismissFeedback:
+            note("mouse: click point=\(point) hitDismissFeedback=true")
+            model.dismissFeedback()
+            return
+        case .clearQuery:
+            note("mouse: click point=\(point) hitClearQuery=true")
+            imeView?.unmarkText()
+            model.markedText = ""
+            model.clearQuery()
+            return
+        case .gear:
             note("mouse: click point=\(point) clickCount=\(clickCount) hitGear=true")
             model.focusedElement = .gear
             model.onOpenSettings?()
             return
-        }
-        if case .input = hit {
+        case .input:
             // 点输入区：进入输入态并立即展开二级面板，绝不触发 chip/行跳转。
             note("mouse: click point=\(point) hitInput=true")
             model.focusedElement = .searchField
             model.focusInput()
+            captureInputFocusBaseline()
+            activateOverlayKeyForInput()
             return
+        case .row, .none:
+            break
         }
         guard case .row(let id) = hit,
               let item = model.jumpItem(forOverlayID: id) else {
@@ -957,19 +1247,35 @@ final class OverlayController {
         panel.setFrame(CGRect(origin: origin, size: Self.size), display: false)
     }
 
-    /// 无面板浮层：点击浮层外部即关闭。全局监听拿不到发往本 App 的点击，
-    /// 所以再挂一个本地监听；两者都只比较屏幕坐标与窗口 frame。
+    /// 无面板浮层：点击浮层外部（左/右键）或切换前台 App（如 ⌘Tab）即关闭。
     private func installOutsideClickMonitor() {
-        guard outsideClickMonitors.isEmpty else { return }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.hideIfClickOutside() }
+        if outsideClickMonitors.isEmpty {
+            let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+            let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+                MainActor.assumeIsolated { self?.hideIfClickOutside() }
+            }
+            if let global { outsideClickMonitors.append(global) }
+            let local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                MainActor.assumeIsolated { self?.hideIfClickOutside() }
+                return event
+            }
+            if let local { outsideClickMonitors.append(local) }
         }
-        if let global { outsideClickMonitors.append(global) }
-        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated { self?.hideIfClickOutside() }
-            return event
+        if appSwitchObserver == nil {
+            appSwitchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let ownBundle = Bundle.main.bundleIdentifier
+                MainActor.assumeIsolated {
+                    guard let self, self.isGlobalSession else { return }
+                    guard app?.bundleIdentifier != ownBundle else { return }
+                    self.hide(reason: "global overlay app switched")
+                }
+            }
         }
-        if let local { outsideClickMonitors.append(local) }
     }
 
     private func removeOutsideClickMonitor() {
@@ -977,24 +1283,45 @@ final class OverlayController {
             NSEvent.removeMonitor(monitor)
         }
         outsideClickMonitors.removeAll()
+        if let appSwitchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appSwitchObserver)
+            self.appSwitchObserver = nil
+        }
     }
 
-    /// 点击其他 App 的窗口（典型是文件面板的文件列表）即退出输入态：光标消失、失焦且无查询时收起二级面板。
+    private var focusMonitors: [Any] = []
+
+    /// 点击其他 App 或本 App 其他窗口（如设置页、文件列表）即退出输入态。
     private func installFocusMonitor() {
-        guard focusMonitor == nil else { return }
-        focusMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
+        guard focusMonitors.isEmpty else { return }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isVisible, self.model.inputFocused else { return }
+                self.inputFocusBaselineField = nil
+                self.resignOverlayKeyForInput(reactivatePanel: false)
                 self.model.blurInput()
             }
         }
+        if let global { focusMonitors.append(global) }
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible, self.model.inputFocused else { return }
+                if event.window !== self.window && event.window !== self.expansionWindow {
+                    self.inputFocusBaselineField = nil
+                    self.resignOverlayKeyForInput(reactivatePanel: false)
+                    self.model.blurInput()
+                }
+            }
+            return event
+        }
+        if let local { focusMonitors.append(local) }
     }
 
     private func removeFocusMonitor() {
-        if let focusMonitor {
-            NSEvent.removeMonitor(focusMonitor)
-            self.focusMonitor = nil
+        for monitor in focusMonitors {
+            NSEvent.removeMonitor(monitor)
         }
+        focusMonitors.removeAll()
     }
 
     private func hideIfClickOutside() {
@@ -1061,7 +1388,8 @@ final class OverlayController {
         for chip in chips {
             let target = MenuActionTarget { [weak self] in
                 guard let self, let item = self.model.jumpItem(forOverlayID: chip.id) else { return }
-                self.model.handleClick(item, mode: self.model.clickMode, clickCount: 1)
+                // 原生 NSMenu 无法双击，点选菜单项属于明确动作，直接跳转。
+                self.model.jump(item)
             }
             barMenuTargets.append(target)
             let item = NSMenuItem(title: chip.title,

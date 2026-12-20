@@ -47,5 +47,34 @@ enum OverlayStateTests {
             try expectEqual(OverlayStateMachine.retryPath(for: withPath), "/Users/dunhou/Desktop", "有路径可重试")
             try expectNil(OverlayStateMachine.retryPath(for: without), "无路径不可重试")
         }
+
+        suite.test("bar feedback prioritizes read-only, failure, undo, then transient status") {
+            let info = JumpFailureInfo(message: "failed", path: "/tmp/a", isRetryable: true)
+            try expectEqual(
+                BarFeedbackPolicy.resolve(readOnlyMessage: "no ax", failure: info,
+                                          status: "ok", statusProgress: false, hasUndo: true),
+                .readOnly("no ax"),
+                "read-only overrides everything")
+            try expectEqual(
+                BarFeedbackPolicy.resolve(readOnlyMessage: nil, failure: info,
+                                          status: "ok", statusProgress: false, hasUndo: true),
+                .failure(info),
+                "failure overrides undo and status")
+            try expectEqual(
+                BarFeedbackPolicy.resolve(readOnlyMessage: nil, failure: nil,
+                                          status: "Auto-jumped", statusProgress: false, hasUndo: true),
+                .undo(message: "Auto-jumped"),
+                "undo banner surfaced in bar mode")
+            try expectEqual(
+                BarFeedbackPolicy.resolve(readOnlyMessage: nil, failure: nil,
+                                          status: "Jumping…", statusProgress: true, hasUndo: false),
+                .status(message: "Jumping…", inProgress: true),
+                "progress status surfaced in bar mode")
+            try expectEqual(
+                BarFeedbackPolicy.resolve(readOnlyMessage: nil, failure: nil,
+                                          status: nil, statusProgress: false, hasUndo: false),
+                .none,
+                "idle bar shows chips")
+        }
     }
 }

@@ -171,6 +171,15 @@ public final class PanelMonitor {
         }
     }
 
+    /// 仅回收进程会话（不发 `onClose`），供 z 序监控在面板最小化/切 Space 隐藏后重置，
+    /// 以便面板回到当前桌面或恢复时能再次触发 `onAppear`。
+    public func dropSession(pid: pid_t) {
+        guard let session = sessions.removeValue(forKey: pid) else { return }
+        if session.windowNotificationsRegistered {
+            unregisterWindowNotifications(for: session.element, pid: pid)
+        }
+    }
+
     private func closeSession(pid: pid_t) {
         guard let session = sessions.removeValue(forKey: pid) else { return }
         if session.windowNotificationsRegistered {
@@ -216,17 +225,8 @@ public final class PanelMonitor {
             let role = AXSupport.string(window, kAXRoleAttribute as String) ?? ""
             guard role == "AXWindow" || role == "AXSheet" else { continue }
 
-            // 快速排除：identifier 或标题不像对话框时，不扫描按钮
-            let maybePanel = (identifier?.contains("open-panel") == true)
-                || (identifier?.contains("save-panel") == true)
-                || title.lowercased().contains("open")
-                || title.lowercased().contains("save")
-                || title.contains("打开") || title.contains("存储") || title.contains("另存")
-            guard maybePanel else {
-                if role == "AXSheet" {
-                    let buttons = AXSupport.buttonTitles(in: window)
-                    Diagnostics.shared.log("skip sheet pid=\(pid) id=\(identifier ?? "") title=\(title) buttons=\(buttons)")
-                }
+            // 快速排除：词表与 PanelClassifier 保持同源；AXSheet 一律放行以支持无标题兜底。
+            guard PanelClassifier.maybePanel(identifier: identifier, title: title, role: role) else {
                 continue
             }
 

@@ -40,3 +40,34 @@ public enum OverlayStateMachine {
         info.isRetryable ? info.path : nil
     }
 }
+
+/// 横栏中段反馈内容：只读 > 失败 > 3 秒撤销 > 一次性状态 > 正常 chips。
+public enum BarFeedbackContent: Equatable, Sendable {
+    case none
+    case readOnly(String)
+    case failure(JumpFailureInfo)
+    case undo(message: String)
+    case status(message: String, inProgress: Bool)
+}
+
+public enum BarFeedbackPolicy {
+    public static func resolve(readOnlyMessage: String?,
+                               failure: JumpFailureInfo?,
+                               status: String?,
+                               statusProgress: Bool,
+                               hasUndo: Bool) -> BarFeedbackContent {
+        if let readOnlyMessage, !readOnlyMessage.isEmpty {
+            return .readOnly(readOnlyMessage)
+        }
+        if let failure {
+            return .failure(failure)
+        }
+        if hasUndo, let status, !status.isEmpty {
+            return .undo(message: status)
+        }
+        if let status, !status.isEmpty {
+            return .status(message: status, inProgress: statusProgress)
+        }
+        return .none
+    }
+}

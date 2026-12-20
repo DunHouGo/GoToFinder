@@ -263,6 +263,10 @@ final class QuickSearchController {
 
     func show() {
         guard !isVisible else { return }
+        // 唤起前先看一眼剪贴板：有路径就直接询问，确认后不再展开搜索面板。
+        if coordinator?.clipboardPrompt.presentIfNeeded(trigger: "quick search") == .jumped {
+            return
+        }
         previousApp = NSWorkspace.shared.frontmostApplication
         let settings = AppSettings()
         let exclusions = ExclusionStore().rules
@@ -389,7 +393,7 @@ final class QuickSearchController {
             }
             Diagnostics.shared.log("quick search launch app path=\(path)")
         case .jumpToPanel(let path):
-            coordinator?.activate(path: path)
+            coordinator?.activateAfterDeactivating(path: path, source: "quick search")
             Diagnostics.shared.log("quick search jump path=\(result.path) source=\(result.source.rawValue)")
         case .openInFinder(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))

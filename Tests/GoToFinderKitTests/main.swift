@@ -89,6 +89,7 @@ HardeningTests.register(suite("Hardening"))
 SerialTaskQueueTests.register(suite("SerialTaskQueue"))
 PersistenceTests.register(suite("Persistence"))
 FinderBrowseRecorderTests.register(suite("FinderBrowseRecorder"))
+ClipboardPathTests.register(suite("ClipboardPath"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

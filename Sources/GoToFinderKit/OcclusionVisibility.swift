@@ -27,6 +27,11 @@ public enum OverlayVisibilityDecision: Equatable, Sendable {
         case panelGone
         case panelMinimized
         case panelOffScreen
+
+        /// 只有面板真正关闭才允许清空自动跳转门控；切 Space / 最小化恢复不能重新自动跳转。
+        public var shouldResetAutoJumpGate: Bool {
+            self == .panelGone
+        }
     }
 
     case keep

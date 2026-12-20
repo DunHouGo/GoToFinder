@@ -303,5 +303,37 @@ enum OverlayInteractionTests {
             try expect(DirectoryExistenceCache.isExistingDirectory("/Users"), "/Users exists")
             try expect(!DirectoryExistenceCache.isExistingDirectory("/definitely/not/here/gtf-xyz"), "missing")
         }
+
+        suite.test("command option and shift navigation keys pass through to macOS dialogs") {
+            try expectNil(OverlayKeyCommand.map(keyCode: 126, modifiers: [.command]), "Cmd+Up")
+            try expectNil(OverlayKeyCommand.map(keyCode: 125, modifiers: [.command]), "Cmd+Down")
+            try expectNil(OverlayKeyCommand.map(keyCode: 36, modifiers: [.command]), "Cmd+Return")
+            try expectNil(OverlayKeyCommand.map(keyCode: 53, modifiers: [.command]), "Cmd+Esc")
+            try expectNil(OverlayKeyCommand.map(keyCode: 48, modifiers: [.command]), "Cmd+Tab")
+            try expectNil(OverlayKeyCommand.map(keyCode: 126, modifiers: [.option]), "Opt+Up")
+            try expectNil(OverlayKeyCommand.map(keyCode: 126, modifiers: [.shift]), "Shift+Up")
+            try expectNil(OverlayKeyCommand.map(keyCode: 18, modifiers: [.control, .command]), "Ctrl+Cmd+1")
+        }
+
+        suite.test("text target probe cache preserves yielded state inside throttle window") {
+            var gate = TextTargetProbeGate(interval: 0.25)
+            var probeCount = 0
+            let first = gate.shouldYield(at: 10.0) {
+                probeCount += 1
+                return true
+            }
+            let second = gate.shouldYield(at: 10.1) {
+                probeCount += 1
+                return false
+            }
+            let third = gate.shouldYield(at: 10.3) {
+                probeCount += 1
+                return false
+            }
+            try expect(first, "first probe returns true")
+            try expect(second, "within throttle window keeps cached true rather than eating keystroke")
+            try expect(!third, "after throttle window refreshes from probe")
+            try expectEqual(probeCount, 2, "probed twice across window")
+        }
     }
 }

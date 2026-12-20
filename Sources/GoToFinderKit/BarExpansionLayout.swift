@@ -27,6 +27,18 @@ public enum BarExpansionLayout {
     public static let rowHeight: CGFloat = 36
     public static let cornerRadius: CGFloat = 10
 
+    /// 把 AX 全局坐标（原点在主屏左上角，y 向下）换算成指定屏幕内的局部左上坐标，
+    /// 避免多显示器纵向错位时 `panelTL.y` 偏移 `screen.frame.maxY - mainScreenHeight`。
+    public static func panelLocalFrame(axFrame: CGRect,
+                                       screenFrame: CGRect,
+                                       mainScreenHeight: CGFloat) -> CGRect {
+        let cocoa = OverlayPlacement.cocoaFrame(fromAX: axFrame, mainScreenHeight: mainScreenHeight)
+        return CGRect(x: cocoa.minX - screenFrame.minX,
+                      y: screenFrame.maxY - cocoa.maxY,
+                      width: cocoa.width,
+                      height: cocoa.height)
+    }
+
     public static func layout(barFrame: CGRect,
                               screenFrame: CGRect,
                               panelFrame: CGRect?,
@@ -72,5 +84,32 @@ public enum BarExpansionLayout {
             ? max(1, Int(floor((height - headers * headerHeight) / rowHeight)))
             : 0
         return BarExpansionLayoutResult(direction: direction, frame: fitted, visibleRows: rows)
+    }
+}
+
+/// 二次面板单行上报的矩形（相对二次面板根容器，左上原点）。
+public struct BarExpansionRowRect: Equatable, Sendable {
+    public let index: Int
+    public let rect: CGRect
+
+    public init(index: Int, rect: CGRect) {
+        self.index = index
+        self.rect = rect
+    }
+}
+
+/// 聚合所有展开行矩形并按坐标命中对应索引；必须由根容器一次收集，避免单行覆盖兄弟行。
+public enum BarExpansionHitRects {
+    public static func frames(from reported: [BarExpansionRowRect], rowCount: Int) -> [CGRect] {
+        guard rowCount > 0 else { return [] }
+        var frames = Array(repeating: CGRect.zero, count: rowCount)
+        for item in reported where item.index >= 0 && item.index < rowCount {
+            frames[item.index] = item.rect
+        }
+        return frames
+    }
+
+    public static func hitIndex(at point: CGPoint, frames: [CGRect]) -> Int? {
+        frames.firstIndex { !$0.isEmpty && $0.contains(point) }
     }
 }

@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var testPanel: NSOpenPanel?
+    /// App 激活（切换到 GoToFinder）时检查剪贴板。
+    private var activationObserver: NSObjectProtocol?
+    /// 菜单展开期间不弹剪贴板询问，避免弹窗盖住系统菜单。
+    private var statusMenuIsOpen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 双实例：第二个实例注册热键必然失败，且用户感知是“热键全都不灵”。
@@ -71,6 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
 
         installStatusItem()
+        // 切换焦点回 GoToFinder 时也检查一次剪贴板；同一份内容只问一次。
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.statusMenuIsOpen else { return }
+                self.coordinator?.clipboardPrompt.presentIfNeeded(trigger: "app activated")
+            }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(languageDidChange),
                                                name: L10n.didChangeNotification, object: nil)
 
@@ -152,6 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.stop()
+        if let activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
+            self.activationObserver = nil
+        }
     }
 
     /// Dock 入口：菜单栏图标被第三方工具折叠时的可靠替代。
@@ -300,6 +317,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         Diagnostics.shared.log("status item: left click → toggle global overlay")
+        // 只在浮层未打开时询问剪贴板；已经打开时这次点击是“关闭”，不该被打断。
+        if coordinator?.overlay.isVisible != true,
+           coordinator?.clipboardPrompt.presentIfNeeded(trigger: "status item") == .jumped {
+            return
+        }
         coordinator?.toggleGlobalOverlay()
     }
 
@@ -423,6 +445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// 菜单每次展开时重建“收藏 / 最近目录”，保持最新状态。
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === statusMenu { statusMenuIsOpen = true }
         for item in menu.items where item.tag == Self.quickMenuTag {
             menu.removeItem(item)
         }
@@ -458,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// 右键弹出后立刻把 menu 摘下来，保证下一次左键回到 button action（唤起浮层）。
     func menuDidClose(_ menu: NSMenu) {
+        if menu === statusMenu { statusMenuIsOpen = false }
         guard menu === statusMenu else { return }
         statusItem?.menu = nil
     }
@@ -476,6 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func selector(for action: AppMenuAction) -> Selector {
         switch action {
+        case .quickSearch: return #selector(openQuickSearch)
         case .openSettings: return #selector(openSettings)
         case .openLogs: return #selector(openLogsFolder)
         case .cleanupPanels: return #selector(cleanupPanels)
@@ -483,6 +508,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .diagnose: return #selector(diagnosePanel)
         case .quit: return #selector(quit)
         }
+    }
+
+    @objc private func openQuickSearch() {
+        coordinator?.quickSearch.toggle()
     }
 
     private func key(for action: AppMenuAction) -> String {
@@ -605,6 +634,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return .general
         }
         return tab
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        coordinator?.overlay.passthroughKeys = true
+        coordinator?.overlay.lowerForSettings(true)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        coordinator?.overlay.passthroughKeys = false
+        coordinator?.overlay.lowerForSettings(false)
     }
 
     func windowWillClose(_ notification: Notification) {

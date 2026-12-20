@@ -69,14 +69,26 @@ public enum OverlayKeyCommand: Equatable, Sendable {
         public static let control = Modifiers(rawValue: 1 << 0)
         public static let option = Modifiers(rawValue: 1 << 1)
         public static let shift = Modifiers(rawValue: 1 << 2)
+        public static let command = Modifiers(rawValue: 1 << 3)
     }
 
     public static func map(keyCode: UInt16, modifiers: Modifiers = []) -> OverlayKeyCommand? {
-        if modifiers.contains(.control), let number = favoriteIndex(for: keyCode) {
+        // ⌘ 修饰的任何组合键一律透传给系统/对话框。
+        if modifiers.contains(.command) { return nil }
+        if modifiers == .control, let number = favoriteIndex(for: keyCode) {
             return .favorite(number)
         }
-        if modifiers.contains(.control), modifiers.contains(.option), keyCode == 3 {
+        if modifiers == [.control, .option], keyCode == 3 {
             return .jumpFinder
+        }
+        // Tab 允许 Shift+Tab（由 tap 层翻译成 focusPrevious），但 ⌥Tab / ⌃Tab 放行。
+        if keyCode == 48 {
+            return (modifiers.isEmpty || modifiers == .shift) ? .focusNext : nil
+        }
+        // ⌥、⇧ 修饰的其余导航/确认/取消键必须透传给系统/对话框，不能拦截。
+        let navigationKeyCodes: Set<UInt16> = [125, 126, 123, 124, 36, 76, 53, 115, 119, 116, 121]
+        if modifiers.contains(.option) || modifiers.contains(.shift) {
+            if navigationKeyCodes.contains(keyCode) { return nil }
         }
         return map(keyCode: keyCode)
     }
@@ -138,6 +150,11 @@ public enum OverlayKeyPolicy {
     /// 否则在别的 App 或存盘对话框里打字会被浮层吃掉——这正是用户报的“抢夺输入”。
     public static func consumesText(isVisible: Bool, isInputActive: Bool) -> Bool {
         isVisible && isInputActive
+    }
+
+    /// 输入态下即使查询已为空，也必须吞下退格，防止多按一下退格穿透到宿主 Save 面板误删文件名。
+    public static func consumesBackspace(isVisible: Bool, isInputActive: Bool) -> Bool {
+        consumesText(isVisible: isVisible, isInputActive: isInputActive)
     }
 }
 
@@ -397,6 +414,32 @@ public enum OverlayKeyboard {
             return starts.first(where: { $0 > current }) ?? starts[0]
         }
         return starts.last(where: { $0 < current }) ?? starts[starts.count - 1]
+    }
+}
+
+/// 探测"面板文本框是否拥有输入焦点"的节流门。
+/// 原始探针（AX 查询）耗时 ~10ms；以 250ms 节流后，窗口内直接返回缓存结果，
+/// 避免 key-down 路径因探针阻塞而吃掉不该吃的按键。
+/// 节流内不更新——返回上次已知值，确保连续按键行为一致。
+public struct TextTargetProbeGate: Sendable {
+    public let interval: CFAbsoluteTime
+
+    private var lastProbeAt: CFAbsoluteTime = -.greatestFiniteMagnitude
+    private var cachedResult: Bool = false
+
+    public init(interval: TimeInterval) {
+        self.interval = interval
+    }
+
+    /// 若距上次探针时间 < `interval`，直接返回缓存结果；否则执行探针并缓存新结果。
+    public mutating func shouldYield(at now: CFAbsoluteTime,
+                                     _ probe: () -> Bool) -> Bool {
+        if now - lastProbeAt < interval {
+            return cachedResult
+        }
+        cachedResult = probe()
+        lastProbeAt = now
+        return cachedResult
     }
 }
 

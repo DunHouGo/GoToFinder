@@ -80,4 +80,13 @@ public struct ActivePanelTracker: Sendable {
         self.current = nil
         return true
     }
+
+    /// 无差别结束当前正在跟踪的面板（用于 z 序监控发现面板最小化/跨 Space/消失），
+    /// 返回被清理面板的 pid 供调用方同步回收监听与门控状态。
+    @discardableResult
+    public mutating func closedCurrent() -> pid_t? {
+        guard let current else { return nil }
+        self.current = nil
+        return current.pid
+    }
 }

@@ -289,20 +289,29 @@ public enum PanelPathReader {
             cacheLock.lock(); windowCache.removeValue(forKey: key); cacheLock.unlock()
         }
 
-        let windows = AXSupport.windows(of: panel.pid)
-        let exact = windows.first { window in
-            let identifier = AXSupport.string(window, kAXIdentifierAttribute as String) ?? ""
-            let title = AXSupport.string(window, kAXTitleAttribute as String) ?? ""
-            return identifier == (panel.identifier ?? "") && (title == panel.title || panel.title.isEmpty)
+        var elements = AXSupport.windows(of: panel.pid)
+        // NSSavePanel 常以 AXSheet / AXDialog 挂在宿主窗口下，不会出现在 AXWindows 顶层列表。
+        for window in elements {
+            for child in AXSupport.children(window) {
+                let role = AXSupport.string(child, kAXRoleAttribute as String) ?? ""
+                if role == "AXSheet" || role == "AXDialog" {
+                    elements.append(child)
+                }
+            }
         }
-        // identifier/title 读不到时按 frame 交集兜底（PanelInfo.frame 已是 AX 坐标）。
-        let found = exact ?? windows.first { candidate in
-            guard let frame = AXSupport.frame(of: candidate), frame.width > 0 else { return false }
-            let intersection = frame.intersection(panel.frame)
-            guard !intersection.isNull else { return false }
-            let area = intersection.width * intersection.height
-            return area / max(panel.frame.width * panel.frame.height, 1) > 0.5
+        let candidates = elements.map { element in
+            PanelWindowCandidate(
+                role: AXSupport.string(element, kAXRoleAttribute as String) ?? "",
+                identifier: AXSupport.string(element, kAXIdentifierAttribute as String) ?? "",
+                title: AXSupport.string(element, kAXTitleAttribute as String) ?? "",
+                frame: AXSupport.frame(of: element)
+            )
         }
+        let found = PanelWindowMatcher.matchIndex(in: candidates,
+                                                  identifier: panel.identifier,
+                                                  title: panel.title,
+                                                  frame: panel.frame)
+            .map { elements[$0] }
         if let found {
             cacheLock.lock()
             if windowCache.count >= 64 { windowCache.removeAll() }

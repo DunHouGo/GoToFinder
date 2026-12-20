@@ -62,5 +62,14 @@ enum OverlayKeyboardTests {
             gate.reset()
             try expect(gate.accept(at: 100.1), "重新 show 后丢弃旧时间戳")
         }
+
+        suite.test("empty query backspace is consumed while input is focused") {
+            try expect(OverlayKeyPolicy.consumesBackspace(isVisible: true, isInputActive: true),
+                       "must swallow backspace in focused input even when query is already empty")
+            try expect(!OverlayKeyPolicy.consumesBackspace(isVisible: true, isInputActive: false),
+                       "must pass backspace through when input is not focused")
+            try expect(!OverlayKeyPolicy.consumesBackspace(isVisible: false, isInputActive: true),
+                       "must pass backspace through when overlay is hidden")
+        }
     }
 }

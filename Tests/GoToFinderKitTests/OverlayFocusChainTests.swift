@@ -108,5 +108,27 @@ enum OverlayFocusChainTests {
             try expect(normal <= 0.75, "非 key 窗口用中性灰，不能像强调色一样抢眼")
             try expectGreaterThanOrEqual(contrast, normal + 0.15, "增强对比度时焦点环加深")
         }
+
+        suite.test("moreChips (+N) has a distinct focus element and action from overflow (ellipsis)") {
+            let chain = OverlayFocusChain.elements(chipIDs: [10], hasGear: true,
+                                                   hasOverflow: true, hasMoreChips: true,
+                                                   expansionRowCount: 0)
+            try expectEqual(chain, [.searchField, .chip(10), .moreChips, .gear, .overflow],
+                            "+N 与省略号各自独立成环")
+            try expectEqual(OverlayFocusActivation.action(for: .moreChips, command: .jump),
+                            .showMoreChipsMenu, "+N 激活弹芯片溢出菜单")
+            try expectEqual(OverlayFocusActivation.action(for: .overflow, command: .jump),
+                            .showOverflowMenu, "省略号激活弹主菜单")
+        }
+
+        suite.test("list movement is suppressed while focus rests on chrome buttons or chips") {
+            try expect(OverlayFocusChain.allowsListMovement(focusedElement: nil), "unfocused allows movement")
+            try expect(OverlayFocusChain.allowsListMovement(focusedElement: .searchField), "search allows movement")
+            try expect(OverlayFocusChain.allowsListMovement(focusedElement: .expansionRow(0)), "row allows movement")
+            try expect(!OverlayFocusChain.allowsListMovement(focusedElement: .chip(1)), "chip suppresses list arrows")
+            try expect(!OverlayFocusChain.allowsListMovement(focusedElement: .gear), "gear suppresses list arrows")
+            try expect(!OverlayFocusChain.allowsListMovement(focusedElement: .moreChips), "moreChips suppresses list arrows")
+            try expect(!OverlayFocusChain.allowsListMovement(focusedElement: .overflow), "overflow suppresses list arrows")
+        }
     }
 }

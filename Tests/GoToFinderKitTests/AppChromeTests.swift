@@ -9,7 +9,7 @@ enum AppChromeTests {
                                       hotkeyStatus: "Hotkey: ⌘⇧G",
                                       language: .en)
             try expectEqual(items.compactMap(\.action),
-                            [.openSettings, .openLogs, .cleanupPanels,
+                            [.quickSearch, .openSettings, .openLogs, .cleanupPanels,
                              .testDialog, .diagnose, .quit], "动作顺序")
             try expectEqual(items.last?.action, .quit, "退出必须在最后")
             try expectEqual(items.filter(\.isSeparator).count, 3, "三处分隔线")

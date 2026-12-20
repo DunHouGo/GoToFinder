@@ -186,11 +186,16 @@ public struct OverlaySessionState: Equatable, Sendable {
     }
 }
 
-/// 浮层内的可点击控件。撤销最优先（否则会触发新跳转），齿轮优先于行。
+/// 浮层内的可点击控件。撤销/操作按钮最优先（否则会触发新跳转），齿轮与菜单次之，最后才是输入区与行。
 public enum OverlayChromeHit: Equatable, Sendable {
     case undo
+    case retry
+    case copyPath
+    case dismissFeedback
+    case clearQuery
     case gear
     case menu
+    case overflow
     case input
     case row(Int64)
     case none
@@ -200,13 +205,39 @@ public enum OverlayChromeHitTesting {
     public static let gearTolerance: CGFloat = 2
     public static let menuTolerance: CGFloat = 2
 
-    /// 优先级：撤销 > 齿轮 > 次级按钮 > 输入区 > 行（chip 也是行）。
-    /// 齿轮、次级按钮与输入区都不得落到行命中上。
+    /// 查询文本或输入法组词文本任一非空时，清除按钮必须可点击。
+    public static func shouldEnableClearQuery(query: String, markedText: String) -> Bool {
+        !query.isEmpty || !markedText.isEmpty
+    }
+
+    /// 优先级：撤销 > 重试 > 复制路径 > 关闭提示 > 清空过滤 > 齿轮/只读去设置 > 次级按钮 > `+N` 溢出按钮 > 输入区 > 行（chip 也是行）。
+    /// 按钮与输入区都不得落到行命中上；标题栏内的清空过滤按钮必须先于整个标题栏输入区命中。
     public static func hit(point: CGPoint, rows: [OverlayRowRect], gear: CGRect?,
                            menu: CGRect? = nil, undo: CGRect? = nil,
-                           input: CGRect? = nil) -> OverlayChromeHit {
+                           input: CGRect? = nil, retry: CGRect? = nil,
+                           copyPath: CGRect? = nil, dismissFeedback: CGRect? = nil,
+                           clearQuery: CGRect? = nil, openSettings: CGRect? = nil,
+                           overflow: CGRect? = nil) -> OverlayChromeHit {
         if let undo, undo.width > 0, undo.height > 0, undo.contains(point) {
             return .undo
+        }
+        if let retry, retry.width > 0, retry.height > 0, retry.contains(point) {
+            return .retry
+        }
+        if let copyPath, copyPath.width > 0, copyPath.height > 0, copyPath.contains(point) {
+            return .copyPath
+        }
+        if let dismissFeedback, dismissFeedback.width > 0, dismissFeedback.height > 0,
+           dismissFeedback.contains(point) {
+            return .dismissFeedback
+        }
+        if let clearQuery, clearQuery.width > 0, clearQuery.height > 0,
+           clearQuery.insetBy(dx: -2, dy: -2).contains(point) {
+            return .clearQuery
+        }
+        if let openSettings, openSettings.width > 0, openSettings.height > 0,
+           openSettings.contains(point) {
+            return .gear
         }
         if let gear, gear.width > 0, gear.height > 0,
            gear.insetBy(dx: -gearTolerance, dy: -gearTolerance).contains(point) {
@@ -215,6 +246,10 @@ public enum OverlayChromeHitTesting {
         if let menu, menu.width > 0, menu.height > 0,
            menu.insetBy(dx: -menuTolerance, dy: -menuTolerance).contains(point) {
             return .menu
+        }
+        if let overflow, overflow.width > 0, overflow.height > 0,
+           overflow.contains(point) {
+            return .overflow
         }
         if let input, input.width > 0, input.height > 0, input.contains(point) {
             return .input
