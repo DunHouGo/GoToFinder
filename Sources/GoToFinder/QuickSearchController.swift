@@ -480,6 +480,11 @@ final class QuickSearchController {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
+            if let mode = QuickSearchMode.forShortcut(
+                keyCode: event.keyCode, modifiers: .from(nsFlags: event.modifierFlags)) {
+                self.model.setMode(mode)
+                return nil
+            }
             switch event.keyCode {
             case 53:                       // Esc
                 self.hide()

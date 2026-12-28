@@ -30,6 +30,16 @@ public enum QuickSearchMode: String, CaseIterable, Equatable, Identifiable, Send
     /// 唤起快速搜索时默认停在 App 模式。
     public static let defaultMode: QuickSearchMode = .applications
 
+    /// ⌘1 → App，⌘2 → 目录，与分段控件从左到右一致。必须只按 ⌘，否则放行给输入框。
+    public static func forShortcut(keyCode: UInt16, modifiers: HotkeyModifierSet) -> QuickSearchMode? {
+        guard modifiers == .command else { return nil }
+        switch keyCode {
+        case 18, 83: return .applications   // 1 / 小键盘 1
+        case 19, 84: return .folders        // 2 / 小键盘 2
+        default: return nil
+        }
+    }
+
     public var id: String { rawValue }
 }
 

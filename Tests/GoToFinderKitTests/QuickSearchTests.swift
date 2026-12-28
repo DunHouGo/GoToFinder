@@ -47,6 +47,27 @@ enum QuickSearchTests {
                             "唤起即默认 App 模式，空查询也要列出 App")
         }
 
+        suite.test("command 1 opens apps and command 2 opens folders") {
+            try expectEqual(QuickSearchMode.forShortcut(keyCode: 18, modifiers: .command), .applications, "⌘1")
+            try expectEqual(QuickSearchMode.forShortcut(keyCode: 19, modifiers: .command), .folders, "⌘2")
+            try expectEqual(QuickSearchMode.forShortcut(keyCode: 83, modifiers: .command), .applications, "小键盘 ⌘1")
+            try expectEqual(QuickSearchMode.forShortcut(keyCode: 84, modifiers: .command), .folders, "小键盘 ⌘2")
+        }
+
+        suite.test("mode shortcuts leave typing and other combos alone") {
+            try expectNil(QuickSearchMode.forShortcut(keyCode: 18, modifiers: []), "单按 1 是输入")
+            try expectNil(QuickSearchMode.forShortcut(keyCode: 18, modifiers: [.command, .shift]), "⌘⇧1")
+            try expectNil(QuickSearchMode.forShortcut(keyCode: 19, modifiers: .control), "⌃2")
+            try expectNil(QuickSearchMode.forShortcut(keyCode: 20, modifiers: .command), "⌘3")
+        }
+
+        suite.test("footer advertises the mode shortcuts in both languages") {
+            for language in [AppLanguage.zhHans, .en] {
+                let footer = L10n.t(.quickFooter, language: language)
+                try expect(footer.contains("⌘1/⌘2"), "页脚要提示 ⌘1/⌘2，got \(footer)")
+            }
+        }
+
         suite.test("merge labels sources and dedupes by path") {
             let groups: [(QuickSource, [String])] = [
                 (.favorite, ["/Users/x/Downloads"]),
