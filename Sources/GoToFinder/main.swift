@@ -6,10 +6,16 @@ private func argumentValue(for flag: String, in args: [String]) -> String? {
     return args[index + 1]
 }
 
-let arguments = CommandLine.arguments
+let arguments = ProbeArguments.all
 
 // 所有模式（含 CLI 探针）统一设一次进程级 AX 超时：默认无限等，目标窗口卡住时会冻住调用线程。
 AXSupport.enableGlobalMessagingTimeout()
+
+// 唯一在发布版也生效的参数：只打印本 App 自己的授权状态。
+if CommandLine.arguments.contains("--check-permissions") {
+    print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
+    exit(Permissions.accessibilityTrusted ? 0 : 3)
+}
 
 // CLI/探针模式打标记，双实例保护据此忽略它们。
 if arguments.contains(where: { $0.hasPrefix("--") }) {
@@ -102,9 +108,6 @@ if arguments.contains("--probe-hotkeys") {
     application.run()
 } else if arguments.contains("--probe-displays") {
     DisplayProbe.run(virtual: arguments.contains("--virtual"))
-} else if arguments.contains("--check-permissions") {
-    print("permissions: ax=\(Permissions.accessibilityTrusted) postEvent=\(Permissions.postEventTrusted)")
-    exit(Permissions.accessibilityTrusted ? 0 : 3)
 } else if arguments.contains("--probe-number-input") {
     // 设置页数值框的边界行为：非法输入一律回退到上一个有效值，不写坏值。
     for range in [1...1440, 0...16] {

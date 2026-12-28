@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 双实例：第二个实例注册热键必然失败，且用户感知是“热键全都不灵”。
         // CLI/探针模式（带 --flag）不拦，避免自己挡住诊断入口。
-        let isCLIMode = CommandLine.arguments.contains { $0.hasPrefix("--") }
+        let isCLIMode = ProbeArguments.all.contains { $0.hasPrefix("--") }
         if !isCLIMode, let bundleID = Bundle.main.bundleIdentifier {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                 .filter { $0.processIdentifier != getpid() }
@@ -43,13 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         // 截图/自动化入口：--language=zhHans|en 固定界面语言；
         // --switch-language-after=2 --switch-language-to=en 用于验证运行时切换无需重启。
-        if let raw = CommandLine.arguments.first(where: { $0.hasPrefix("--language=") }),
+        if let raw = ProbeArguments.all.first(where: { $0.hasPrefix("--language=") }),
            let value = AppLanguage(rawValue: String(raw.dropFirst("--language=".count))) {
             UserDefaults.standard.set(value.rawValue, forKey: L10n.defaultsKey)
         }
-        if let raw = CommandLine.arguments.first(where: { $0.hasPrefix("--switch-language-after=") }),
+        if let raw = ProbeArguments.all.first(where: { $0.hasPrefix("--switch-language-after=") }),
            let delay = Double(raw.dropFirst("--switch-language-after=".count)),
-           let toRaw = CommandLine.arguments.first(where: { $0.hasPrefix("--switch-language-to=") }),
+           let toRaw = ProbeArguments.all.first(where: { $0.hasPrefix("--switch-language-to=") }),
            let value = AppLanguage(rawValue: String(toRaw.dropFirst("--switch-language-to=".count))) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 UserDefaults.standard.set(value.rawValue, forKey: L10n.defaultsKey)
@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                                name: L10n.didChangeNotification, object: nil)
 
         // 截图探针：只改本进程外观，不动系统深色模式。
-        if let flag = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) {
+        if let flag = ProbeArguments.all.first(where: { $0.hasPrefix("--appearance=") }) {
             let value = String(flag.dropFirst("--appearance=".count))
             NSApp.appearance = NSAppearance(named: value == "dark" ? .darkAqua : .aqua)
         }
@@ -98,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let automationFlags = ["--test-dialog", "--open-settings", "--show-onboarding",
                                "--show-quick-search", "--show-overlay", "--show-bar",
                                "--dump-status-items", "--show-status-menu", "--show-bar-menu"]
-        let isAutomation = automationFlags.contains { CommandLine.arguments.contains($0) }
+        let isAutomation = automationFlags.contains { ProbeArguments.all.contains($0) }
 
         if !isAutomation {
             let settings = AppSettings()
@@ -113,37 +113,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
 
-        if CommandLine.arguments.contains("--test-dialog") {
+        if ProbeArguments.all.contains("--test-dialog") {
             // 自动化自测入口：启动后直接打开一个本进程的 NSOpenPanel。
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.openTestDialog()
             }
-        } else if CommandLine.arguments.contains("--open-settings") {
+        } else if ProbeArguments.all.contains("--open-settings") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.openSettings()
             }
-        } else if CommandLine.arguments.contains("--show-onboarding") {
+        } else if ProbeArguments.all.contains("--show-onboarding") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 self?.showOnboarding()
             }
-        } else if CommandLine.arguments.contains("--show-quick-search") {
+        } else if ProbeArguments.all.contains("--show-quick-search") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.coordinator?.quickSearch.show()
             }
-        } else if CommandLine.arguments.contains("--show-overlay") {
+        } else if ProbeArguments.all.contains("--show-overlay") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.coordinator?.toggleGlobalOverlay()
             }
-        } else if CommandLine.arguments.contains("--show-bar") {
-            let expanded = CommandLine.arguments.contains("--bar-expanded")
+        } else if ProbeArguments.all.contains("--show-bar") {
+            let expanded = ProbeArguments.all.contains("--bar-expanded")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.showBarProbe(expanded: expanded)
             }
-        } else if CommandLine.arguments.contains("--show-status-menu") {
+        } else if ProbeArguments.all.contains("--show-status-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
                 self?.showStatusMenuProbe()
             }
-        } else if CommandLine.arguments.contains("--show-bar-menu") {
+        } else if ProbeArguments.all.contains("--show-bar-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.showBarProbe(expanded: false)
                 // 让菜单具备面板上下文：分组菜单才会出现“整理 / 路径工具”。
@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
 
-        if CommandLine.arguments.contains("--dump-status-items") {
+        if ProbeArguments.all.contains("--dump-status-items") {
             // 等菜单栏完成布局后再读 frame，才能看到“是否被折叠到屏幕外”。
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
                 self?.dumpStatusItems()
@@ -609,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     OverlaySurfaceOpacity.opacity(percent: percent)
             },
             initialTab: initialSettingsTab,
-            initialBehaviorTab: CommandLine.arguments.contains("--behavior-tab=search") ? 1 : 0
+            initialBehaviorTab: ProbeArguments.all.contains("--behavior-tab=search") ? 1 : 0
         )
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0,
                                                   width: SettingsMetrics.windowWidth,
@@ -635,7 +635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private var initialSettingsTab: SettingsTab {
-        guard let raw = CommandLine.arguments.first(where: { $0.hasPrefix("--settings-tab=") }),
+        guard let raw = ProbeArguments.all.first(where: { $0.hasPrefix("--settings-tab=") }),
               let tab = SettingsTab(rawValue: String(raw.dropFirst("--settings-tab=".count))) else {
             return .general
         }

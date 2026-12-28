@@ -19,7 +19,7 @@ final class AppCoordinator {
         enabled: { [weak self] in
             guard let self else { return false }
             return self.settings.clipboardPathPromptEnabled
-                && !CommandLine.arguments.contains { $0.hasPrefix("--") }
+                && !ProbeArguments.all.contains { $0.hasPrefix("--") }
         })
     private let hotKey = GlobalHotKey(id: 1, label: "quick search")
     private var hotKeyObserver: NSObjectProtocol?
@@ -52,7 +52,7 @@ final class AppCoordinator {
     private var finderBrowseTimer: DispatchWorkItem?
     private(set) var fdaStatus: FDAStatus = .unknown
     /// 基准模式（--bench-panels）不触发自动跳转，避免污染测量与用户数据。
-    private let isBenchmark = CommandLine.arguments.contains("--bench-panels")
+    private let isBenchmark = ProbeArguments.all.contains("--bench-panels")
     private lazy var permissionMonitor = PermissionMonitor(
         read: {
             RuntimePermissions(accessibility: Permissions.accessibilityTrusted,
@@ -1087,7 +1087,7 @@ final class AppCoordinator {
 
     /// App 启动目录（快速搜索 App 模式的扫描来源）。
     func appSearchRootEntries() -> [AppSearchRootEntry] {
-        AppSearchRootsStore().entries()
+        AppSearchRootsStore().listedEntries()
     }
 
     func addAppSearchRoot(path: String) {

@@ -38,16 +38,6 @@ enum ClipboardPromptSettingTests {
         }
     }
 }
-enum SidebarScanBudgetTests {
-    static func register(_ suite: TestSuite) {
-        suite.test("whole-tree AXURL fallback has a bounded row budget") {
-            try expectGreaterThanOrEqual(SidebarSelector.pathResolveRowBudget, 1,
-                                         "预算必须存在且为正")
-            try expectLessThanOrEqual(SidebarSelector.pathResolveRowBudget, 16,
-                                      "整树兜底的行数预算不得失控（侧边栏行多时拖慢跳转）")
-        }
-    }
-}
 enum DiagnosticsArtifactPruneTests {
     static func register(_ suite: TestSuite) {
         suite.test("diagnostic artifacts are pruned per prefix keeping the newest") {

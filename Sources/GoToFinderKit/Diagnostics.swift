@@ -124,11 +124,20 @@ public final class Diagnostics: @unchecked Sendable {
         }
         let keeping = max(1, keepingPerPrefix)
         for prefix in prefixes {
-            let matching = names.filter { $0.hasPrefix(prefix) }.sorted(by: >)
+            let matching = names.filter { isArtifact($0, prefix: prefix) }.sorted(by: >)
             for name in matching.dropFirst(keeping) {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
             }
         }
+    }
+
+    /// 只认 App 自己写的格式：前缀 + 日期 + .log/.txt，用户放进来的文件不动。
+    private static func isArtifact(_ name: String, prefix: String) -> Bool {
+        guard name.hasPrefix(prefix), name.hasSuffix(".log") || name.hasSuffix(".txt") else {
+            return false
+        }
+        return name.dropFirst(prefix.count)
+            .range(of: #"^\d{4}-?\d{2}-?\d{2}"#, options: .regularExpression) != nil
     }
 
     public var logFileURL: URL {

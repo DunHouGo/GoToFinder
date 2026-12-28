@@ -5,6 +5,7 @@
 #   ./Scripts/build_app.sh --debug  # debug
 #   ./Scripts/build_app.sh --skip-dmg
 #   ./Scripts/build_app.sh --adhoc  # CI 用：ad-hoc 签名，不要求本机自签名证书
+#   ./Scripts/build_app.sh --probes # 带自检/基准启动参数的本机测试构建，不出 DMG，不可发布
 # 可用 GOTOFINDER_SIGN_IDENTITY 覆盖身份名（默认 GoToFinder Self-Signed）。
 # --adhoc 产物仅供测试，不可直接分发（无 Developer ID / 未公证）。
 set -euo pipefail
@@ -15,11 +16,13 @@ ROOT="$(pwd)"
 CONFIG=release
 SKIP_DMG=0
 ADHOC=0
+PROBES=0
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG=debug ;;
     --skip-dmg) SKIP_DMG=1 ;;
     --adhoc) ADHOC=1 ;;
+    --probes) PROBES=1; SKIP_DMG=1 ;;
     *) echo "unknown option: $arg"; exit 2 ;;
   esac
 done
@@ -32,9 +35,16 @@ BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Resources/Info.plis
 echo "==> swift build -c $CONFIG --product GoToFinder"
 source Scripts/sdk.sh
 gf_select_sdk
-swift build -c "$CONFIG" --product GoToFinder
+SWIFT_FLAGS=(-c "$CONFIG" --product GoToFinder)
+# 发布版出通用二进制，Intel 机器（macOS 14+）也能运行。
+[[ "$CONFIG" == release ]] && SWIFT_FLAGS+=(--arch arm64 --arch x86_64)
+if [[ "$PROBES" -eq 1 ]]; then
+  echo "==> 探针构建：接受自检启动参数，仅供本机测试，不可发布"
+  SWIFT_FLAGS+=(-Xswiftc -DGTF_PROBES)
+fi
+swift build "${SWIFT_FLAGS[@]}"
 
-BIN=".build/$CONFIG/GoToFinder"
+BIN="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)/GoToFinder"
 
 echo "==> assemble $APP (version $VERSION build $BUILD)"
 rm -rf "$APP"

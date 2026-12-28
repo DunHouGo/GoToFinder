@@ -196,7 +196,7 @@ public enum QuickSearch {
     /// 全拼/首字母/查询的拉丁变换按名称与查询做进程级 memo：
     /// 3000 条候选逐键重复跑 applyingTransform 会把单次查询拖过 30ms 预算。
     private static let memoLock = NSLock()
-    private static var nameMemo: [String: NameForms] = [:]
+    private static var nameMemo = TwoGenerationCache<String, NameForms>(capacity: 16_384)
     private static var queryMemo: (raw: String, latin: String)?
 
     private struct NameForms {
@@ -207,7 +207,7 @@ public enum QuickSearch {
 
     private static func forms(of name: String) -> NameForms {
         memoLock.lock()
-        if let hit = nameMemo[name] {
+        if let hit = nameMemo.value(for: name) {
             memoLock.unlock()
             return hit
         }
@@ -222,8 +222,7 @@ public enum QuickSearch {
             computed = NameForms(words: tokens, latin: latin(name), initials: initials(name))
         }
         memoLock.lock()
-        if nameMemo.count > 4096 { nameMemo.removeAll() }
-        nameMemo[name] = computed
+        nameMemo.insert(computed, for: name)
         memoLock.unlock()
         return computed
     }
@@ -263,6 +262,10 @@ public enum QuickSearch {
         if memoized.initials.contains(query) { return 4 }
         if path.lowercased().contains(query) { return 5 }
         // 模糊子序列：查询字符按顺序出现即可（xd → Xcode，fdr → Finder，wyue → 全拼串）。
+        // 至少两个字符且首字符是某个词的开头，否则短查询几乎什么都能匹配上。
+        guard query.count >= 2, let first = query.first,
+              memoized.words.contains(where: { $0.first == first }) || memoized.initials.contains(first)
+        else { return nil }
         if isSubsequence(query, of: lowerName)
             || (!(nameASCII && queryASCII) && isSubsequence(query, of: memoized.latin))
             || isSubsequence(query, of: memoized.initials) {

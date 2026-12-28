@@ -14,7 +14,7 @@ Quickly jump between folders in macOS. 一个菜单栏工具：在任意 App 的
 理由：本机只安装了 Command Line Tools，没有 Xcode，`xcodebuild` 不可用。SwiftPM 可以完成编译与测试；`.app` 由 `Scripts/build_app.sh` 组装并用本机稳定自签名 identity 签名。AX / CGEvent / NSPanel 全部是 AppKit 层能力，不依赖 Xcode 工程。
 
 - 最低系统：macOS 14.0（`Resources/Info.plist` → `LSMinimumSystemVersion`）
-- 架构：当前构建产物为 arm64（本机 Apple Silicon）
+- 架构：发布构建为 arm64 + x86_64 通用二进制
 - 签名：本机稳定自签名 identity `GoToFinder Self-Signed`（非 ad-hoc、非 Developer ID）。
   签名绑定的是证书根（designated requirement 里不含 cdhash），因此**重新构建不会改变 App 身份**，
   授权一次后不需要再重新授权。
@@ -107,6 +107,10 @@ swift run GoToFinderKitTests
   键盘顺序与界面分组一致、耗时分段/总耗时与 p50/p95/max、目录存在性缓存
 
 > 如果之后装了 Xcode，可把 `Package.swift` 里的 `GoToFinderKitTests` 从 `.executableTarget` 改回 `.testTarget(path: "Tests/GoToFinderKitTests")`，即可用 `swift test`（测试文件里的 `import GoToFinderKit` 需改回 `@testable import`）。
+
+> **自检与基准参数只在探针构建里生效。** 下文的 `--verify-*`、`--probe-*`、`--watch-*`、`--bench-panels`、
+> `--dump-*`、`--test-dialog`、`--login-item` 等，需要先运行 `./Scripts/build_app.sh --probes`（或用 debug 构建）。
+> 发布版会忽略它们，只保留 `--check-permissions`，避免别的程序借本 App 的辅助功能权限。
 
 ## 安装与分发
 

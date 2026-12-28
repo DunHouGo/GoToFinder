@@ -48,6 +48,7 @@ public final class PanelMonitor {
     /// 每个进程一条队列：某个 App 卡住不拖慢别的 App 的面板识别。
     private var scanQueues: [pid_t: DispatchQueue] = [:]
     private var scanGate = PanelScanGate()
+    private var scanCoalescer = PanelScanCoalescer()
     private var workspaceObservers: [NSObjectProtocol] = []
 
     public init() {}
@@ -190,8 +191,9 @@ public final class PanelMonitor {
     }
 
     private func closeSession(pid: pid_t) {
-        guard let session = sessions.removeValue(forKey: pid) else { return }
+        // 先作废在途扫描：面板可能在第一次扫描返回前就关了，那时还没有会话。
         scanGate.invalidate(pid)
+        guard let session = sessions.removeValue(forKey: pid) else { return }
         if session.windowNotificationsRegistered {
             unregisterWindowNotifications(for: session.element, pid: pid)
         }
@@ -222,17 +224,34 @@ public final class PanelMonitor {
             if let found = Self.scan(pid: pid, triggeredAt: triggeredAt) { apply(found) }
             return
         }
+        let request = PanelScanRequest(triggeredAt: triggeredAt, isRetry: isRetry)
+        if let start = scanCoalescer.submit(request, for: pid) {
+            runScan(pid: pid, request: start)
+        }
+    }
+
+    private func runScan(pid: pid_t, request: PanelScanRequest) {
         let ticket = scanGate.ticket(for: pid)
         let queue = scanQueues[pid] ?? DispatchQueue(label: "com.gotofinder.panel-scan.\(pid)",
                                                      qos: .userInteractive)
         scanQueues[pid] = queue
         queue.async { [weak self] in
-            guard let found = Self.scan(pid: pid, triggeredAt: triggeredAt) else { return }
+            let found = Self.scan(pid: pid, triggeredAt: request.triggeredAt)
+            let alive = found.map {
+                AXSupport.isAlive($0.window) && (AXSupport.frame(of: $0.window)?.width ?? 0) > 1
+            } ?? false
             DispatchQueue.main.async {
-                guard let self, self.trackedPIDs.contains(pid),
-                      self.scanGate.accepts(ticket, pid: pid, isRetry: isRetry,
-                                            hasSession: self.sessions[pid] != nil) else { return }
-                self.apply(found)
+                guard let self else { return }
+                if let found, self.trackedPIDs.contains(pid),
+                   self.scanGate.accepts(ticket, pid: pid, isRetry: request.isRetry,
+                                         hasSession: self.sessions[pid] != nil, windowAlive: alive) {
+                    self.apply(found)
+                }
+                var next = self.scanCoalescer.finished(pid)
+                while let queued = next, queued.isRetry, self.sessions[pid] != nil {
+                    next = self.scanCoalescer.finished(pid)
+                }
+                if let next { self.runScan(pid: pid, request: next) }
             }
         }
     }
@@ -346,7 +365,13 @@ public final class PanelMonitor {
 
         switch action {
         case .hide:
-            guard pid > 0, let session = sessions[pid] else { return }
+            guard pid > 0, let session = sessions[pid] else {
+                // 目标 App 整个隐藏了：在途扫描的结果不能再显示。
+                if pid > 0, name == (kAXApplicationHiddenNotification as String) {
+                    scanGate.invalidate(pid)
+                }
+                return
+            }
             let sameElement = CFEqual(session.element, element)
             let alive = AXSupport.isAlive(session.element)
             let frame = AXSupport.frame(of: session.element)

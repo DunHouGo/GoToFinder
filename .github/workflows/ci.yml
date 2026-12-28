@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   build-and-test:
-    # macos-14 runner 自带 Swift 5.10（满足 Package.swift 的 swift-tools-version:5.9）。
-    runs-on: macos-14
+    # macos-26 runner 自带 Xcode 26，满足 Package.swift 的 swift-tools-version:5.9。
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4

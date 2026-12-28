@@ -26,8 +26,45 @@ public struct PanelScanGate {
         epoch += 1
     }
 
-    /// 重试扫描在面板已经识别后是多余的。
-    public func accepts(_ ticket: Ticket, pid: pid_t, isRetry: Bool, hasSession: Bool) -> Bool {
-        ticket == self.ticket(for: pid) && !(isRetry && hasSession)
+    /// 重试扫描在面板已经识别后是多余的；扫描期间关掉的面板不能再上浮层。
+    public func accepts(_ ticket: Ticket, pid: pid_t, isRetry: Bool, hasSession: Bool,
+                        windowAlive: Bool = true) -> Bool {
+        windowAlive && ticket == self.ticket(for: pid) && !(isRetry && hasSession)
+    }
+}
+
+public struct PanelScanRequest: Equatable, Sendable {
+    public let triggeredAt: CFAbsoluteTime
+    public let isRetry: Bool
+
+    public init(triggeredAt: CFAbsoluteTime, isRetry: Bool) {
+        self.triggeredAt = triggeredAt
+        self.isRetry = isRetry
+    }
+}
+
+/// 每个进程同时只跑一次扫描，期间到达的请求合并成一个待办。只在主线程使用。
+public struct PanelScanCoalescer {
+    private var running: Set<pid_t> = []
+    private var pending: [pid_t: PanelScanRequest] = [:]
+
+    public init() {}
+
+    /// 返回要立即开始的请求；已有扫描在跑时返回 nil。
+    public mutating func submit(_ request: PanelScanRequest, for pid: pid_t) -> PanelScanRequest? {
+        guard running.contains(pid) else {
+            running.insert(pid)
+            return request
+        }
+        if let queued = pending[pid], !queued.isRetry, request.isRetry { return nil }
+        pending[pid] = request
+        return nil
+    }
+
+    /// 一次扫描结束：返回下一个要跑的请求，没有则回到空闲。
+    public mutating func finished(_ pid: pid_t) -> PanelScanRequest? {
+        if let next = pending.removeValue(forKey: pid) { return next }
+        running.remove(pid)
+        return nil
     }
 }

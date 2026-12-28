@@ -113,8 +113,7 @@ enum PanelBenchmark {
             Diagnostics.shared.error("bench failed: \(verdict.message)")
         }
         coordinator.stop()
-        if !verdict.passed { return 5 }
-        return completed > 0 ? 0 : 4
+        return BenchExit.code(completed: completed, passed: verdict.passed)
     }
 
     private static func waitForSample(after before: Int, timeout: TimeInterval) async -> Bool {
@@ -147,9 +146,12 @@ private final class PanelScreenWatcher: @unchecked Sendable {
     init(pid: pid_t) {
         let existing = Self.windows(of: pid)
         Thread.detachNewThread { [self] in
+            var clock = PanelAppearanceClock()
             while !isDone {
-                if !Self.windows(of: pid).subtracting(existing).isEmpty {
-                    lock.lock(); appearedAt = CFAbsoluteTimeGetCurrent(); finished = true; lock.unlock()
+                let sampledAt = CFAbsoluteTimeGetCurrent()
+                let present = !Self.windows(of: pid).subtracting(existing).isEmpty
+                if let onScreen = clock.observe(present: present, sampledAt: sampledAt) {
+                    lock.lock(); appearedAt = onScreen; finished = true; lock.unlock()
                     return
                 }
                 usleep(4_000)

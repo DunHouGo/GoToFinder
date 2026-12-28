@@ -57,10 +57,6 @@ public enum SidebarSelector {
         })
     }
 
-    /// 整树 AXURL 兜底的行数预算：名称未命中时逐行解析路径的循环必须封顶，
-    /// 否则用户侧边栏行多时（自己加收藏）会拖慢跳转路径。
-    public static let pathResolveRowBudget = 12
-
     /// 目标在侧边栏可能显示的本地化名称（系统语言决定，例如 桌面 / 文稿 / 下载）。
     /// `displayName(atPath:)` 用的是本 App 的本地化（英文），所以再补一张常见系统语言的别名表。
     public static func displayNames(for path: String) -> [String] {
@@ -143,13 +139,17 @@ public enum SidebarSelector {
                 return Selection(selected: false, label: nil, reason: "formFallback/ambiguousName")
             }
             // 名称没命中（本地化名、label 与路径末段不同）：整棵树按 AXURL 找真实目录。
-            // 行数按 pathResolveRowBudget 封顶：AX 读取按行计费，兜底不能变成全表扫描。
-            if let hit = rows.prefix(Self.pathResolveRowBudget).first(where: { row in
-                guard row.selectable, let path = resolvePath(of: row.element) else { return false }
-                return PathCanonical.isSame(path, target)
-            }) {
-                return select(hit, reason: "zeroForm/pathMatch(AXURL)",
-                              candidates: [Candidate(label: hit.label, path: target)])
+            // 按 SidebarScanBudget 收口：AX 读取按行计费。
+            let started = CFAbsoluteTimeGetCurrent()
+            for (index, row) in rows.enumerated() {
+                guard SidebarScanBudget.allows(
+                    row: index, elapsedMs: (CFAbsoluteTimeGetCurrent() - started) * 1000) else {
+                    return Selection(selected: false, label: nil, reason: "formFallback/scanBudget")
+                }
+                guard row.selectable, let path = resolvePath(of: row.element),
+                      PathCanonical.isSame(path, target) else { continue }
+                return select(row, reason: "zeroForm/pathMatch(AXURL)",
+                              candidates: [Candidate(label: row.label, path: target)])
             }
             return Selection(selected: false, label: nil, reason: decision.reasonText)
         }

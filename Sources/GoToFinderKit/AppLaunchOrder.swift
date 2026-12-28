@@ -7,19 +7,23 @@ public struct AppLaunchOrder: Equatable, Sendable {
     private let positions: [String: Int]
 
     public init(pinned: [String] = [], recent: [String] = []) {
-        self.pinned = pinned
-        self.recent = recent
+        self.pinned = pinned.map(Self.normalized)
+        self.recent = recent.map(Self.normalized)
         var positions: [String: Int] = [:]
-        for (index, path) in (pinned + recent).enumerated() where positions[path] == nil {
+        for (index, path) in (self.pinned + self.recent).enumerated() where positions[path] == nil {
             positions[path] = index
         }
         self.positions = positions
     }
 
     /// 越小越靠前；没有记录的排在最后，彼此按名称。
-    public func position(of path: String) -> Int { positions[path] ?? Int.max }
+    public func position(of path: String) -> Int {
+        positions.isEmpty ? Int.max : positions[Self.normalized(path)] ?? Int.max
+    }
 
-    public func isPinned(_ path: String) -> Bool { pinned.contains(path) }
+    public func isPinned(_ path: String) -> Bool { pinned.contains(Self.normalized(path)) }
+
+    static func normalized(_ path: String) -> String { (path as NSString).standardizingPath }
 
     /// ⌘P：置顶 / 取消置顶。
     public static func isPinShortcut(keyCode: UInt16, modifiers: HotkeyModifierSet) -> Bool {
@@ -34,6 +38,8 @@ public final class AppLaunchStore {
     public static let recentLimit = 50
 
     private let defaults: UserDefaults
+    /// 启动回调在后台线程记录，置顶在主线程切换：读改写要串行。
+    private static let lock = NSLock()
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -45,13 +51,17 @@ public final class AppLaunchStore {
     }
 
     public func recordLaunch(_ path: String) {
-        let key = (path as NSString).standardizingPath
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        let key = AppLaunchOrder.normalized(path)
         let others = order.recent.filter { $0 != key }
         defaults.set(Array(([key] + others).prefix(Self.recentLimit)), forKey: Self.recentKey)
     }
 
     public func togglePin(_ path: String) {
-        let key = (path as NSString).standardizingPath
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        let key = AppLaunchOrder.normalized(path)
         var pinned = order.pinned
         if let index = pinned.firstIndex(of: key) {
             pinned.remove(at: index)
@@ -62,6 +72,8 @@ public final class AppLaunchStore {
     }
 
     public func clearRecent() {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         defaults.removeObject(forKey: Self.recentKey)
     }
 }

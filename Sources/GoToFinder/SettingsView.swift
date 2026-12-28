@@ -1077,6 +1077,8 @@ private struct AppRootsSheet: View {
     let onClose: () -> Void
 
     @State private var roots: [AppSearchRootEntry] = []
+    /// 增删后加一，重新列出并在后台复查目录是否存在。
+    @State private var revision = 0
 
     private func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
     private var caption: Font { .system(size: SettingsTypography.size(for: .caption)) }
@@ -1135,11 +1137,16 @@ private struct AppRootsSheet: View {
         }
         .padding(18)
         .frame(width: SettingsMetrics.sheetWidth, height: 300)
-        .onAppear { roots = load() }
+        .task(id: revision) {
+            roots = load()
+            // 存在性检查可能卡在拔掉的外置盘或网络卷上，不能放主线程。
+            let checked = await Task.detached { AppSearchRootsStore().entries() }.value
+            if !Task.isCancelled { roots = checked }
+        }
     }
 
     private func changed() {
-        roots = load()
+        revision += 1
         onChange()
     }
 

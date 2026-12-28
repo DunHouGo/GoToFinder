@@ -55,7 +55,8 @@ public final class AppSearchRootsStore {
     public var userRoots: [String] {
         get {
             let stored = defaults.stringArray(forKey: Self.userRootsKey) ?? []
-            var seen = Set<String>()
+            // 系统目录本来就会扫描，旧数据里混进来的不算用户目录。
+            var seen = Self.systemPaths
             var roots: [String] = []
             for raw in stored {
                 guard let standardized = Self.standardize(raw) else { continue }
@@ -65,7 +66,7 @@ public final class AppSearchRootsStore {
             return roots
         }
         set {
-            var seen = Set<String>()
+            var seen = Self.systemPaths
             var roots: [String] = []
             for raw in newValue {
                 guard let standardized = Self.standardize(raw) else { continue }
@@ -74,6 +75,15 @@ public final class AppSearchRootsStore {
             }
             defaults.set(roots, forKey: Self.userRootsKey)
         }
+    }
+
+    private static var systemPaths: Set<String> {
+        Set(QuickApplicationCatalog.systemRoots().map { PathKey.standardized($0.path) })
+    }
+
+    /// 只列目录、不查磁盘：外置盘或网络卷的存在性检查可能卡住，交给后台的 `entries()`。
+    public func listedEntries() -> [AppSearchRootEntry] {
+        entries(pathExists: { _ in true })
     }
 
     /// 追加一个用户目录；重复路径（含卷别名/尾斜杠差异）不会产生第二条。
