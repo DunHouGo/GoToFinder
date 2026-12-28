@@ -39,6 +39,7 @@ struct SettingsView: View {
     @State private var showFavorites = false
     @State private var showExclusions = false
     @State private var showApps = false
+    @State private var appRoots: [AppSearchRootEntry] = []
     @State private var appRows: [AppMemoryRow] = []
     @State private var memory: SQLiteStore.MemorySummary?
     @State private var favorites: [FavoriteRow] = []
@@ -69,6 +70,11 @@ struct SettingsView: View {
     var loadAutoScanDepthLabel: () -> String
     /// 完全磁盘访问状态来自一次真实 sfl4 读取，不猜 TCC。
     var loadFDAStatus: () -> FDAStatus = { .unknown }
+    /// App 启动目录列表（系统内置 + 用户添加，含失效标记）。
+    var loadAppRoots: () -> [AppSearchRootEntry] = { [] }
+    var onAddAppRoot: (String) -> Void = { _ in }
+    var onRemoveAppRoot: (String) -> Void = { _ in }
+    var onResetAppRoots: () -> Void = {}
     var onSetShowInDock: (Bool) -> Void
     /// 写入 UserDefaults 后同步通知 App 层执行 `SettingsChangePlan`，不再依赖隐式通知。
     var onSettingChanged: (String) -> Void = { _ in }
@@ -128,6 +134,7 @@ struct SettingsView: View {
             refreshLoginItem()
             refreshHotKeys()
             autoScanDepthLabel = loadAutoScanDepthLabel()
+            appRoots = loadAppRoots()
         }
         .onReceive(ticker) { _ in
             axTrusted = Permissions.accessibilityTrusted
@@ -450,6 +457,50 @@ struct SettingsView: View {
                     Button(t(.exclusionsButton)) { showExclusions = true }
                         .controlSize(.small)
                         .help(t(.exclusionsHelp))
+                }
+                settingsDivider
+                SettingsRow(t(.appDirsTitle), help: t(.appDirsHelp)) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if appRoots.isEmpty {
+                            Text(t(.appDirsEmpty))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(appRoots, id: \.path) { root in
+                            HStack(spacing: 6) {
+                                Text(root.path)
+                                    .font(.system(size: 11))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .foregroundStyle(root.isMissing ? Color.red : Color.primary)
+                                if root.isMissing {
+                                    Text(t(.favoritesMissingBadge))
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.red)
+                                }
+                                Spacer(minLength: 8)
+                                if root.isUserRoot {
+                                    Button(t(.appDirsRemove)) {
+                                        onRemoveAppRoot(root.path)
+                                        appRoots = loadAppRoots()
+                                        onSettingChanged(AppSearchRootsStore.settingsKey)
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Button(t(.appDirsAdd)) { pickAppRootDirectory() }
+                                .controlSize(.small)
+                            Button(t(.appDirsRestore)) {
+                                    onResetAppRoots()
+                                    appRoots = loadAppRoots()
+                                    onSettingChanged(AppSearchRootsStore.settingsKey)
+                                }
+                                .controlSize(.small)
+                                .disabled(!appRoots.contains(where: \.isUserRoot))
+                        }
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -790,6 +841,19 @@ struct SettingsView: View {
     private func reloadFavorites() {
         favorites = loadFavorites()
         memory = loadMemory()
+    }
+
+    /// 添加 App 启动目录：系统目录选择器（只选目录），写入后立即触发 catalog 重扫。
+    private func pickAppRootDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = t(.appDirsTitle)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        onAddAppRoot(url.path)
+        appRoots = loadAppRoots()
+        onSettingChanged(AppSearchRootsStore.settingsKey)
     }
 
     private func refreshHotKeys() {

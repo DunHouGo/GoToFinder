@@ -66,5 +66,12 @@ enum SettingsChangePlanTests {
             try expectEqual(SettingsChangePlan.effects(forKey: "not-a-setting"), [],
                             "unknown key")
         }
+        suite.test("app directory changes rescan the application catalog immediately") {
+            try expectEqual(AppSearchRootsStore.settingsKey, "quickSearchAppDirectories",
+                            "App 目录存独立 store，用合成键走同一条刷新路径")
+            try expectEqual(SettingsChangePlan.effects(forKey: AppSearchRootsStore.settingsKey),
+                            [.rescanApplicationCatalog],
+                            "改完 App 目录必须立即重扫，不能等下次唤起才生效")
+        }
     }
 }

@@ -294,6 +294,8 @@ final class AppCoordinator {
             case .applyDockPolicy:
                 // 由 AppDelegate 的 onSetShowInDock 立即切换 activationPolicy。
                 break
+            case .rescanApplicationCatalog:
+                quickSearch.rescanApplicationCatalog()
             case .relocalize:
                 NotificationCenter.default.post(name: L10n.didChangeNotification, object: nil)
             }
@@ -1078,6 +1080,26 @@ final class AppCoordinator {
                 ? L10n.format(.overlayFilenameSelectedFormat, item.name)
                 : L10n.t(.overlayJumpedParentFolder)
         }
+    }
+
+    /// App 启动目录（快速搜索 App 模式的扫描来源）。
+    func appSearchRootEntries() -> [AppSearchRootEntry] {
+        AppSearchRootsStore().entries()
+    }
+
+    func addAppSearchRoot(path: String) {
+        AppSearchRootsStore().add(path)
+        Diagnostics.shared.log("settings: app search root added")
+    }
+
+    func removeAppSearchRoot(path: String) {
+        AppSearchRootsStore().remove(path)
+        Diagnostics.shared.log("settings: app search root removed")
+    }
+
+    func resetAppSearchRoots() {
+        AppSearchRootsStore().resetUserRoots()
+        Diagnostics.shared.log("settings: app search roots reset")
     }
 
     func clearData() {

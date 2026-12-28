@@ -65,10 +65,60 @@ public enum QuickSearchActivation: Equatable, Sendable {
 }
 
 public enum QuickApplicationCatalog {
-    private static let installedApplications: [QuickResult] = scan(roots: applicationRoots())
+    /// 进程级缓存：roots 签名变化（用户在设置页加/删 App 目录）即重扫；
+    /// 显式 `invalidate()` 也作废缓存，供设置变更路径强制重扫。
+    private static let cacheLock = NSLock()
+    private static var cache: (signature: String, apps: [QuickResult])?
 
-    public static func scan(limit: Int = 1000) -> [QuickResult] {
-        Array(installedApplications.prefix(max(0, limit)))
+    /// 系统 App 位置：内置、不可删除；用户目录由 AppSearchRootsStore 提供。
+    public static func systemRoots() -> [URL] {
+        let manager = FileManager.default
+        return [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
+            manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
+        ]
+    }
+
+    /// 合并扫描 roots：系统位置 + 用户目录，按标准化路径去重（重复添加系统目录不重复扫描）。
+    public static func roots(userRoots: [String]) -> [URL] {
+        var seen = Set<String>()
+        var urls: [URL] = []
+        let userPaths = userRoots.compactMap { AppSearchRootsStore.standardize($0) }
+        for url in systemRoots() + userPaths.map { URL(fileURLWithPath: $0, isDirectory: true) } {
+            let path = PathKey.standardized(url.path)
+            guard seen.insert(path).inserted else { continue }
+            urls.append(URL(fileURLWithPath: path, isDirectory: true))
+        }
+        return urls
+    }
+
+    public static func invalidate() {
+        cacheLock.lock()
+        cache = nil
+        cacheLock.unlock()
+    }
+
+    /// App 模式的目录快照：按当前 roots（含用户目录）扫描并缓存。
+    /// `defaults` 可注入，测试与设置页预览不必污染标准域。
+    public static func scan(limit: Int = 1000, defaults: UserDefaults = .standard) -> [QuickResult] {
+        let userRoots = AppSearchRootsStore(defaults: defaults).userRoots
+        let roots = roots(userRoots: userRoots)
+        let signature = roots.map(\.path).joined(separator: "\n")
+
+        cacheLock.lock()
+        let cached = cache
+        cacheLock.unlock()
+        if let cached, cached.signature == signature {
+            return Array(cached.apps.prefix(max(0, limit)))
+        }
+
+        let apps = scan(roots: roots)
+        cacheLock.lock()
+        cache = (signature, apps)
+        cacheLock.unlock()
+        return Array(apps.prefix(max(0, limit)))
     }
 
     public static func scan(roots: [URL], limit: Int = 1000) -> [QuickResult] {

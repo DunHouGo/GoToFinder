@@ -68,6 +68,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingAuthorize
     case typeToFilter, typeToFilterHelp
     case clipboardPrompt, clipboardPromptHelp
+    case appDirsTitle, appDirsHelp, appDirsAdd, appDirsRemove, appDirsRestore, appDirsEmpty
     case quickSearchHotkey, quickSearchHotkeyHelp
     case hotkeyRecordingPrompt, hotkeyRecordingButton
     case quickSearchInvocation, quickSearchInvocationHelp
@@ -277,6 +278,12 @@ public enum L10n {
         case .typeToFilterHelp: return "同时过滤浮层候选与面板文件列表；关闭后只过滤候选。"
         case .clipboardPrompt: return "剪贴板路径询问"
         case .clipboardPromptHelp: return "开启后，唤起浮层时读取剪贴板，检测到路径时询问是否跳转；关闭时不读剪贴板。"
+        case .appDirsTitle: return "App 启动目录"
+        case .appDirsHelp: return "快速搜索 App 模式默认扫描系统与家目录的 Applications；这里可额外添加目录（如外置硬盘上的 App 目录）。"
+        case .appDirsAdd: return "添加目录…"
+        case .appDirsRemove: return "删除"
+        case .appDirsRestore: return "恢复默认"
+        case .appDirsEmpty: return "尚未添加额外目录"
         case .quickSearchHotkey: return "快速搜索快捷键"
         case .quickSearchHotkeyHelp: return "点一下按钮，按下任意组合（需含 ⌘/⌥/⌃）；Esc 取消。被占用时保留原键。"
         case .hotkeyRecordingPrompt: return "按下新组合…"
@@ -571,6 +578,12 @@ public enum L10n {
         case .typeToFilterHelp: return "Filters both the overlay and the panel list; off = overlay only."
         case .clipboardPrompt: return "Clipboard path prompt"
         case .clipboardPromptHelp: return "When on, invoking the overlay reads the clipboard and offers to jump when it holds a path. Off leaves the clipboard untouched."
+        case .appDirsTitle: return "App launch directories"
+        case .appDirsHelp: return "The App mode scans the system and home Applications folders by default; add extra directories here (for example apps on an external drive)."
+        case .appDirsAdd: return "Add directory…"
+        case .appDirsRemove: return "Remove"
+        case .appDirsRestore: return "Restore defaults"
+        case .appDirsEmpty: return "No extra directories yet"
         case .quickSearchHotkey: return "Quick search hotkey"
         case .quickSearchHotkeyHelp: return "Click the button and press any combination with ⌘/⌥/⌃; Esc cancels. A taken combo keeps the old key."
         case .hotkeyRecordingPrompt: return "Press a new combination…"

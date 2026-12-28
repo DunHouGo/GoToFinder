@@ -18,6 +18,8 @@ public enum SettingsLiveEffect: String, Equatable, Sendable, CaseIterable {
     case refreshOverlayAppearance
     /// 点击方式改为「关闭」时立刻收起浮层。
     case applyClickMode
+    /// App 启动目录变化后立即重扫应用 catalog（快速搜索 App 模式）。
+    case rescanApplicationCatalog
     /// 重新渲染文案（状态栏菜单、浮层、设置页）。
     case relocalize
 }
@@ -47,6 +49,8 @@ public enum SettingsChangePlan {
             return [.applyClickMode]
         case "appLanguage":
             return [.relocalize]
+        case AppSearchRootsStore.settingsKey:
+            return [.rescanApplicationCatalog]
         default:
             return []
         }

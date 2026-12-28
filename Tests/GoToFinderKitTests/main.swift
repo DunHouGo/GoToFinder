@@ -95,6 +95,8 @@ ClipboardPromptSettingTests.register(suite("ClipboardPromptSetting"))
 SidebarScanBudgetTests.register(suite("SidebarScanBudget"))
 DiagnosticsArtifactPruneTests.register(suite("DiagnosticsArtifactPrune"))
 RepoAuditTests.register(suite("RepoAudit"))
+AppSearchRootsStoreTests.register(suite("AppSearchRootsStore"))
+QuickApplicationCatalogRootsTests.register(suite("QuickApplicationCatalogRoots"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

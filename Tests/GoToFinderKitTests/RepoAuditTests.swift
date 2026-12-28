@@ -70,6 +70,24 @@ enum RepoAuditTests {
                 try expect(mode & 0o100 != 0, "\(name) 必须可执行，当前 mode=\(String(mode, radix: 8))")
             }
         }
+        suite.test("app launch directories are configurable and wired end to end") {
+            let controller = try repoFile("Sources/GoToFinder/QuickSearchController.swift")
+            try expect(controller.contains("rescanApplicationCatalog"),
+                        "设置变更必须能触发 App 目录 catalog 重扫")
+            try expect(controller.contains("QuickApplicationCatalog.invalidate()"),
+                        "重扫前必须失效进程级 catalog 缓存")
+            let coordinator = try repoFile("Sources/GoToFinder/AppCoordinator.swift")
+            try expect(coordinator.contains(".rescanApplicationCatalog"),
+                       "applySettingsChange 必须接线 rescanApplicationCatalog 动作")
+            let settings = try repoFile("Sources/GoToFinder/SettingsView.swift")
+            try expect(settings.contains("AppSearchRootsStore"),
+                       "设置页必须能增删 App 启动目录（用户外置盘目录）")
+            try expect(settings.contains("AppSearchRootsStore.settingsKey"),
+                       "设置页增删目录后必须按 SettingsChangePlan 的合成键触发重扫")
+            let delegate = try repoFile("Sources/GoToFinder/AppDelegate.swift")
+            try expect(delegate.contains("loadAppRoots"),
+                       "AppDelegate 要把目录列表与增删动作接进设置页")
+        }
         suite.test("clipboard prompt logs carry no path payload") {
             let prompt = try repoFile("Sources/GoToFinder/ClipboardPathPrompt.swift")
             try expect(!prompt.contains("prompt target="), "询问日志不得携带完整路径")

@@ -589,6 +589,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.autoScanDepthLabel() ?? L10n.t(.scanDepthAutoUnknown)
             },
             loadFDAStatus: { [weak self] in self?.coordinator?.fdaStatus ?? .unknown },
+            loadAppRoots: { [weak self] in self?.coordinator?.appSearchRootEntries() ?? [] },
+            onAddAppRoot: { [weak self] path in self?.coordinator?.addAppSearchRoot(path: path) },
+            onRemoveAppRoot: { [weak self] path in self?.coordinator?.removeAppSearchRoot(path: path) },
+            onResetAppRoots: { [weak self] in self?.coordinator?.resetAppSearchRoots() },
             onSetShowInDock: { [weak self] enabled in
                 self?.applyActivationPolicy(for: enabled)
             },

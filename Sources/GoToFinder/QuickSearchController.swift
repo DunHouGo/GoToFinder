@@ -413,6 +413,14 @@ final class QuickSearchController {
         }
     }
 
+    /// 设置页改了 App 启动目录：作废进程级 catalog 缓存；
+    /// 面板可见时立刻重扫，不可见则下一次唤起自然读到新 roots。
+    func rescanApplicationCatalog() {
+        QuickApplicationCatalog.invalidate()
+        guard isVisible else { return }
+        scheduleApplicationScan()
+    }
+
     private func scheduleApplicationScan() {
         applicationScanTask?.cancel()
         model.beginScan()
