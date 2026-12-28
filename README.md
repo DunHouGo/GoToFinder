@@ -18,7 +18,12 @@
 
 ## 安装
 
-需要 macOS 14 或更新版本，支持 Apple 芯片和 Intel。目前没有公证过的发布包，请从源码构建：
+需要 macOS 14 或更新版本，支持 Apple 芯片和 Intel。
+
+**下载**：[最新版本](https://github.com/DunHouGo/GoToFinder/releases/latest)。安装包未经 Apple 公证，首次打开请在访达里右键选“打开”，
+或到“系统设置 → 隐私与安全性”里点“仍要打开”。
+
+**从源码构建**：
 
 ```bash
 git clone https://github.com/DunHouGo/GoToFinder.git && cd GoToFinder

@@ -16,7 +16,10 @@
 
 ## Install
 
-macOS 14 or later, Apple silicon or Intel. There is no notarized release yet, so build from source:
+macOS 14 or later, Apple silicon or Intel.
+
+[Download the latest release](https://github.com/DunHouGo/GoToFinder/releases/latest). It is not notarized, so on first launch
+right-click and choose Open, or allow it in System Settings → Privacy & Security. Or build from source:
 
 ```bash
 ./Scripts/build_app.sh --adhoc

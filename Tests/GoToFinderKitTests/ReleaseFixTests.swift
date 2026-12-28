@@ -77,9 +77,6 @@ enum ReleaseBehaviorTests {
             let script = try repoFile("Scripts/build_app.sh")
             try expect(script.contains("--arch arm64 --arch x86_64"), "发布版要支持 Intel")
         }
-        suite.test("changelog records this release work") {
-            try expect(try repoFile("CHANGELOG.md").contains("## 2026-12-28"), "更新日志缺本次条目")
-        }
         suite.test("closing a panel voids in-flight scans even without a session") {
             let monitor = try repoFile("Sources/GoToFinderKit/PanelMonitor.swift")
             let close = monitor.components(separatedBy: "private func closeSession(pid: pid_t) {")[1]

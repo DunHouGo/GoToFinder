@@ -49,6 +49,15 @@ enum RepoHygieneTests {
                 .filter { $0.hasPrefix("gtf-hygiene") }
             try expectEqual(leftovers.count, 0, "测试偏好写进了用户目录")
         }
+        suite.test("changelog and download link cover the app version") {
+            let plist = try String(contentsOf: root.appendingPathComponent("Resources/Info.plist"), encoding: .utf8)
+            let version = plist.components(separatedBy: "<key>CFBundleShortVersionString</key>")[1]
+                .components(separatedBy: "<string>")[1].components(separatedBy: "</string>")[0]
+            let changelog = try String(contentsOf: root.appendingPathComponent("CHANGELOG.md"), encoding: .utf8)
+            try expect(changelog.contains("## \(version) "), "更新日志缺 \(version) 的标题")
+            let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
+            try expect(readme.contains("/releases/latest"), "README 要给出下载链接")
+        }
         suite.test("README is short and every image it shows exists") {
             let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
             try expectLessThanOrEqual(readme.components(separatedBy: "\n").count, 90, "README 行数")
