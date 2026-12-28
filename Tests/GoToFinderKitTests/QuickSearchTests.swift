@@ -3,14 +3,38 @@ import GoToFinderKit
 
 enum QuickSearchTests {
     static func register(_ suite: TestSuite) {
-        suite.test("ranking goes prefix, word prefix, substring, pinyin, initials, path") {
+        suite.test("ranking goes prefix, word prefix, substring, pinyin, initials, path, fuzzy") {
             try expectEqual(QuickSearch.rank(name: "Documents", path: "/x", query: "doc"), 0, "名称前缀")
             try expectEqual(QuickSearch.rank(name: "My Documents", path: "/x", query: "doc"), 1, "词前缀")
             try expectEqual(QuickSearch.rank(name: "xdocuments", path: "/x", query: "doc"), 2, "名称子串")
             try expectEqual(QuickSearch.rank(name: "文档", path: "/x", query: "wend"), 3, "全拼")
             try expectEqual(QuickSearch.rank(name: "文档", path: "/x", query: "wd"), 4, "拼音首字母")
             try expectEqual(QuickSearch.rank(name: "src", path: "/Users/x/docs", query: "docs"), 5, "路径")
+            try expectEqual(QuickSearch.rank(name: "Xcode", path: "/x", query: "xd"), 6, "模糊子序列")
             try expectNil(QuickSearch.rank(name: "src", path: "/Users/x/docs", query: "qqq"), "不匹配")
+        }
+
+        suite.test("camel case names split into words for prefix and initials tiers") {
+            // Raycast 式缩写：GoToFinder → gtf；camel 词边界让 search 命中词前缀而不是子串。
+            let initials = QuickSearch.rank(name: "GoToFinder", path: "/x", query: "gtf")
+            try expectNotNil(initials, "camelCase 缩写必须能命中")
+            try expectLessThanOrEqual(initials ?? 99, 4, "缩写在首字母档命中，而不是落空或退化到路径")
+            try expectEqual(QuickSearch.rank(name: "QuickSearchController", path: "/x", query: "search"), 1,
+                            "camel 词边界按词前缀命中")
+        }
+
+        suite.test("initials tier matches beyond a prefix of the initials string") {
+            // Visual Studio Code 的首字母串是 vsc：查询 sc 不是它的前缀，但含义明确。
+            try expectEqual(QuickSearch.rank(name: "Visual Studio Code", path: "/x", query: "sc"), 4,
+                            "首字母档按包含匹配，不再只认前缀")
+        }
+
+        suite.test("fuzzy tier matches subsequences in name, latin, and initials") {
+            try expectEqual(QuickSearch.rank(name: "Xcode", path: "/x", query: "xd"), 6, "名称子序列")
+            try expectEqual(QuickSearch.rank(name: "Finder", path: "/x", query: "fdr"), 6, "跳位缩写")
+            try expectEqual(QuickSearch.rank(name: "网易云音乐", path: "/x", query: "wyue"), 6,
+                            "全拼子序列也要能命中")
+            try expectNil(QuickSearch.rank(name: "Xcode", path: "/x", query: "zz"), "乱序乱码不得误命中")
         }
 
         suite.test("merge labels sources and dedupes by path") {

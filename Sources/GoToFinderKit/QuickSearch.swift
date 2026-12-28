@@ -179,18 +179,68 @@ public enum QuickSearch {
     private static let wordSeparators = CharacterSet.whitespacesAndNewlines
         .union(CharacterSet(charactersIn: "-_./"))
 
-    /// 0 名称前缀 → 1 词前缀 → 2 名称子串 → 3 全拼 → 4 拼音首字母 → 5 路径。
+    /// 0 名称前缀 → 1 词前缀 → 2 名称子串 → 3 全拼 → 4 拼音首字母 → 5 路径 → 6 模糊子序列。
+    /// 全拼/首字母/查询的拉丁变换按名称与查询做进程级 memo：
+    /// 3000 条候选逐键重复跑 applyingTransform 会把单次查询拖过 30ms 预算。
+    private static let memoLock = NSLock()
+    private static var nameMemo: [String: (latin: String, initials: String)] = [:]
+    private static var queryMemo: (raw: String, latin: String)?
+
+    private static func latinAndInitials(_ name: String) -> (latin: String, initials: String) {
+        memoLock.lock()
+        if let hit = nameMemo[name] {
+            memoLock.unlock()
+            return hit
+        }
+        memoLock.unlock()
+        let computed = (latin(name), initials(name))
+        memoLock.lock()
+        if nameMemo.count > 4096 { nameMemo.removeAll() }
+        nameMemo[name] = computed
+        memoLock.unlock()
+        return computed
+    }
+
+    private static func latinQueryCached(_ query: String) -> String {
+        memoLock.lock()
+        if let memo = queryMemo, memo.raw == query {
+            memoLock.unlock()
+            return memo.latin
+        }
+        memoLock.unlock()
+        let computed = latin(query)
+        memoLock.lock()
+        queryMemo = (query, computed)
+        memoLock.unlock()
+        return computed
+    }
+
     public static func rank(name: String, path: String, query rawQuery: String) -> Int? {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return 0 }
         let lowerName = name.lowercased()
         if lowerName.hasPrefix(query) { return 0 }
+        // 词前缀按 camelCase + 分隔符切词：`GoToFinder` 的词是 go/to/finder。
         if words(name).contains(where: { $0.hasPrefix(query) }) { return 1 }
         if lowerName.contains(query) { return 2 }
-        let latinQuery = latin(query)
-        if !latinQuery.isEmpty, latin(name).contains(latinQuery) { return 3 }
-        if initials(name).hasPrefix(query) { return 4 }
+        // 全拼档只在名称或查询含非 ASCII 时有增量：ASCII 名称的拉丁串就是小写名称本身，
+        // 与第 2 档重复；跳过可省掉 3000 条候选逐条的转换成本。
+        let nameASCII = name.unicodeScalars.allSatisfy(\.isASCII)
+        let queryASCII = query.unicodeScalars.allSatisfy(\.isASCII)
+        let memoized = latinAndInitials(name)
+        if !(nameASCII && queryASCII) {
+            let latinQuery = latinQueryCached(query)
+            if !latinQuery.isEmpty, memoized.latin.contains(latinQuery) { return 3 }
+        }
+        // 首字母串（vsc / wxds / gtf）：包含即可命中，不要求查询是它的前缀。
+        if memoized.initials.contains(query) { return 4 }
         if path.lowercased().contains(query) { return 5 }
+        // 模糊子序列：查询字符按顺序出现即可（xd → Xcode，fdr → Finder，wyue → 全拼串）。
+        if isSubsequence(query, of: lowerName)
+            || (!(nameASCII && queryASCII) && isSubsequence(query, of: memoized.latin))
+            || isSubsequence(query, of: memoized.initials) {
+            return 6
+        }
         return nil
     }
 
@@ -237,21 +287,68 @@ public enum QuickSearch {
     }
 
     public static func initials(_ value: String) -> String {
-        let folded = value.unicodeScalars.allSatisfy(\.isASCII)
+        // 非 ASCII 名称先转拉丁（拼音按空格分词），再走统一的 camelCase+分隔符切词，
+        // 这样中文名的首字母串（微信读书 → wxds）与英文名（GoToFinder → gtf）同一条路径。
+        let source = value.unicodeScalars.allSatisfy(\.isASCII)
             ? value
             : (value.applyingTransform(.toLatin, reverse: false) ?? value)
-        return folded
-            .components(separatedBy: wordSeparators)
-            .compactMap { $0.first }
-            .map(String.init)
+        let sourceASCII = source.unicodeScalars.allSatisfy(\.isASCII)
+        return words(source)
+            .compactMap { token in
+                // ASCII 词不需要变音折叠：省掉每词一次 folding 分配。
+                let folded = sourceASCII
+                    ? token
+                    : token.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                return folded.first.map(String.init)
+            }
             .joined()
             .lowercased()
     }
 
+    /// 查询字符是否按顺序出现在 target 里（子序列，不要求连续）。
+    private static func isSubsequence(_ query: String, of target: String) -> Bool {
+        guard !query.isEmpty else { return false }
+        var index = target.startIndex
+        for character in query {
+            while index < target.endIndex, target[index] != character {
+                index = target.index(after: index)
+            }
+            guard index < target.endIndex else { return false }
+            index = target.index(after: index)
+        }
+        return true
+    }
+
+    /// 切词：分隔符（空白与 -_./）之外，还按 camelCase 边界断词
+    /// （小写/数字后跟大写即新词），`QuickSearchController` → quick/search/controller。
     private static func words(_ value: String) -> [String] {
-        value.lowercased()
-            .components(separatedBy: wordSeparators)
-            .filter { !$0.isEmpty }
+        var tokens: [String] = []
+        var current = ""
+        var previous: Character?
+
+        func flush() {
+            guard !current.isEmpty else { return }
+            tokens.append(current.lowercased())
+            current = ""
+        }
+
+        for character in value {
+            if let scalar = character.unicodeScalars.first, wordSeparators.contains(scalar) {
+                flush()
+                previous = nil
+                continue
+            }
+            if character.isUppercase,
+               let previous,
+               !previous.isUppercase,
+               !current.isEmpty {
+                flush()
+            }
+            current.append(character)
+            previous = character
+        }
+        flush()
+        return tokens.filter { !$0.isEmpty }
     }
 }
 
