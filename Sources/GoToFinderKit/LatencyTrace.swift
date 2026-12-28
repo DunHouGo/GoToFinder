@@ -88,6 +88,28 @@ public enum BenchLatencyGate {
     }
 }
 
+/// 红线的计时口径：面板真正上屏 → 浮层可见。
+/// AX 的“窗口已创建”通知可能远早于面板上屏（macOS 27.2 实测约 390ms），
+/// 那段时间是目标 App 自己打开面板，不能算进浮层耗时。
+public enum PerceivedLatency {
+    public static func milliseconds(onScreenAt: CFAbsoluteTime?, visibleAt: CFAbsoluteTime?) -> Double? {
+        guard let onScreenAt, let visibleAt else { return nil }
+        return max(0, (visibleAt - onScreenAt) * 1000)
+    }
+
+    /// `nil` 表示面板上屏了却没测到浮层；有任何一个都不能判通过。
+    public static func verdict(_ samples: [Double?]) -> BenchLatencyVerdict {
+        let measured = samples.compactMap { $0 }
+        let missing = samples.count - measured.count
+        guard missing == 0, !measured.isEmpty else {
+            return BenchLatencyVerdict(passed: false,
+                                       message: "unmeasured samples \(missing)/\(samples.count)")
+        }
+        return BenchLatencyGate.evaluate(p50: LatencyMetrics.percentile(measured, 50),
+                                         p95: LatencyMetrics.percentile(measured, 95))
+    }
+}
+
 /// 收集每次“面板出现 → 浮层可见”的总耗时，给出 p50 / p95 / max。
 public final class LatencyMetrics: @unchecked Sendable {
     public static let shared = LatencyMetrics()
@@ -112,8 +134,17 @@ public final class LatencyMetrics: @unchecked Sendable {
         lock.unlock()
     }
 
-    public func record(totalMs: Double, summary: String) {
+    /// 最近一次浮层可见的绝对时间，基准用它和面板上屏时刻相减。
+    private var visibleAt: CFAbsoluteTime?
+
+    public var lastVisibleAt: CFAbsoluteTime? {
+        lock.lock(); defer { lock.unlock() }
+        return visibleAt
+    }
+
+    public func record(totalMs: Double, summary: String, visibleAt: CFAbsoluteTime? = nil) {
         lock.lock()
+        self.visibleAt = visibleAt
         samples.append(totalMs)
         summaries.append(summary)
         lock.unlock()

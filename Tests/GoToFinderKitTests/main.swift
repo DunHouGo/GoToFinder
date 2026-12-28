@@ -99,6 +99,8 @@ AppSearchRootsStoreTests.register(suite("AppSearchRootsStore"))
 QuickApplicationCatalogRootsTests.register(suite("QuickApplicationCatalogRoots"))
 SettingsStyleTokensTests.register(suite("SettingsStyleTokens"))
 QuickSearchSurfaceMetricsTests.register(suite("QuickSearchSurfaceMetrics"))
+PerceivedLatencyTests.register(suite("PerceivedLatency"))
+PanelScanGateTests.register(suite("PanelScanGate"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

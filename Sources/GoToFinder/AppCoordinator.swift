@@ -992,7 +992,8 @@ final class AppCoordinator {
     private func reportLatency(_ trace: LatencyTrace) {
         let summary = trace.summary
         Diagnostics.shared.log("latency panel→overlay \(summary)")
-        LatencyMetrics.shared.record(totalMs: trace.totalMs, summary: summary)
+        LatencyMetrics.shared.record(totalMs: trace.totalMs, summary: summary,
+                                     visibleAt: trace.time(of: "visible"))
     }
 
     /// 面板目录的 AX 读取一律在后台：浮层已经显示，读完再按代际回写 chip。

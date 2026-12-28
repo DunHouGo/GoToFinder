@@ -570,7 +570,10 @@ cat /tmp/gtf-bench.out
 ```
 
 每个样本输出 `total=…ms ax=…ms query=…ms db=…ms build=…ms window=…ms layout=…ms show=…ms`，
-最后一行是 `samples/p50/p95/max/first`。目标：面板出现 → 浮层可见 ≤ 80ms。
+闸门看 `bench panelOnScreen→overlay` 与 `BENCH PASSED/FAILED`：从面板真正上屏到浮层可见，
+p50 ≤ 75ms、p95 ≤ 110ms，超线退出码 5。`bench latency` 那一行从 AX 通知起算，macOS 27.2 上
+通知比面板上屏早约 390ms（目标 App 自己打开面板的时间），只作参考。
+下面的历史数字是旧版系统上按 AX 通知起算测得的。
 修前同脚本 p50 129.1ms / p95 207.2ms；第一次优化后 10 轮 p50 65.1ms / p95 73.5ms。
 核心功能改动后的 20 轮复测：**p50 69.8ms / p95 93.2ms / max 116.3ms**（20/20 完成）。
 逐样本 `ax` 段仍是 58.6–69.4ms，是**绝对瓶颈**（等 TextEdit 面板就绪 + 读 AX）；query/db/build/layout/show 合计通常 < 2ms。

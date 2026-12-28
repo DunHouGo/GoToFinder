@@ -51,6 +51,7 @@ enum PanelBenchmark {
 
         print("bench start app=\(bundleID) iterations=\(iterations) ax=true postEvent=true")
         var completed = 0
+        var perceived: [Double?] = []
 
         for index in 1...max(1, iterations) {
             target.activate(options: [.activateAllWindows])
@@ -58,6 +59,7 @@ enum PanelBenchmark {
 
             let before = LatencyMetrics.shared.count
             let issuedAt = CFAbsoluteTimeGetCurrent()
+            let screen = PanelScreenWatcher(pid: target.processIdentifier)
             postKey(31, flags: .maskCommand) // ⌘O
 
             if !(await waitForSample(after: before, timeout: 4.0)) {
@@ -66,10 +68,19 @@ enum PanelBenchmark {
                 _ = await waitForSample(after: before, timeout: 4.0)
             }
 
+            let onScreenAt = screen.stop()
             if LatencyMetrics.shared.count <= before {
-                print("bench iteration \(index)/\(iterations): TIMEOUT 未检测到面板（8s）")
+                // 面板上屏了却没识别到是漏检；根本没上屏是 ⌘O 没生效，不算样本。
+                print("bench iteration \(index)/\(iterations): TIMEOUT 未检测到面板（8s）"
+                    + " panelOnScreen=\(onScreenAt != nil)")
+                if onScreenAt != nil { perceived.append(nil) }
             } else {
                 completed += 1
+                let value = PerceivedLatency.milliseconds(onScreenAt: onScreenAt,
+                                                          visibleAt: LatencyMetrics.shared.lastVisibleAt)
+                perceived.append(value)
+                print("bench iteration \(index)/\(iterations) panelOnScreen→overlay="
+                    + (value.map { LatencyFormat.ms($0) } ?? "-"))
             }
 
             // 关掉面板，等浮层随面板关闭而隐藏，再进入下一轮。
@@ -87,12 +98,14 @@ enum PanelBenchmark {
         print("bench \(report)")
         Diagnostics.shared.log("bench \(report) completed=\(completed)/\(iterations)")
         print("bench completed=\(completed)/\(iterations)")
-        // 红线闸门：p50 ≤ 75ms、p95 ≤ 110ms。超限必须以非零退出码失败，
-        // 不能只把数字留在日志里。
-        let samples = LatencyMetrics.shared.snapshot()
-        let verdict = BenchLatencyGate.evaluate(
-            p50: LatencyMetrics.percentile(samples, 50),
-            p95: LatencyMetrics.percentile(samples, 95))
+        // 红线闸门（p50 ≤ 75ms、p95 ≤ 110ms）：面板上屏 → 浮层可见。
+        // 上面的 bench latency 从 AX 通知起算，含目标 App 打开面板的时间，只作参考。
+        let measured = perceived.compactMap { $0 }
+        print("bench panelOnScreen→overlay samples=\(measured.count)/\(perceived.count) "
+            + "p50=\(LatencyFormat.ms(LatencyMetrics.percentile(measured, 50))) "
+            + "p95=\(LatencyFormat.ms(LatencyMetrics.percentile(measured, 95))) "
+            + "max=\(LatencyFormat.ms(measured.max() ?? 0))")
+        let verdict = PerceivedLatency.verdict(perceived)
         if verdict.passed {
             print("BENCH PASSED: \(verdict.message)")
         } else {
@@ -121,5 +134,48 @@ enum PanelBenchmark {
         let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)
         up?.flags = flags
         up?.post(tap: .cghidEventTap)
+    }
+}
+
+/// 在后台盯着目标 App 新出现的面板级窗口，记录它上屏的时刻。
+/// 只读窗口编号、归属与尺寸，不需要屏幕录制权限。
+private final class PanelScreenWatcher: @unchecked Sendable {
+    private let lock = NSLock()
+    private var appearedAt: CFAbsoluteTime?
+    private var finished = false
+
+    init(pid: pid_t) {
+        let existing = Self.windows(of: pid)
+        Thread.detachNewThread { [self] in
+            while !isDone {
+                if !Self.windows(of: pid).subtracting(existing).isEmpty {
+                    lock.lock(); appearedAt = CFAbsoluteTimeGetCurrent(); finished = true; lock.unlock()
+                    return
+                }
+                usleep(4_000)
+            }
+        }
+    }
+
+    private var isDone: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return finished
+    }
+
+    func stop() -> CFAbsoluteTime? {
+        lock.lock(); defer { lock.unlock() }
+        finished = true
+        return appearedAt
+    }
+
+    private static func windows(of pid: pid_t) -> Set<Int> {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        return Set((list ?? []).compactMap { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  bounds["Width"] as? Double ?? 0 > 240, bounds["Height"] as? Double ?? 0 > 120
+            else { return nil }
+            return window[kCGWindowNumber as String] as? Int
+        })
     }
 }

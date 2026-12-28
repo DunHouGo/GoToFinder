@@ -44,6 +44,10 @@ public final class PanelMonitor {
     private var trackedPIDs: Set<pid_t> = []
     private var sessions: [pid_t: Session] = [:]
     private var timer: Timer?
+    /// 目标 App 正在搭建面板时，一次 AX 读取会一直等到超时（0.25s），不能占着主线程。
+    /// 每个进程一条队列：某个 App 卡住不拖慢别的 App 的面板识别。
+    private var scanQueues: [pid_t: DispatchQueue] = [:]
+    private var scanGate = PanelScanGate()
     private var workspaceObservers: [NSObjectProtocol] = []
 
     public init() {}
@@ -78,6 +82,8 @@ public final class PanelMonitor {
         observers.removeAll()
         trackedPIDs.removeAll()
         sessions.removeAll()
+        scanQueues.removeAll()
+        scanGate.invalidateAll()
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers.forEach(center.removeObserver)
         workspaceObservers.removeAll()
@@ -143,6 +149,8 @@ public final class PanelMonitor {
     private func detach(pid: pid_t) {
         closeSession(pid: pid)
         trackedPIDs.remove(pid)
+        scanQueues.removeValue(forKey: pid)
+        scanGate.invalidate(pid)
         if let observer = observers.removeValue(forKey: pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
@@ -174,6 +182,7 @@ public final class PanelMonitor {
     /// 仅回收进程会话（不发 `onClose`），供 z 序监控在面板最小化/切 Space 隐藏后重置，
     /// 以便面板回到当前桌面或恢复时能再次触发 `onAppear`。
     public func dropSession(pid: pid_t) {
+        scanGate.invalidate(pid)
         guard let session = sessions.removeValue(forKey: pid) else { return }
         if session.windowNotificationsRegistered {
             unregisterWindowNotifications(for: session.element, pid: pid)
@@ -182,6 +191,7 @@ public final class PanelMonitor {
 
     private func closeSession(pid: pid_t) {
         guard let session = sessions.removeValue(forKey: pid) else { return }
+        scanGate.invalidate(pid)
         if session.windowNotificationsRegistered {
             unregisterWindowNotifications(for: session.element, pid: pid)
         }
@@ -200,13 +210,36 @@ public final class PanelMonitor {
                 for target in targets where self.trackedPIDs.contains(target) {
                     // 已经识别到面板时，后续重试没有意义，避免重复全量 AX 读取。
                     if delay > 0, self.sessions[target] != nil { continue }
-                    self.evaluate(pid: target, triggeredAt: triggeredAt)
+                    self.evaluate(pid: target, triggeredAt: triggeredAt, isRetry: delay > 0)
                 }
             }
         }
     }
 
-    private func evaluate(pid: pid_t, triggeredAt: CFAbsoluteTime) {
+    private func evaluate(pid: pid_t, triggeredAt: CFAbsoluteTime, isRetry: Bool) {
+        // 读本进程的 AX 会在调用线程直接执行 AppKit 代码，只能留在主线程。
+        guard pid != getpid() else {
+            if let found = Self.scan(pid: pid, triggeredAt: triggeredAt) { apply(found) }
+            return
+        }
+        let ticket = scanGate.ticket(for: pid)
+        let queue = scanQueues[pid] ?? DispatchQueue(label: "com.gotofinder.panel-scan.\(pid)",
+                                                     qos: .userInteractive)
+        scanQueues[pid] = queue
+        queue.async { [weak self] in
+            guard let found = Self.scan(pid: pid, triggeredAt: triggeredAt) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.trackedPIDs.contains(pid),
+                      self.scanGate.accepts(ticket, pid: pid, isRetry: isRetry,
+                                            hasSession: self.sessions[pid] != nil) else { return }
+                self.apply(found)
+            }
+        }
+    }
+
+    /// 只做 AX 读取，不碰监视器状态。
+    private static func scan(pid: pid_t, triggeredAt: CFAbsoluteTime)
+        -> (window: AXUIElement, info: PanelInfo)? {
         var candidates = AXSupport.windows(of: pid)
         // NSSavePanel 在 macOS 上常以 AXSheet 挂在普通窗口里（id=save-panel），
         // 不会出现在 AXWindows 列表；必须显式把 Sheet / Dialog 子元素纳入候选。
@@ -246,34 +279,40 @@ public final class PanelMonitor {
                                  appearedAt: triggeredAt,
                                  infoReadyAt: CFAbsoluteTimeGetCurrent())
 
-            if var session = sessions[pid] {
-                if CFEqual(session.element, window) {
-                    let oldFrame = session.info.frame
-                    session.info = info
-                    session.lastSeen = Date()
-                    if !session.windowNotificationsRegistered {
-                        session.windowNotificationsRegistered = registerWindowNotifications(for: session.element, pid: pid)
-                    }
-                    sessions[pid] = session
-                    // 面板已经识别过：元素直接进读路径缓存，后续读目录不再遍历 AXWindows。
-                    PanelPathReader.prime(info, window: window)
-                    if oldFrame != info.frame {
-                        onUpdate?(info)
-                    }
-                    return
-                }
-                // 同一进程换了面板：旧浮层必须先销毁。
-                closeSession(pid: pid)
-            }
-
-            let registered = registerWindowNotifications(for: window, pid: pid)
-            sessions[pid] = Session(element: window, info: info, lastSeen: Date(),
-                                    windowNotificationsRegistered: registered)
-            // 窗口创建通知一到达就预热：把窗口元素直接交给读路径缓存。
-            PanelPathReader.prime(info, window: window)
-            onAppear?(info)
-            return
+            return (window, info)
         }
+        return nil
+    }
+
+    private func apply(_ found: (window: AXUIElement, info: PanelInfo)) {
+        let (window, info) = found
+        let pid = info.pid
+        if var session = sessions[pid] {
+            if CFEqual(session.element, window) {
+                let oldFrame = session.info.frame
+                session.info = info
+                session.lastSeen = Date()
+                if !session.windowNotificationsRegistered {
+                    session.windowNotificationsRegistered = registerWindowNotifications(for: session.element, pid: pid)
+                }
+                sessions[pid] = session
+                // 面板已经识别过：元素直接进读路径缓存，后续读目录不再遍历 AXWindows。
+                PanelPathReader.prime(info, window: window)
+                if oldFrame != info.frame {
+                    onUpdate?(info)
+                }
+                return
+            }
+            // 同一进程换了面板：旧浮层必须先销毁。
+            closeSession(pid: pid)
+        }
+
+        let registered = registerWindowNotifications(for: window, pid: pid)
+        sessions[pid] = Session(element: window, info: info, lastSeen: Date(),
+                                windowNotificationsRegistered: registered)
+        // 窗口创建通知一到达就预热：把窗口元素直接交给读路径缓存。
+        PanelPathReader.prime(info, window: window)
+        onAppear?(info)
     }
 
     /// 兜底轮询：只检查面板是否还存在、frame 是否变化。主路径是 AX 通知。
