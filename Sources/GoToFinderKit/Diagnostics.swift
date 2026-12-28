@@ -3,6 +3,8 @@ import os
 
 /// 轻量日志：os.Logger + 可选落盘，方便用户把诊断文件发回来。
 /// 写盘受设置页“日志开关”控制；关闭后既不落盘也不进 os.Logger。
+/// 目录里的所有诊断产物（含 s2/verify/auto-jump/watch/probe 文件）按前缀滚动清理，
+/// 这些文件可能携带面板控件值与用户路径，不能无限累积。
 public final class Diagnostics: @unchecked Sendable {
     public static let shared = Diagnostics()
     /// 默认保留最近 7 份按天滚动的日志文件（参照数据库备份按文件名倒序清理）。
@@ -49,14 +51,16 @@ public final class Diagnostics: @unchecked Sendable {
     public func log(_ message: String) {
         guard isEnabled else { return }
         let date = now()
-        logger.info("\(message, privacy: .public)")
+        // 路径类消息以 private 落入统一日志：sysdiagnose 里不再明文携带用户目录。
+        // 明文证据仍写入受“日志开关”控制的本地文件日志。
+        logger.info("\(message, privacy: .private)")
         append("\(Self.timestamp(date)) \(message)\n", at: date)
     }
 
     public func error(_ message: String) {
         guard isEnabled else { return }
         let date = now()
-        logger.error("\(message, privacy: .public)")
+        logger.error("\(message, privacy: .private)")
         append("\(Self.timestamp(date)) ERROR \(message)\n", at: date)
     }
 
@@ -77,7 +81,7 @@ public final class Diagnostics: @unchecked Sendable {
                 try? text.data(using: .utf8)?.write(to: target)
             }
             if shouldPrune, let logDirectory = self.logDirectory {
-                Self.pruneOldLogs(in: logDirectory, keeping: self.retentionCount)
+                Self.pruneDiagnosticArtifacts(in: logDirectory, keepingPerPrefix: self.retentionCount)
             }
         }
     }
@@ -94,26 +98,36 @@ public final class Diagnostics: @unchecked Sendable {
         }
         let target = currentFileURL
         stateLock.unlock()
-        let needsPrune = previousDay != day || !hasPrunedOnStart
+        let needsPrune = previousDay != day || !logDirectoryEnsured
         if needsPrune {
-            hasPrunedOnStart = true
+            logDirectoryEnsured = true
             try? FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
         }
         return (target, needsPrune)
     }
 
-    private var hasPrunedOnStart = false
+    private var logDirectoryEnsured = false
 
-    /// 参照 SQLiteStore.pruneBackups：按文件名（yyyy-MM-dd）倒序保留最近 N 份，清理失败不阻断写入。
-    public static func pruneOldLogs(in directory: URL, keeping count: Int) {
+    /// 诊断目录里的产物前缀：日滚动日志、S2 AX 树、验证 transcript、探针输出。
+    /// 这些文件可能包含面板控件值与用户路径，必须有保留上限。
+    public static let artifactPrefixes = [
+        "gotofinder-", "s2-", "verify-", "auto-jump-", "watch-finder-", "watch-panels-",
+        "probe-finder-",
+    ]
+
+    /// 按前缀各自保留最近 `keepingPerPrefix` 份，清理失败不阻断写入；其它文件一律不动。
+    public static func pruneDiagnosticArtifacts(in directory: URL,
+                                                keepingPerPrefix: Int,
+                                                prefixes: [String] = Diagnostics.artifactPrefixes) {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
             return
         }
-        let logs = names
-            .filter { $0.hasPrefix("gotofinder-") && $0.hasSuffix(".log") }
-            .sorted(by: >)
-        for name in logs.dropFirst(max(1, count)) {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        let keeping = max(1, keepingPerPrefix)
+        for prefix in prefixes {
+            let matching = names.filter { $0.hasPrefix(prefix) }.sorted(by: >)
+            for name in matching.dropFirst(keeping) {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
         }
     }
 
@@ -132,12 +146,6 @@ public final class Diagnostics: @unchecked Sendable {
         return currentFileURL
     }
 
-    private static func timestamp() -> String {
-        format(sharedTimestampFormatter, Date())
-    }
-
-    /// 复用同一个 DateFormatter：每条日志新建一次在批量日志下是纯浪费。
-    /// DateFormatter 不是线程安全的，取值统一走锁；调用方可能在任意线程。
     public static func timestamp(_ date: Date) -> String {
         format(sharedTimestampFormatter, date)
     }

@@ -85,6 +85,13 @@ public struct AppSettings {
         }
     }
 
+    /// 剪贴板路径询问：唤起浮层时读一次剪贴板并弹窗确认是否跳转。
+    /// 读系统剪贴板属于隐私敏感行为，必须由用户显式开启（默认关）。
+    public var clipboardPathPromptEnabled: Bool {
+        get { defaults.object(forKey: "clipboardPathPromptEnabled") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: "clipboardPathPromptEnabled") }
+    }
+
     /// 跳转时是否显示 Go to Folder 地址栏（表单）。
     /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
     /// 并快速检测焦点、尽快提交。实测 macOS 不允许可靠地最小化或移走该系统表单。

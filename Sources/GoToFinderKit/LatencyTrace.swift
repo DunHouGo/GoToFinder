@@ -64,6 +64,30 @@ public enum LatencyFormat {
     }
 }
 
+/// 性能红线的闸门：面板出现 → 浮层可见的 p50/p95 超限即判失败。
+/// 阈值来自 AGENTS.md（p50 ≤ 75ms、p95 ≤ 110ms），bench 与测试共用同一来源。
+public struct BenchLatencyVerdict: Equatable, Sendable {
+    public let passed: Bool
+    public let message: String
+
+    public init(passed: Bool, message: String) {
+        self.passed = passed
+        self.message = message
+    }
+}
+
+public enum BenchLatencyGate {
+    public static let p50MaxMs: Double = 75
+    public static let p95MaxMs: Double = 110
+
+    public static func evaluate(p50: Double, p95: Double) -> BenchLatencyVerdict {
+        let passed = p50 <= p50MaxMs && p95 <= p95MaxMs
+        let message = "p50=\(LatencyFormat.ms(p50)) p95=\(LatencyFormat.ms(p95)) "
+            + "limits p50<=\(LatencyFormat.ms(p50MaxMs)) p95<=\(LatencyFormat.ms(p95MaxMs))"
+        return BenchLatencyVerdict(passed: passed, message: message)
+    }
+}
+
 /// 收集每次“面板出现 → 浮层可见”的总耗时，给出 p50 / p95 / max。
 public final class LatencyMetrics: @unchecked Sendable {
     public static let shared = LatencyMetrics()

@@ -13,10 +13,11 @@ final class ClipboardPathPrompt {
 
     private weak var coordinator: AppCoordinator?
     private var policy = ClipboardPathPromptPolicy()
-    private let enabled: Bool
+    private let enabled: () -> Bool
     private let pasteboard: NSPasteboard
 
-    init(coordinator: AppCoordinator, enabled: Bool, pasteboard: NSPasteboard = .general) {
+    init(coordinator: AppCoordinator, enabled: @escaping () -> Bool,
+         pasteboard: NSPasteboard = .general) {
         self.coordinator = coordinator
         self.enabled = enabled
         self.pasteboard = pasteboard
@@ -25,14 +26,15 @@ final class ClipboardPathPrompt {
     @discardableResult
     func presentIfNeeded(trigger: String) -> Outcome {
         // 浮层/搜索面板会拦截按键，弹窗只在两者都收起时出现，避免 Return/Esc 被吃掉。
-        guard enabled, let coordinator,
+        guard enabled(), let coordinator,
               !coordinator.quickSearch.isVisible,
               !coordinator.overlay.isVisible else { return .noPath }
         let changeCount = pasteboard.changeCount
         guard policy.shouldPrompt(changeCount: changeCount) else { return .noPath }
         guard let source = clipboardPath() else { return .noPath }
         guard let target = resolvedTarget(for: source) else {
-            Diagnostics.shared.log("clipboard: path missing source=\(source) trigger=\(trigger)")
+            // 日志不带路径本体：剪贴板内容可能来自任意 App，属于隐私面。
+            Diagnostics.shared.log("clipboard: path missing trigger=\(trigger)")
             return .noPath
         }
 
@@ -47,19 +49,19 @@ final class ClipboardPathPrompt {
         jumpButton.keyEquivalent = ""
         let cancelButton = alert.addButton(withTitle: L10n.t(.confirmCancel))
         cancelButton.keyEquivalent = "\u{1b}"
-        Diagnostics.shared.log("clipboard: prompt target=\(target) trigger=\(trigger)")
+        Diagnostics.shared.log("clipboard: prompt trigger=\(trigger)")
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
         policy.endPrompt(changeCount: changeCount)
 
         if response == .alertFirstButtonReturn {
-            Diagnostics.shared.log("clipboard: jump target=\(target) source=\(source) trigger=\(trigger)")
+            Diagnostics.shared.log("clipboard: jump trigger=\(trigger)")
             coordinator.quickSearch.hide()
             coordinator.activateAfterPrompt(path: target)
             return .jumped
         }
 
-        Diagnostics.shared.log("clipboard: dismissed target=\(target) trigger=\(trigger)")
+        Diagnostics.shared.log("clipboard: dismissed trigger=\(trigger)")
         previousApp?.activate()
         return .dismissed
     }

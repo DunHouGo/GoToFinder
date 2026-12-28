@@ -64,24 +64,32 @@ public enum ZeroFormCoverage {
     }
 
     /// `candidateNames` 由调用方给出（通常含本地化别名）；缺省只用目标路径的最后一段。
+    /// `caseSensitivity` 缺省按卷探测；测试可显式注入大小写敏感/不敏感语义。
     public static func decide(entries: [PanelSidebarEntry],
                               target: String,
-                              candidateNames: [String]? = nil) -> Decision {
+                              candidateNames: [String]? = nil,
+                              caseSensitivity: PathCaseSensitivity = .volume) -> Decision {
         // 裸卷名（如 `MacApps`）按 `/Volumes/MacApps` 理解；不要用 URL 相对路径补成当前目录。
-        let targetKey = PathCanonical.canonical(target)
+        let targetKey = PathCanonical.canonical(target, caseSensitivity: caseSensitivity)
         // “/” 与 “/Volumes” 是容器根，不是可选择的侧边栏目录。
-        if targetKey.isEmpty || targetKey == "/" || targetKey == "/volumes" {
+        // 大小写敏感卷上 canonical 会保留 "/Volumes" 原大小写，两种形式都要拦下。
+        let foldedTargetKey = targetKey.lowercased()
+        if foldedTargetKey.isEmpty || foldedTargetKey == "/" || foldedTargetKey == "/volumes" {
             return .formFallback(reason: .rootPath)
         }
         let selectable = entries.filter(\.selectable)
         let pathMatches = selectable.filter { entry in
-            entry.path.map { PathCanonical.canonical($0) == targetKey } ?? false
+            entry.path.map {
+                PathCanonical.canonical($0, caseSensitivity: caseSensitivity) == targetKey
+            } ?? false
         }
         if !pathMatches.isEmpty { return .zeroForm(reason: .pathMatch) }
 
         // 路径能对上但行不可选（AXSelected 不可写）：不能假装能跳。
         let unselectablePathMatch = entries.filter { entry in
-            !entry.selectable && (entry.path.map { PathCanonical.canonical($0) == targetKey } ?? false)
+            !entry.selectable && (entry.path.map {
+                PathCanonical.canonical($0, caseSensitivity: caseSensitivity) == targetKey
+            } ?? false)
         }
         if !unselectablePathMatch.isEmpty { return .formFallback(reason: .notSelectable) }
 
@@ -97,7 +105,8 @@ public enum ZeroFormCoverage {
 
         if nameMatches.count == 1 {
             let entry = nameMatches[0]
-            if let entryPath = entry.path, PathCanonical.canonical(entryPath) != targetKey {
+            if let entryPath = entry.path,
+               PathCanonical.canonical(entryPath, caseSensitivity: caseSensitivity) != targetKey {
                 // 唯一的同名行指向别的父目录：这是典型的 false positive。
                 return .formFallback(reason: .nameMismatch)
             }
@@ -106,7 +115,9 @@ public enum ZeroFormCoverage {
 
         // 多行同名：只有全部能证明是同一个目标目录时才允许选，否则无法区分父目录。
         let allKnownAndMatching = nameMatches.allSatisfy { entry in
-            entry.path.map { PathCanonical.canonical($0) == targetKey } ?? false
+            entry.path.map {
+                PathCanonical.canonical($0, caseSensitivity: caseSensitivity) == targetKey
+            } ?? false
         }
         return allKnownAndMatching
             ? .zeroForm(reason: .pathMatch)

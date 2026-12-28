@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("overlaySurfaceOpacityPercent") private var surfaceOpacityPercent = 100
     @AppStorage("jumpShowsAddressBar") private var showAddressBar = false
     @AppStorage("typeToFilterPanel") private var typeToFilterPanel = true
+    @AppStorage("clipboardPathPromptEnabled") private var clipboardPromptEnabled = false
     @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
@@ -436,6 +437,13 @@ struct SettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .accessibilityLabel(t(.typeToFilter))
+                }
+                settingsDivider
+                SettingsRow(t(.clipboardPrompt), help: t(.clipboardPromptHelp)) {
+                    Toggle("", isOn: $clipboardPromptEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.clipboardPrompt))
                 }
                 settingsDivider
                 SettingsRow(autoScanDepthLabel, help: t(.scanDepthAutoHelp)) {

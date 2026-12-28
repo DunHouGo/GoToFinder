@@ -13,9 +13,14 @@ final class AppCoordinator {
     /// 全局快速搜索（⌥Space / 双击 Ctrl）。
     lazy var quickSearch = QuickSearchController(store: store, coordinator: self)
     /// 剪贴板路径询问：唤起/切换焦点时读一次剪贴板。探针模式（--flag）不弹窗，避免遮挡截图。
+    /// 默认关闭；用户在设置页显式开启后才读剪贴板（隐私敏感）。
     lazy var clipboardPrompt = ClipboardPathPrompt(
         coordinator: self,
-        enabled: !CommandLine.arguments.contains { $0.hasPrefix("--") })
+        enabled: { [weak self] in
+            guard let self else { return false }
+            return self.settings.clipboardPathPromptEnabled
+                && !CommandLine.arguments.contains { $0.hasPrefix("--") }
+        })
     private let hotKey = GlobalHotKey(id: 1, label: "quick search")
     private var hotKeyObserver: NSObjectProtocol?
     /// 打开设置窗口（由 AppDelegate 接线）；齿轮与右键 Settings… 都走这里。
@@ -844,8 +849,6 @@ final class AppCoordinator {
                     let detail = "panelDir after=\"\(after ?? "<unreadable>")\" "
                         + "evidence=\(verification.evidence)"
                     Diagnostics.shared.error("jump unverified \(live.bundleID) -> \(item.path) \(detail)")
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(item.path, forType: .string)
                     self.overlay.showFailure(
                         message: JumpFailure.jumpNotConfirmed(detail: detail).errorDescription
                             ?? L10n.t(.overlayFailureJump),
@@ -873,8 +876,6 @@ final class AppCoordinator {
                 let after = PanelPathReader.currentDirectory(for: live)?.path
                 Diagnostics.shared.error("jump failed \(live.bundleID) -> \(item.path) "
                     + "panelDir after=\(after ?? "<unreadable>")")
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.path, forType: .string)
                 let retryable: Bool
                 if case .secureInput = error { retryable = false } else { retryable = true }
                 self.overlay.showFailure(message: error.errorDescription ?? L10n.t(.overlayFailureJump),

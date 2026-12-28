@@ -87,7 +87,20 @@ enum PanelBenchmark {
         print("bench \(report)")
         Diagnostics.shared.log("bench \(report) completed=\(completed)/\(iterations)")
         print("bench completed=\(completed)/\(iterations)")
+        // 红线闸门：p50 ≤ 75ms、p95 ≤ 110ms。超限必须以非零退出码失败，
+        // 不能只把数字留在日志里。
+        let samples = LatencyMetrics.shared.snapshot()
+        let verdict = BenchLatencyGate.evaluate(
+            p50: LatencyMetrics.percentile(samples, 50),
+            p95: LatencyMetrics.percentile(samples, 95))
+        if verdict.passed {
+            print("BENCH PASSED: \(verdict.message)")
+        } else {
+            print("BENCH FAILED: \(verdict.message)")
+            Diagnostics.shared.error("bench failed: \(verdict.message)")
+        }
         coordinator.stop()
+        if !verdict.passed { return 5 }
         return completed > 0 ? 0 : 4
     }
 

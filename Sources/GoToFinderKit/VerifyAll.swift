@@ -107,12 +107,14 @@ public enum VerifyAll {
         let code: Int32
         switch result {
         case .success:
-            let navigated = after.contains { $0.contains(path) }
-            if navigated {
-                verdict = "PASS: 跳转成功，且面板当前目录已复核为 \(path)"
-            } else {
-                verdict = "PASS(按键链): 流程成功；面板目录复核未读到目标（S2 可能不可读）"
+            // 红线与 App 主链路同口径：复核读不到目标目录就判 FAIL，
+            // 不能把“按键流程成功”当成跳转成功的证据。
+            guard after.contains(where: { $0.contains(path) }) else {
+                verdict = "FAIL: 跳转流程完成，但跳转后面板目录复核未读到 \(path)（before=\(before.joined(separator: ", "))）"
+                code = 4
+                break
             }
+            verdict = "PASS: 跳转成功，且面板当前目录已复核为 \(path)"
             code = 0
         case .failure(let error):
             verdict = "FAIL: \(error.diagnostics)"

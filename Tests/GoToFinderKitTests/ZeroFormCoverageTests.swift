@@ -49,6 +49,15 @@ enum ZeroFormCoverageTests {
                 entries: [PanelSidebarEntry(name: "Volumes", path: "/Volumes")], target: "/Volumes"),
                             .formFallback(reason: .rootPath))
         }
+        suite.test("root guard also fires on case-sensitive volumes") {
+            // 大小写敏感卷上 canonical("/Volumes") 保留原大小写，
+            // 根目录守卫不能只比小写形式而漏掉 "/Volumes"。
+            try expectEqual(ZeroFormCoverage.decide(
+                entries: [PanelSidebarEntry(name: "Volumes", path: "/Volumes")],
+                target: "/Volumes", caseSensitivity: .caseSensitive),
+                            .formFallback(reason: .rootPath),
+                            "大小写敏感卷上 /Volumes 也必须强制回退表单")
+        }
 
         suite.test("unlisted targets and unique name-only rows") {
             try expectEqual(ZeroFormCoverage.decide(entries: [], target: "/tmp/a/Foo",

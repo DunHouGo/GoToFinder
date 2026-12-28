@@ -463,18 +463,6 @@ public final class SQLiteStore {
         return uuid.isEmpty ? nil : uuid
     }
 
-    public func removeMissing(now: Date = Date()) throws {
-        let cutoff = Int64(now.addingTimeInterval(-7 * 86_400).timeIntervalSince1970)
-        let stmt = try prepare("""
-        DELETE FROM folders
-        WHERE id NOT IN (SELECT folder_id FROM favorites)
-          AND updated_at < ?
-          AND path NOT IN (SELECT f.path FROM folders f JOIN app_memory m ON m.folder_id = f.id);
-        """)
-        sqlite3_bind_int64(stmt, 1, cutoff)
-        try stepDone(stmt, "remove missing folders")
-    }
-
     public func clearAll() throws {
         try exec("DELETE FROM favorites; DELETE FROM app_memory; DELETE FROM visits; "
             + "DELETE FROM folders; DELETE FROM finder_state;")
@@ -1013,29 +1001,41 @@ public final class SQLiteStore {
 
     /// 同一 App 只能有一条记忆：保留已有的那条，把旧行的使用次数与时间并进去。
     private func mergeAppMemory(from loser: Int64, to keeper: Int64) throws {
-        try exec("""
+        let upsert = try prepare("""
         INSERT INTO app_memory (app_bundle_id, folder_id, last_used_at, use_count, auto_jump, pinned)
-        SELECT app_bundle_id, \(keeper), last_used_at, use_count, auto_jump, pinned
-        FROM app_memory WHERE folder_id = \(loser)
+        SELECT app_bundle_id, ?, last_used_at, use_count, auto_jump, pinned
+        FROM app_memory WHERE folder_id = ?
         ON CONFLICT(app_bundle_id) DO UPDATE SET
-          folder_id = \(keeper),
+          folder_id = excluded.folder_id,
           last_used_at = MAX(app_memory.last_used_at, excluded.last_used_at),
           use_count = app_memory.use_count + excluded.use_count,
           pinned = MAX(app_memory.pinned, excluded.pinned);
-        DELETE FROM app_memory WHERE folder_id = \(loser);
         """)
+        sqlite3_bind_int64(upsert, 1, keeper)
+        sqlite3_bind_int64(upsert, 2, loser)
+        try stepDone(upsert, "merge app memory")
+        let deleteMemory = try prepare("DELETE FROM app_memory WHERE folder_id = ?;")
+        sqlite3_bind_int64(deleteMemory, 1, loser)
+        try stepDone(deleteMemory, "delete merged app memory")
     }
 
     private func mergeFavorite(from loser: Int64, to keeper: Int64) throws {
-        try exec("""
+        let insert = try prepare("""
         INSERT OR IGNORE INTO favorites (folder_id, sort_order, shortcut_index, note)
-        SELECT \(keeper), sort_order, shortcut_index, note FROM favorites WHERE folder_id = \(loser);
-        DELETE FROM favorites WHERE folder_id = \(loser);
+        SELECT ?, sort_order, shortcut_index, note FROM favorites WHERE folder_id = ?;
         """)
+        sqlite3_bind_int64(insert, 1, keeper)
+        sqlite3_bind_int64(insert, 2, loser)
+        try stepDone(insert, "merge favorite")
+        let deleteFavorite = try prepare("DELETE FROM favorites WHERE folder_id = ?;")
+        sqlite3_bind_int64(deleteFavorite, 1, loser)
+        try stepDone(deleteFavorite, "delete merged favorite")
     }
 
     private func deleteFolder(_ id: Int64) throws {
-        try exec("DELETE FROM folders WHERE id = \(id);")
+        let stmt = try prepare("DELETE FROM folders WHERE id = ?;")
+        sqlite3_bind_int64(stmt, 1, id)
+        try stepDone(stmt, "delete folder")
     }
 
     /// 保留行的键可能仍是旧的小写形式；改回按当前卷大小写策略算出的规范键，
