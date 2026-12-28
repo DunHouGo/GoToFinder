@@ -92,30 +92,25 @@ func suite(_ name: String) -> TestSuite {
     return s
 }
 
-private let temporarySuitesLock = NSLock()
-private var temporarySuites: [String] = []
+/// 用绝对路径作 suite 名，偏好文件就落在临时目录。放在 ~/Library/Preferences 的话，
+/// cfprefsd 会在进程删除之后才异步写盘，删不干净。
+private let temporaryDefaultsDirectory = FileManager.default.temporaryDirectory
+    .appendingPathComponent("gtf-tests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
 
-/// 测试用的一次性 UserDefaults；跑完由 runner 删掉，不在 ~/Library/Preferences 里堆文件。
+/// 测试用的一次性 UserDefaults。
 func temporaryDefaults(_ prefix: String) -> UserDefaults {
     temporaryDefaults(named: "\(prefix)-\(UUID().uuidString)")!
 }
 
-/// 需要用同一个名字重新打开时用这个；同样会在跑完后删除。
+/// 需要用同一个名字重新打开时用这个。
 func temporaryDefaults(named name: String) -> UserDefaults? {
-    temporarySuitesLock.lock()
-    temporarySuites.append(name)
-    temporarySuitesLock.unlock()
-    return UserDefaults(suiteName: name)
+    try? FileManager.default.createDirectory(at: temporaryDefaultsDirectory,
+                                             withIntermediateDirectories: true)
+    return UserDefaults(suiteName: temporaryDefaultsDirectory.appendingPathComponent(name).path)
 }
 
 private func removeTemporaryDefaults() {
-    let preferences = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Preferences")
-    for name in temporarySuites {
-        UserDefaults.standard.removePersistentDomain(forName: name)
-        CFPreferencesAppSynchronize(name as CFString)
-        try? FileManager.default.removeItem(at: preferences.appendingPathComponent("\(name).plist"))
-    }
+    try? FileManager.default.removeItem(at: temporaryDefaultsDirectory)
 }
 
 func runAllSuites() async -> Never {

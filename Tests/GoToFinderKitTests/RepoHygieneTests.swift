@@ -37,6 +37,18 @@ enum RepoHygieneTests {
             }
             try expectEqual(offenders.sorted(), [])
         }
+        suite.test("throwaway defaults never land in Library/Preferences") {
+            let defaults = temporaryDefaults("gtf-hygiene")
+            defaults.set(1, forKey: "k")
+            defaults.synchronize()
+            // cfprefsd 异步落盘：给它时间写出来再看。
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            let preferences = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Preferences").path
+            let leftovers = try FileManager.default.contentsOfDirectory(atPath: preferences)
+                .filter { $0.hasPrefix("gtf-hygiene") }
+            try expectEqual(leftovers.count, 0, "测试偏好写进了用户目录")
+        }
         suite.test("README is short and every image it shows exists") {
             let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
             try expectLessThanOrEqual(readme.components(separatedBy: "\n").count, 90, "README 行数")
