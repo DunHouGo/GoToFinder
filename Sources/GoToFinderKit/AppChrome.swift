@@ -3,6 +3,7 @@ import Foundation
 /// 菜单栏菜单项：设置 / 日志 / 清理遗留面板 ｜ 测试对话框 / 诊断 ｜ 版本号 / 热键状态 ｜ 退出。
 /// 退出固定在最末并单独分组，符合 macOS 菜单惯例。
 public enum AppMenuAction: String, CaseIterable, Sendable {
+    case openUpdate
     case quickSearch
     case openSettings
     case openLogs
@@ -13,6 +14,7 @@ public enum AppMenuAction: String, CaseIterable, Sendable {
 
     public var titleKey: L10nKey {
         switch self {
+        case .openUpdate: return .menuUpdateFormat
         case .quickSearch: return .menuQuickSearch
         case .openSettings: return .menuSettings
         case .openLogs: return .menuOpenLogs
@@ -112,6 +114,7 @@ public enum SettingsMetrics {
 public enum AppMenu {
     public static func items(version: String?,
                              hotkeyStatus: String? = nil,
+                             updateVersion: String? = nil,
                              language: AppLanguage? = nil) -> [AppMenuItem] {
         let versionTitle = version.map {
             L10n.format(.menuVersion, language: language, $0)
@@ -133,6 +136,10 @@ public enum AppMenu {
         }
         result.append(.separator)
         result.append(actionItem(.quit, language: language))
+        if let updateVersion {
+            let title = L10n.format(.menuUpdateFormat, language: language, updateVersion)
+            result.insert(contentsOf: [AppMenuItem(title: title, action: .openUpdate), .separator], at: 0)
+        }
         return result
     }
 

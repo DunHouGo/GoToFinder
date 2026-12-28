@@ -6,6 +6,7 @@ import GoToFinderKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var store: SQLiteStore?
     private var coordinator: AppCoordinator?
+    private let updates = UpdateController()
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
     /// 退出项引用：动态分组要插到它前面的分隔线处，保证“退出”始终是最末一项。
@@ -75,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
 
         installStatusItem()
+        updates.onChange = { [weak self] in self?.installStatusItem() }
+        if !isCLIMode { updates.start() }
         // 切换焦点回 GoToFinder 时也检查一次剪贴板；同一份内容只问一次。
         activationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -238,7 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         // 顺序、分组、版本号与热键状态全部由 `AppMenu` 决定；这里只做 NSMenu 接线。
         for entry in AppMenu.items(version: version,
-                                   hotkeyStatus: coordinator?.hotkeyMenuStatusText()) {
+                                   hotkeyStatus: coordinator?.hotkeyMenuStatusText(),
+                                   updateVersion: updates.available?.version) {
             if entry.isSeparator {
                 menu.addItem(.separator())
                 continue
@@ -500,6 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func selector(for action: AppMenuAction) -> Selector {
         switch action {
+        case .openUpdate: return #selector(openUpdatePage)
         case .quickSearch: return #selector(openQuickSearch)
         case .openSettings: return #selector(openSettings)
         case .openLogs: return #selector(openLogsFolder)
@@ -508,6 +513,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .diagnose: return #selector(diagnosePanel)
         case .quit: return #selector(quit)
         }
+    }
+
+    @objc private func openUpdatePage() {
+        updates.openDownloadPage()
     }
 
     @objc private func openQuickSearch() {
@@ -595,6 +604,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             onResetAppRoots: { [weak self] in self?.coordinator?.resetAppSearchRoots() },
             onSetShowInDock: { [weak self] enabled in
                 self?.applyActivationPolicy(for: enabled)
+            },
+            loadUpdateState: { [weak self] in
+                (self?.updates.statusText ?? "", self?.updates.available != nil)
+            },
+            onUpdateAction: { [weak self] in
+                guard let updates = self?.updates else { return }
+                updates.available == nil ? updates.check() : updates.openDownloadPage()
             },
             onSettingChanged: { [weak self] key in
                 guard let self else { return }

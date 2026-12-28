@@ -27,7 +27,7 @@ Grant Accessibility and Input Monitoring when asked. Ad-hoc builds need the perm
 
 ## Privacy
 
-No network access. History and settings stay on your Mac. Log files contain folder paths.
+The only network request is the daily update check against GitHub, which you can turn off. Nothing is uploaded. History and settings stay on your Mac. Log files contain folder paths.
 
 ## License
 

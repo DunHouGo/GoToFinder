@@ -69,6 +69,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case typeToFilter, typeToFilterHelp
     case clipboardPrompt, clipboardPromptHelp
     case quickPin, quickUnpin, quickPinned
+    case menuUpdateFormat, updateAutomatic, updateAutomaticHelp, updateCheck, updateDownload
+    case updateChecking, updateAvailableFormat, updateUpToDate, updateFailed
     case appDirsTitle, appDirsHelp, appDirsAdd, appDirsRemove, appDirsRestore, appDirsManage, appDirsCountFormat
     case diagnosticsTestRow, diagnosticsLogsRow, diagnosticsClearRow, actionOpen, actionStart
     case quickSearchHotkey, quickSearchHotkeyHelp
@@ -449,6 +451,15 @@ public enum L10n {
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
         case .quickFooter: return "↑↓ 选择 · ⌘1/⌘2 切换 · ⌘P 置顶 · Return 打开或启动 · Esc 关闭"
         case .quickPin: return "置顶"
+        case .menuUpdateFormat: return "下载新版本 %@…"
+        case .updateAutomatic: return "自动检查更新"
+        case .updateAutomaticHelp: return "每天向 GitHub 查询一次最新版本，只提示，不会自动下载或安装。"
+        case .updateCheck: return "检查更新"
+        case .updateDownload: return "下载"
+        case .updateChecking: return "正在检查…"
+        case .updateAvailableFormat: return "有新版本 %@"
+        case .updateUpToDate: return "已是最新"
+        case .updateFailed: return "无法检查更新"
         case .quickUnpin: return "取消置顶"
         case .quickPinned: return "已置顶"
         case .quickIndexing: return "索引中…"
@@ -461,7 +472,7 @@ public enum L10n {
         case .quickSourceFinder: return "Finder 当前目录"
         case .quickSourceApplication: return "App"
         case .onboardingTagline: return "让文件对话框记住你要去的地方"
-        case .onboardingIntro: return "GoToFinder 需要两项系统权限。它不联网、不上传任何目录数据。"
+        case .onboardingIntro: return "GoToFinder 需要两项系统权限。它不上传任何数据，只在检查更新时访问 GitHub（可在设置里关闭）。"
         case .onboardingAccessibilityDetail: return "读取文件对话框，并把目录跳转过去。"
         case .onboardingInputDetail: return "合成 ⌘⇧G 与键盘输入。"
         case .onboardingPath: return "系统设置 → 隐私与安全性 → 辅助功能 / 输入监控。"
@@ -734,6 +745,15 @@ public enum L10n {
         case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."
         case .quickFooter: return "↑↓ select · ⌘1/⌘2 switch · ⌘P pin · Return open or launch · Esc close"
         case .quickPin: return "Pin to top"
+        case .menuUpdateFormat: return "Download version %@…"
+        case .updateAutomatic: return "Check for updates automatically"
+        case .updateAutomaticHelp: return "Asks GitHub for the latest release once a day. It only notifies; nothing is downloaded or installed."
+        case .updateCheck: return "Check now"
+        case .updateDownload: return "Download"
+        case .updateChecking: return "Checking…"
+        case .updateAvailableFormat: return "Version %@ available"
+        case .updateUpToDate: return "Up to date"
+        case .updateFailed: return "Could not check"
         case .quickUnpin: return "Unpin"
         case .quickPinned: return "Pinned"
         case .quickIndexing: return "indexing…"
@@ -746,7 +766,7 @@ public enum L10n {
         case .quickSourceFinder: return "Finder folder"
         case .quickSourceApplication: return "App"
         case .onboardingTagline: return "Make file dialogs remember where you want to go"
-        case .onboardingIntro: return "GoToFinder needs two system permissions. It never connects to the network or uploads folder data."
+        case .onboardingIntro: return "GoToFinder needs two system permissions. It uploads nothing; the only network access is the update check, which you can turn off."
         case .onboardingAccessibilityDetail: return "Reads file dialogs and jumps them to a folder."
         case .onboardingInputDetail: return "Synthesizes ⌘⇧G and keystrokes."
         case .onboardingPath: return "System Settings → Privacy & Security → Accessibility / Input Monitoring."

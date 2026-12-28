@@ -92,6 +92,17 @@ public struct AppSettings {
         nonmutating set { defaults.set(newValue, forKey: "clipboardPathPromptEnabled") }
     }
 
+    /// 每天向 GitHub 查一次有没有新版本。默认开启，可在设置里关闭。
+    public var automaticUpdateCheck: Bool {
+        get { defaults.object(forKey: "automaticUpdateCheck") as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: "automaticUpdateCheck") }
+    }
+
+    public var lastUpdateCheck: Date? {
+        get { defaults.object(forKey: "lastUpdateCheck") as? Date }
+        nonmutating set { defaults.set(newValue, forKey: "lastUpdateCheck") }
+    }
+
     /// 跳转时是否显示 Go to Folder 地址栏（表单）。
     /// 关闭（默认）：标准位置先在面板侧边栏直接选中（零表单）；其余目录仍走表单，
     /// 并快速检测焦点、尽快提交。实测 macOS 不允许可靠地最小化或移走该系统表单。

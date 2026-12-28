@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
@@ -31,6 +31,16 @@ jobs:
 
       - name: Build and test (gate)
         run: ./Scripts/check.sh
+
+      # 应用内的升级检测按版本号比较：标签对不上会让用户一直收到提示。
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match app version $VERSION"
+            exit 1
+          fi
 
       # CI 上没有本机自签名证书 `GoToFinder Self-Signed`，因此显式走 --adhoc：
       # 跳过 identity 检查，用 `codesign --sign -` 做 ad-hoc 签名。
@@ -58,3 +68,10 @@ jobs:
       - name: Run identity check (ad-hoc)
         run: |
           codesign -dv --verbose=4 dist/GoToFinder.app 2>&1 | grep -E "Identifier|Signature|TeamIdentifier"
+
+      # 只建草稿：人工确认后点发布，升级检测才会看到。
+      - name: Create draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip --draft --verify-tag --generate-notes

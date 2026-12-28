@@ -17,6 +17,9 @@ struct SettingsView: View {
     @AppStorage("quickSearchInvocation") private var quickSearchInvocationRaw = QuickSearchInvocation.defaultValue.rawValue
     @AppStorage("appLanguage") private var languageRaw = AppLanguage.system.rawValue
     @AppStorage("showInDock") private var showInDock = false
+    @AppStorage("automaticUpdateCheck") private var automaticUpdateCheck = true
+    @State private var updateStatus = ""
+    @State private var updateAvailable = false
     @AppStorage("showFinderSidebar") private var showFinderSidebar = true
     @AppStorage("diagnosticsEnabled") private var diagnosticsEnabled = true
     @AppStorage("historyRetentionDays") private var retentionDays = 30
@@ -77,6 +80,9 @@ struct SettingsView: View {
     var onRemoveAppRoot: (String) -> Void = { _ in }
     var onResetAppRoots: () -> Void = {}
     var onSetShowInDock: (Bool) -> Void
+    /// 升级检测：当前状态文字与是否有新版；按钮按状态执行检查或打开下载页。
+    var loadUpdateState: () -> (text: String, available: Bool) = { ("", false) }
+    var onUpdateAction: () -> Void = {}
     /// 写入 UserDefaults 后同步通知 App 层执行 `SettingsChangePlan`，不再依赖隐式通知。
     var onSettingChanged: (String) -> Void = { _ in }
     /// 拖动滑竿时的实时预览：只改内存里的浮层模型，不写盘；松手才提交。
@@ -136,6 +142,7 @@ struct SettingsView: View {
             refreshHotKeys()
             autoScanDepthLabel = loadAutoScanDepthLabel()
             appRoots = loadAppRoots()
+            refreshUpdateState()
         }
         .onReceive(ticker) { _ in
             axTrusted = Permissions.accessibilityTrusted
@@ -143,6 +150,7 @@ struct SettingsView: View {
             fdaStatus = loadFDAStatus()
             refreshLoginItem()
             refreshHotKeys()
+            refreshUpdateState()
         }
         .onDisappear { stopHotkeyRecording() }
         .sheet(isPresented: $showExclusions) {
@@ -245,8 +253,27 @@ struct SettingsView: View {
                         .accessibilityLabel(t(.showInDock))
                 }
                 settingsDivider
+                SettingsRow(t(.updateAutomatic), help: t(.updateAutomaticHelp)) {
+                    Toggle("", isOn: $automaticUpdateCheck)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.updateAutomatic))
+                }
+                settingsDivider
                 SettingsRow(t(.versionLabel)) {
-                    Text(appVersion).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(appVersion).foregroundStyle(.secondary)
+                        if !updateStatus.isEmpty {
+                            Text(updateStatus)
+                                .font(.system(size: SettingsTypography.size(for: .caption)))
+                                .foregroundStyle(.secondary)
+                        }
+                        Button(t(updateAvailable ? .updateDownload : .updateCheck)) {
+                            onUpdateAction()
+                            refreshUpdateState()
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -808,6 +835,10 @@ struct SettingsView: View {
     private func reloadFavorites() {
         favorites = loadFavorites()
         memory = loadMemory()
+    }
+
+    private func refreshUpdateState() {
+        (updateStatus, updateAvailable) = loadUpdateState()
     }
 
     private func refreshHotKeys() {
