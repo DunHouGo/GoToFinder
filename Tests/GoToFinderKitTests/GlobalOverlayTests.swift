@@ -38,13 +38,15 @@ enum GlobalOverlayTests {
         }
 
         suite.test("global footer says folders open in Finder") {
-            let hint = OverlayHint.footer(mode: .global, clickMode: .singleJump)
+            let hint = OverlayHint.footer(mode: .global, clickMode: .singleJump, language: .zhHans)
             try expect(hint.contains("Finder"), "无面板提示必须写明在 Finder 打开")
             try expect(hint.contains("Esc"), "关闭方式写进提示")
-            try expect(!OverlayHint.footer(mode: .panel, clickMode: .singleJump).contains("Finder"),
+            try expect(!OverlayHint.footer(mode: .panel, clickMode: .singleJump, language: .zhHans).contains("Finder"),
                        "有面板的提示不应提到 Finder")
-            let doubleHint = OverlayHint.footer(mode: .global, clickMode: .doubleJump)
+            let doubleHint = OverlayHint.footer(mode: .global, clickMode: .doubleJump, language: .zhHans)
             try expect(doubleHint.contains("双击"), "双击模式下写明双击才打开")
+            let english = OverlayHint.footer(mode: .global, clickMode: .doubleJump, language: .en)
+            try expect(english.contains("double-click"), "英文同样写明，got \(english)")
         }
 
         suite.test("gear hit wins over row tolerance so it never triggers a jump") {
