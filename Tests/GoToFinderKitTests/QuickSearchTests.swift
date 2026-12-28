@@ -68,6 +68,16 @@ enum QuickSearchTests {
             }
         }
 
+        suite.test("typing selects the best match instead of keeping the old row") {
+            var session = QuickSearchSession(base: ["Alpha Cat", "Cat"].map {
+                QuickResult(path: "/Applications/\($0).app", displayName: $0,
+                            source: .application, kind: .application)
+            })
+            try expectEqual(session.selected?.displayName, "Alpha Cat", "空查询选中第一行")
+            session.update(query: "cat", exclusions: ExclusionRules(folderEntries: []))
+            try expectEqual(session.selected?.displayName, "Cat", "输入后回车应启动排第一的结果")
+        }
+
         suite.test("merge labels sources and dedupes by path") {
             let groups: [(QuickSource, [String])] = [
                 (.favorite, ["/Users/x/Downloads"]),

@@ -8,6 +8,7 @@ final class QuickSearchModel: ObservableObject {
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
+            selectedIndex = nil
             session.update(query: query, exclusions: exclusions)
             if !PathCompletion.isPathQuery(query) {
                 pathResults = []
@@ -21,6 +22,7 @@ final class QuickSearchModel: ObservableObject {
     @Published private(set) var selectedIndex: Int?
     @Published private(set) var mode: QuickSearchMode = .defaultMode
     @Published var focusToken = 0
+    @Published private(set) var appOrder = AppLaunchOrder()
 
     var onQueryChanged: ((String) -> Void)?
 
@@ -34,6 +36,19 @@ final class QuickSearchModel: ObservableObject {
         return results[selectedIndex]
     }
 
+    func setAppOrder(_ order: AppLaunchOrder) {
+        appOrder = order
+        session.setAppOrder(order, exclusions: exclusions)
+        publish()
+    }
+
+    func togglePin(_ result: QuickResult) {
+        guard result.kind == .application else { return }
+        let store = AppLaunchStore()
+        store.togglePin(result.path)
+        setAppOrder(store.order)
+    }
+
     func reset(base: [QuickResult], exclusions: ExclusionRules,
                onActivate: @escaping (QuickResult) -> Void) {
         self.exclusions = exclusions
@@ -42,7 +57,7 @@ final class QuickSearchModel: ObservableObject {
         pathResults = []
         mode = .defaultMode
         query = ""
-        publish()
+        setAppOrder(AppLaunchStore().order)
         focusToken += 1
     }
 
@@ -187,6 +202,14 @@ struct QuickSearchView: View {
                                 ForEach(Array(model.results.enumerated()), id: \.element.id) { index, result in
                                     row(result, selected: index == model.selectedIndex)
                                         .onTapGesture { model.activate(result) }
+                                    .contextMenu {
+                                        if result.kind == .application {
+                                            Button(t(model.appOrder.isPinned(result.path)
+                                                     ? .quickUnpin : .quickPin)) {
+                                                model.togglePin(result)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             .padding(QuickSearchMetrics.listPadding)
@@ -237,6 +260,7 @@ struct QuickSearchView: View {
 
     private func row(_ result: QuickResult, selected: Bool) -> some View {
         let content = ResultRowContent.quick(result)
+        let pinned = model.appOrder.isPinned(result.path)
         return HStack(spacing: ResultRowLayout.spacing) {
             AsyncFileIcon(
                 path: result.path,
@@ -256,6 +280,11 @@ struct QuickSearchView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
+            if pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: QuickSearchTypography.size(for: .status)))
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, ResultRowLayout.horizontalPadding)
         .padding(.vertical, ResultRowLayout.rowVerticalPadding)
@@ -268,7 +297,8 @@ struct QuickSearchView: View {
         .help(content.tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(content.accessibilityLabel()))
-        .accessibilityValue(Text(content.accessibilityValue))
+        .accessibilityValue(Text(pinned ? content.accessibilityValue + " " + t(.quickPinned)
+                                        : content.accessibilityValue))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
@@ -462,6 +492,8 @@ final class QuickSearchController {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 if let error {
                     Diagnostics.shared.error("quick search launch app failed path=\(path): \(error.localizedDescription)")
+                } else {
+                    AppLaunchStore().recordLaunch(path)
                 }
             }
             Diagnostics.shared.log("quick search launch app path=\(path)")
@@ -483,6 +515,12 @@ final class QuickSearchController {
             if let mode = QuickSearchMode.forShortcut(
                 keyCode: event.keyCode, modifiers: .from(nsFlags: event.modifierFlags)) {
                 self.model.setMode(mode)
+                return nil
+            }
+            if self.model.mode == .applications,
+               AppLaunchOrder.isPinShortcut(keyCode: event.keyCode,
+                                            modifiers: .from(nsFlags: event.modifierFlags)) {
+                if let selected = self.model.selected { self.model.togglePin(selected) }
                 return nil
             }
             switch event.keyCode {

@@ -390,6 +390,7 @@ public struct QuickSearchSession: Sendable {
     private var scanned: [QuickResult] = []
     private var pendingScanCount = 0
     private var mode: QuickSearchMode = .defaultMode
+    private var appOrder = AppLaunchOrder()
 
     public init(base: [QuickResult] = []) {
         self.base = base
@@ -410,7 +411,14 @@ public struct QuickSearchSession: Sendable {
     }
 
     public mutating func update(query newQuery: String, exclusions: ExclusionRules) {
+        // 换了查询就回到第一条，回车执行的必须是当前排第一的结果。
+        if newQuery != query { selectedIndex = nil }
         query = newQuery
+        recompute(exclusions: exclusions)
+    }
+
+    public mutating func setAppOrder(_ order: AppLaunchOrder, exclusions: ExclusionRules) {
+        appOrder = order
         recompute(exclusions: exclusions)
     }
 
@@ -472,9 +480,13 @@ public struct QuickSearchSession: Sendable {
                 best[result.path] = (result, rank)
             }
         }
+        let appOrder = self.appOrder
         results = best.values
             .sorted {
                 if $0.rank != $1.rank { return $0.rank < $1.rank }
+                let left = appOrder.position(of: $0.result.path)
+                let right = appOrder.position(of: $1.result.path)
+                if left != right { return left < right }
                 if $0.result.source.priority != $1.result.source.priority {
                     return $0.result.source.priority < $1.result.source.priority
                 }

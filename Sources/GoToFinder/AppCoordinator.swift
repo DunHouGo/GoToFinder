@@ -1107,6 +1107,7 @@ final class AppCoordinator {
 
     func clearData() {
         try? store.clearAll()
+        AppLaunchStore().clearRecent()
         overlay.setItems([])
         overlay.model.selectionUserDriven = false
     }

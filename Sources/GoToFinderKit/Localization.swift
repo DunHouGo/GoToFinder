@@ -68,6 +68,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingAuthorize
     case typeToFilter, typeToFilterHelp
     case clipboardPrompt, clipboardPromptHelp
+    case quickPin, quickUnpin, quickPinned
     case appDirsTitle, appDirsHelp, appDirsAdd, appDirsRemove, appDirsRestore, appDirsManage, appDirsCountFormat
     case diagnosticsTestRow, diagnosticsLogsRow, diagnosticsClearRow, actionOpen, actionStart
     case quickSearchHotkey, quickSearchHotkeyHelp
@@ -366,7 +367,7 @@ public enum L10n {
         case .permissionsHelp: return "授权后需重启 GoToFinder 才会重新监听。"
         case .diagnosticsDiagnose: return "诊断前台对话框（3 秒）"
         case .diagnosticsClearTitle: return "清空本地历史？"
-        case .diagnosticsClearMessage: return "最近目录、按 App 记忆与 Finder 目录都会被删除，收藏保留。此操作不可撤销。"
+        case .diagnosticsClearMessage: return "最近目录、按 App 记忆、Finder 目录与 App 启动记录都会被删除，收藏和置顶保留。此操作不可撤销。"
         case .diagnosticsCleared: return "已清空本地历史"
         case .diagnosticsClearHelp: return "数据库文件保留，内容删除；收藏不受影响。"
         case .confirmCancel: return "取消"
@@ -467,7 +468,10 @@ public enum L10n {
         case .quickEmptyNoResults: return "没有匹配的目录"
         case .quickEmptySearchFormat: return "没有匹配“%@”的目录"
         case .quickScope: return "范围：收藏 / 最近 / 该 App 记忆 / Finder 当前目录；App 模式可搜索已安装应用。"
-        case .quickFooter: return "↑↓ 选择 · ⌘1/⌘2 切换 · Return 打开或启动 · Esc 关闭"
+        case .quickFooter: return "↑↓ 选择 · ⌘1/⌘2 切换 · ⌘P 置顶 · Return 打开或启动 · Esc 关闭"
+        case .quickPin: return "置顶"
+        case .quickUnpin: return "取消置顶"
+        case .quickPinned: return "已置顶"
         case .quickIndexing: return "索引中…"
         case .quickSearchFoldersPlaceholder: return "搜索目录…"
         case .quickSearchAppsPlaceholder: return "搜索 App…"
@@ -669,7 +673,7 @@ public enum L10n {
         case .overlayPreviewFormat: return "Folder: %@"
         case .overlayPreviewEmpty: return "No folder to preview"
         case .diagnosticsClearTitle: return "Clear local history?"
-        case .diagnosticsClearMessage: return "Recent folders, per-app memory and the Finder folder are deleted; favorites stay. This cannot be undone."
+        case .diagnosticsClearMessage: return "Recent folders, per-app memory, the Finder folder and app launch history are deleted; favorites and pins stay. This cannot be undone."
         case .diagnosticsCleared: return "Local history cleared"
         case .diagnosticsClearHelp: return "The database file stays; contents are removed. Favorites are unaffected."
         case .confirmCancel: return "Cancel"
@@ -770,7 +774,10 @@ public enum L10n {
         case .quickEmptyNoResults: return "No matching folders"
         case .quickEmptySearchFormat: return "No folders match “%@”"
         case .quickScope: return "Folders include favorites, recent paths, app memory and the Finder folder. Apps mode searches installed apps."
-        case .quickFooter: return "↑↓ select · ⌘1/⌘2 switch · Return open or launch · Esc close"
+        case .quickFooter: return "↑↓ select · ⌘1/⌘2 switch · ⌘P pin · Return open or launch · Esc close"
+        case .quickPin: return "Pin to top"
+        case .quickUnpin: return "Unpin"
+        case .quickPinned: return "Pinned"
         case .quickIndexing: return "indexing…"
         case .quickSearchFoldersPlaceholder: return "Search folders…"
         case .quickSearchAppsPlaceholder: return "Search apps…"

@@ -101,6 +101,7 @@ SettingsStyleTokensTests.register(suite("SettingsStyleTokens"))
 QuickSearchSurfaceMetricsTests.register(suite("QuickSearchSurfaceMetrics"))
 PerceivedLatencyTests.register(suite("PerceivedLatency"))
 PanelScanGateTests.register(suite("PanelScanGate"))
+AppLaunchOrderTests.register(suite("AppLaunchOrder"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()
