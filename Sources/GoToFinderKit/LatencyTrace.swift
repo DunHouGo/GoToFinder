@@ -116,7 +116,6 @@ public final class LatencyMetrics: @unchecked Sendable {
 
     private let lock = NSLock()
     private var samples: [Double] = []
-    private var summaries: [String] = []
     /// 在主线程回调（记录点都在主线程），基准模式用它实时打印。
     public var onRecord: ((Double, String) -> Void)?
 
@@ -130,7 +129,6 @@ public final class LatencyMetrics: @unchecked Sendable {
     public func reset() {
         lock.lock()
         samples.removeAll()
-        summaries.removeAll()
         lock.unlock()
     }
 
@@ -146,7 +144,6 @@ public final class LatencyMetrics: @unchecked Sendable {
         lock.lock()
         self.visibleAt = visibleAt
         samples.append(totalMs)
-        summaries.append(summary)
         lock.unlock()
         onRecord?(totalMs, summary)
     }
@@ -154,11 +151,6 @@ public final class LatencyMetrics: @unchecked Sendable {
     public func snapshot() -> [Double] {
         lock.lock(); defer { lock.unlock() }
         return samples
-    }
-
-    public func lastSummary() -> String? {
-        lock.lock(); defer { lock.unlock() }
-        return summaries.last
     }
 
     /// 最近秩百分位（nearest-rank），输入不用排序。

@@ -37,11 +37,6 @@ public enum OverlayVisibilityDecision: Equatable, Sendable {
     case keep
     case hide(reason: HideReason)
 
-    public var keepsOverlay: Bool {
-        if case .keep = self { return true }
-        return false
-    }
-
     public var reasonText: String {
         switch self {
         case .keep: return "keep"

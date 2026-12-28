@@ -65,15 +65,15 @@ enum AppMemoryFlagsTests {
             // 固定后不再被新的跳转覆盖：F1-2 的“默认目录优先”。
             try store.setAppAutoJump(bundleID: "com.example.gate", enabled: true)
             try store.setAppPinned(bundleID: "com.example.gate", pinned: true)
-            _ = try store.record(JumpRecord(path: "/Users/dunhou/Later", bundleID: "com.example.gate",
+            _ = try store.record(JumpRecord(path: "/Users/demo/Later", bundleID: "com.example.gate",
                                             appName: "Gate", source: .dialogJump))
             try expectEqual(try store.appMemory(for: "com.example.gate")?.path,
                             PathKey.standardized(path),
                             "pinned app keeps its default folder")
             try store.setAppPinned(bundleID: "com.example.gate", pinned: false)
-            _ = try store.record(JumpRecord(path: "/Users/dunhou/Later2", bundleID: "com.example.gate",
+            _ = try store.record(JumpRecord(path: "/Users/demo/Later2", bundleID: "com.example.gate",
                                             appName: "Gate", source: .dialogJump))
-            try expectEqual(try store.appMemory(for: "com.example.gate")?.path, "/Users/dunhou/Later2",
+            try expectEqual(try store.appMemory(for: "com.example.gate")?.path, "/Users/demo/Later2",
                             "unpinned app resumes following the latest jump")
         }
     }

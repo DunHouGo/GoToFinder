@@ -5,17 +5,17 @@ import GoToFinderKit
 enum PathCanonicalTests {
     static func register(_ suite: TestSuite) {
         suite.test("bare volume name is the same folder as /Volumes/name") {
-            try expect(PathCanonical.isSame("/Volumes/MacApps", "MacApps"),
-                       "/Volumes/MacApps 与裸卷名 MacApps 必须是同一目录")
-            try expect(PathCanonical.isSame("/Volumes/MacApps/dev/MiniDCC", "/Volumes/MacApps/dev/MiniDCC/"),
+            try expect(PathCanonical.isSame("/Volumes/MyDisk", "MyDisk"),
+                       "/Volumes/MyDisk 与裸卷名 MyDisk 必须是同一目录")
+            try expect(PathCanonical.isSame("/Volumes/MyDisk/dev/Project", "/Volumes/MyDisk/dev/Project/"),
                        "尾斜杠不影响比较")
         }
 
         suite.test("case is folded only on case-insensitive volumes") {
-            try expect(PathCanonical.isSame("/Users/dunhou/Desktop", "/users/dunhou/desktop",
+            try expect(PathCanonical.isSame("/Users/demo/Desktop", "/users/demo/desktop",
                                             caseSensitivity: .caseInsensitive),
                        "大小写不敏感的卷上忽略大小写")
-            try expect(!PathCanonical.isSame("/Users/dunhou/Desktop", "/users/dunhou/desktop",
+            try expect(!PathCanonical.isSame("/Users/demo/Desktop", "/users/demo/desktop",
                                              caseSensitivity: .caseSensitive),
                        "大小写敏感的卷上必须逐字符比较")
         }
@@ -44,7 +44,7 @@ enum PathCanonicalTests {
         suite.test("different folders are not conflated") {
             try expect(!PathCanonical.isSame("/tmp/a/Foo", "/tmp/b/Foo"),
                        "同名不同父目录不能判等")
-            try expect(!PathCanonical.isSame("/Volumes/MacApps", "/Volumes/Shared"),
+            try expect(!PathCanonical.isSame("/Volumes/MyDisk", "/Volumes/Shared"),
                        "不同卷不能判等")
         }
     }

@@ -54,15 +54,15 @@ enum PathKeyTests {
 
         suite.test("volume roots and mount points are excluded, folders inside them are not") {
             var mounts = PathKey.mountPoints()
-            mounts.insert(PathKey.normalize("/Volumes/MacApps"))
-            try expect(PathKey.isVolumeRoot("/Volumes/MacApps", mountPoints: mounts), "mount point")
-            try expect(PathKey.isVolumeRoot("/Volumes/MacApps/", mountPoints: mounts), "trailing slash")
+            mounts.insert(PathKey.normalize("/Volumes/MyDisk"))
+            try expect(PathKey.isVolumeRoot("/Volumes/MyDisk", mountPoints: mounts), "mount point")
+            try expect(PathKey.isVolumeRoot("/Volumes/MyDisk/", mountPoints: mounts), "trailing slash")
             try expect(PathKey.isVolumeRoot("/Volumes/AnotherDisk", mountPoints: mounts),
                        "volume root by path shape")
             try expect(PathKey.isVolumeRoot("/System/Volumes/Data", mountPoints: mounts),
                        "system volume")
             try expect(PathKey.isVolumeRoot("/", mountPoints: mounts), "startup root")
-            try expect(!PathKey.isVolumeRoot("/Volumes/MacApps/App", mountPoints: mounts),
+            try expect(!PathKey.isVolumeRoot("/Volumes/MyDisk/App", mountPoints: mounts),
                        "a normal folder inside an external volume is a real user directory")
         }
 

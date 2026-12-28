@@ -50,16 +50,16 @@ public enum L10nKey: String, CaseIterable, Sendable {
     // 设置页
     case tabGeneral, tabBehavior, tabMemory, tabPermissions, tabDiagnostics
     case behaviorJump, behaviorSearch
-    case language, languageHelp, followSystem, chinese, english
-    case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled, loginFailed
+    case language, languageHelp
+    case launchAtLogin, launchAtLoginHelp, loginEnabled, loginDisabled
     case showInDock, showInDockHelp
     case showFinderSidebar, showFinderSidebarHelp
     case overlayPlacement, overlayPlacementHelp
     case placementAuto, placementBottom, placementTop, placementSide
     case permissionsFilesAndFolders
-    case openLoginItems, loginStatusFormat, versionLabel
-    case autoJump, autoJumpHelp, targetPriority, freshnessFormat
-    case freshnessLabel, overlayBarGapLabel, minutesUnit, pointsUnit
+    case openLoginItems, versionLabel
+    case autoJump, autoJumpHelp, targetPriority
+    case freshnessLabel, minutesUnit
     case overlayOpacity, overlayOpacityHelp, percentUnit
     case clickMode, addressBar, addressBarHelp
     case clickSingleJump, clickDoubleJump, clickOff
@@ -75,12 +75,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case hotkeyRecordingPrompt, hotkeyRecordingButton
     case quickSearchInvocation, quickSearchInvocationHelp
     case invocationHotkey, invocationDoubleControl, invocationBoth
-    case advancedOptions
     case scanDepthAutoFormat, scanDepthAutoHelp, scanDepthAutoUnknown
     case exclusionsButton, exclusionsHelp
     case hotkeyQuickLabel, hotkeyStatusFormat
-    case hotkeyRegistered, hotkeyRegisterFailedFormat
-    case hotkeyFailedAdvice, hotkeyQuickAdvice
+    case hotkeyRegistered
+    case hotkeyQuickAdvice
     case hotkeyFallbackStatus
     case memoryFavoritesFormat, memoryNone, memoryManageFavorites
     case memoryFavoritesLabel, memoryRecentLabel, memoryAppLabel
@@ -105,17 +104,17 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case confirmCancel, confirmClear
     // 排除项
     case exclusionsTitle, exclusionsFolders, exclusionsExtensions
-    case exclusionsAdd, exclusionsRemove, exclusionsRestoreDefaults
+    case exclusionsAdd, exclusionsRemove
     case exclusionsFolderPlaceholder, exclusionsExtensionPlaceholder
-    case exclusionsFolderHelp, exclusionsExtensionHelp, exclusionsStorageHelp
+    case exclusionsFolderHelp, exclusionsExtensionHelp
     case exclusionsDuplicateFormat, exclusionsAddedFolderFormat, exclusionsRemovedFolderFormat
-    case exclusionsAddedExtensionFormat, exclusionsRemovedExtensionFormat, exclusionsRestored
+    case exclusionsAddedExtensionFormat, exclusionsRemovedExtensionFormat
     case exclusionsClose
     // 浮层
     case overlayLoading, overlayLoadingSubtitle, overlayEmptySearchFormat, overlayEmptyNoApp
     case overlayEmptyHintSearch, overlayEmptyHintNoHistory, overlayClearFilter
     case overlayUnavailableFormat, overlayIneffective, overlayRetry, overlayCopyPath
-    case overlaySettingsHelp, overlayMissingFolder
+    case overlayMissingFolder
     case contextRemoveFromList, contextRevealInFinder
     case contextPin, contextUnpin, contextSetAsDefault, contextSetAsDefaultFormat
     case overlayFailureClosed, overlayFailureClosedRetry, overlayFailureAuto, overlayFailureJump
@@ -133,9 +132,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case overlayFooterGlobalSingle, overlayFooterGlobalDouble
     case overlayBarPlaceholder, overlayBarCurrent, overlayBarMore
     case overlayBarPinCurrent, overlayBarUnpinCurrent, overlayBarSetDefaultFormat
-    case overlayBarCopyPath, overlayBarCloseOverlay, overlayBarOverflowFormat
+    case overlayBarCopyPath, overlayBarCloseOverlay
     case overlayBarShortcutLabel
-    case overlayBarGap, overlayBarGapHelp, overlayBarGapFormat
     case overlayResultsFolders, overlayResultsFiles, overlayResultsNoMatch
     case overlayResultsLoading, overlayJumpedParentFolder, overlayFilenameSelectedFormat
     case overlaySectionCurrent, overlaySectionRecent, overlaySectionFavorites, overlaySectionApp
@@ -143,13 +141,13 @@ public enum L10nKey: String, CaseIterable, Sendable {
     // 快速搜索
     case quickEmptyNoResults, quickEmptySearchFormat, quickScope, quickFooter, quickIndexing
     case quickSearchFoldersPlaceholder, quickSearchAppsPlaceholder
-    case quickFoldersMode, quickApplicationsMode, quickLaunchBadge
+    case quickFoldersMode, quickApplicationsMode
     case quickApplicationsEmpty, quickApplicationsEmptySearchFormat
     case quickSourceFinder, quickSourceApplication
     // 引导
     case onboardingTagline, onboardingIntro, onboardingAccessibilityDetail
     case onboardingInputDetail, onboardingPath, onboardingLocationChanged
-    case onboardingLater, onboardingStart, onboardingWelcomeTitle
+    case onboardingLater, onboardingStart
     // 系统弹窗
     case appDbOpenTitle, appDbOpenMessage, appAccessibilityTitle, appAccessibilityMessage
     case appAlreadyRunningTitle, appAlreadyRunningMessage
@@ -236,9 +234,6 @@ public enum L10n {
         case .behaviorSearch: return "搜索"
         case .language: return "语言"
         case .languageHelp: return "切换后立即生效，引导页与菜单也会同步。"
-        case .followSystem: return "跟随系统"
-        case .chinese: return "中文"
-        case .english: return "English"
         case .launchAtLogin: return "登录时启动"
         case .launchAtLoginHelp: return "使用 SMAppService，需要 App 位于 /Applications。"
         case .showInDock: return "在 Dock 中显示"
@@ -248,21 +243,16 @@ public enum L10n {
         case .permissionsFilesAndFolders: return "文件与文件夹访问（可选）"
         case .loginEnabled: return "已启用"
         case .loginDisabled: return "未启用"
-        case .loginFailed: return "注册失败"
         case .openLoginItems: return "打开登录项设置"
-        case .loginStatusFormat: return "状态：%@"
         case .versionLabel: return "版本"
         case .autoJump: return "自动跳转"
         case .autoJumpHelp: return "打开面板时按最近使用的目录直接跳转。"
         case .targetPriority: return "目标优先级"
-        case .freshnessFormat: return "Finder 目录时效 %d 分钟"
         case .freshnessLabel: return "Finder 目录时效"
-        case .overlayBarGapLabel: return "与面板的间距"
         case .overlayOpacity: return "浮层背景不透明度"
         case .overlayOpacityHelp: return "只调整浮层背景，文字与图标保持不透明；下限按当前外观的对比度自动夹紧。"
         case .percentUnit: return "%"
         case .minutesUnit: return "分钟"
-        case .pointsUnit: return "pt"
         case .clickMode: return "点击方式"
         case .addressBar: return "跳转时显示地址栏"
         case .addressBarHelp: return "关闭时常用位置直接跳转，其它目录的系统地址表单会尽快提交。"
@@ -301,7 +291,6 @@ public enum L10n {
         case .invocationHotkey: return "仅热键"
         case .invocationDoubleControl: return "仅双击 Ctrl"
         case .invocationBoth: return "热键 + 双击 Ctrl"
-        case .advancedOptions: return "高级"
         case .scanDepthAutoFormat: return "Finder 扫描深度：自动（当前 %d 层）"
         case .scanDepthAutoHelp: return "按当前目录规模自动选 1–3 层；旧的手工深度只作为上限。"
         case .scanDepthAutoUnknown: return "Finder 扫描深度：自动（暂无 Finder 目录）"
@@ -310,8 +299,6 @@ public enum L10n {
         case .hotkeyQuickLabel: return "快速搜索"
         case .hotkeyStatusFormat: return "%@：%@ · %@"
         case .hotkeyRegistered: return "已注册"
-        case .hotkeyRegisterFailedFormat: return "register=%d"
-        case .hotkeyFailedAdvice: return "注册失败，建议改用 %@。"
         case .hotkeyQuickAdvice: return "该组合可能被其他 App 占用（如 Raycast、Alfred 的事件监听），请换一个预设。"
         case .hotkeyFallbackStatus: return "已启用兼容监听兜底"
         case .memoryFavoritesFormat: return "%d 个收藏"
@@ -377,18 +364,15 @@ public enum L10n {
         case .exclusionsExtensions: return "排除后缀"
         case .exclusionsAdd: return "添加"
         case .exclusionsRemove: return "删除"
-        case .exclusionsRestoreDefaults: return "恢复默认"
         case .exclusionsFolderPlaceholder: return "/路径 或 ~/路径 或目录名"
         case .exclusionsExtensionPlaceholder: return ".zip"
         case .exclusionsFolderHelp: return "以 / 或 ~ 开头按绝对前缀；裸名字匹配任意层级同名目录。"
         case .exclusionsExtensionHelp: return "大小写不敏感，只对文件生效，支持 a.tar.gz。"
-        case .exclusionsStorageHelp: return "保存在 UserDefaults，修改立即生效。"
         case .exclusionsDuplicateFormat: return "%@ 已存在"
         case .exclusionsAddedFolderFormat: return "已添加目录 %@"
         case .exclusionsRemovedFolderFormat: return "已删除目录 %@"
         case .exclusionsAddedExtensionFormat: return "已添加后缀 %@"
         case .exclusionsRemovedExtensionFormat: return "已删除后缀 %@"
-        case .exclusionsRestored: return "已恢复默认排除项"
         case .exclusionsClose: return "关闭"
         case .overlayLoading: return "正在读取这个 App 的目录记录…"
         case .overlayLoadingSubtitle: return "首次使用这个 App 时会稍慢一点。"
@@ -401,7 +385,6 @@ public enum L10n {
         case .overlayIneffective: return "未生效"
         case .overlayRetry: return "重试"
         case .overlayCopyPath: return "复制路径"
-        case .overlaySettingsHelp: return "设置…"
         case .overlayMissingFolder: return "目录不存在"
         case .contextRemoveFromList: return "从列表移除"
         case .contextPin: return "收藏此文件夹"
@@ -448,11 +431,7 @@ public enum L10n {
         case .overlayBarSetDefaultFormat: return "设为 %@ 的默认目录"
         case .overlayBarCopyPath: return "复制路径"
         case .overlayBarCloseOverlay: return "关闭浮层"
-        case .overlayBarOverflowFormat: return "还有 %d 项"
         case .overlayBarShortcutLabel: return "前往"
-        case .overlayBarGap: return "与面板的间距"
-        case .overlayBarGapFormat: return "与面板的间距：%d pt"
-        case .overlayBarGapHelp: return "横栏与文件对话框之间的距离；0 表示紧贴。"
         case .overlayResultsFolders: return "文件夹"
         case .overlayResultsFiles: return "文件"
         case .overlayResultsNoMatch: return "无匹配项"
@@ -477,7 +456,6 @@ public enum L10n {
         case .quickSearchAppsPlaceholder: return "搜索 App…"
         case .quickFoldersMode: return "目录"
         case .quickApplicationsMode: return "App"
-        case .quickLaunchBadge: return "启动"
         case .quickApplicationsEmpty: return "没有匹配的 App"
         case .quickApplicationsEmptySearchFormat: return "没有匹配“%@”的 App"
         case .quickSourceFinder: return "Finder 当前目录"
@@ -490,7 +468,6 @@ public enum L10n {
         case .onboardingLocationChanged: return "如果刚从 dist 移到 /Applications，旧授权可能失效，需要重新授权。"
         case .onboardingLater: return "稍后再说"
         case .onboardingStart: return "开始使用"
-        case .onboardingWelcomeTitle: return "欢迎使用 GoToFinder"
         case .appDbOpenTitle: return "无法打开本地数据库"
         case .appDbOpenMessage: return "%@\nGoToFinder 仍会启动，但不会记录目录历史。"
         case .appAccessibilityTitle: return "需要辅助功能权限"
@@ -542,9 +519,6 @@ public enum L10n {
         case .behaviorSearch: return "Search"
         case .language: return "Language"
         case .languageHelp: return "Applies immediately, including onboarding and menus."
-        case .followSystem: return "Follow System"
-        case .chinese: return "中文"
-        case .english: return "English"
         case .launchAtLogin: return "Launch at login"
         case .launchAtLoginHelp: return "Uses SMAppService; the app must live in /Applications."
         case .showInDock: return "Show in Dock"
@@ -554,21 +528,16 @@ public enum L10n {
         case .permissionsFilesAndFolders: return "Files and Folders Access (Optional)"
         case .loginEnabled: return "Enabled"
         case .loginDisabled: return "Disabled"
-        case .loginFailed: return "Registration failed"
         case .openLoginItems: return "Open Login Items settings"
-        case .loginStatusFormat: return "Status: %@"
         case .versionLabel: return "Version"
         case .autoJump: return "Auto jump"
         case .autoJumpHelp: return "Jump straight to the most recent folder when a panel opens."
         case .targetPriority: return "Target priority"
-        case .freshnessFormat: return "Finder folder freshness %d min"
         case .freshnessLabel: return "Finder folder freshness"
-        case .overlayBarGapLabel: return "Gap from dialog"
         case .overlayOpacity: return "Overlay background opacity"
         case .overlayOpacityHelp: return "Adjusts the overlay background only; text and icons stay opaque. The lower bound follows the contrast of the current appearance."
         case .percentUnit: return "%"
         case .minutesUnit: return "min"
-        case .pointsUnit: return "pt"
         case .clickMode: return "Click mode"
         case .addressBar: return "Show address bar on jump"
         case .addressBarHelp: return "Common locations jump directly when off; other paths submit the system form as soon as ready."
@@ -607,7 +576,6 @@ public enum L10n {
         case .invocationHotkey: return "Hotkey only"
         case .invocationDoubleControl: return "Double-Control only"
         case .invocationBoth: return "Hotkey + Double-Control"
-        case .advancedOptions: return "Advanced"
         case .scanDepthAutoFormat: return "Finder scan depth: auto (%d now)"
         case .scanDepthAutoHelp: return "Depth 1–3 follows the current folder size; legacy manual depth only caps it."
         case .scanDepthAutoUnknown: return "Finder scan depth: auto (no Finder folder yet)"
@@ -616,8 +584,6 @@ public enum L10n {
         case .hotkeyQuickLabel: return "Quick search"
         case .hotkeyStatusFormat: return "%@: %@ · %@"
         case .hotkeyRegistered: return "Registered"
-        case .hotkeyRegisterFailedFormat: return "register=%d"
-        case .hotkeyFailedAdvice: return "Registration failed; try %@."
         case .hotkeyQuickAdvice: return "This shortcut may be taken by another app's event monitor (Raycast, Alfred…); choose another preset."
         case .hotkeyFallbackStatus: return "fallback event monitor active"
         case .memoryFavoritesFormat: return "%d favorites"
@@ -683,18 +649,15 @@ public enum L10n {
         case .exclusionsExtensions: return "Excluded extensions"
         case .exclusionsAdd: return "Add"
         case .exclusionsRemove: return "Remove"
-        case .exclusionsRestoreDefaults: return "Restore defaults"
         case .exclusionsFolderPlaceholder: return "/path, ~/path or a folder name"
         case .exclusionsExtensionPlaceholder: return ".zip"
         case .exclusionsFolderHelp: return "A / or ~ prefix matches by absolute prefix; a bare name matches at any depth."
         case .exclusionsExtensionHelp: return "Case-insensitive, files only; multi-part suffixes like a.tar.gz work."
-        case .exclusionsStorageHelp: return "Stored in UserDefaults and applied immediately."
         case .exclusionsDuplicateFormat: return "%@ already exists"
         case .exclusionsAddedFolderFormat: return "Added folder %@"
         case .exclusionsRemovedFolderFormat: return "Removed folder %@"
         case .exclusionsAddedExtensionFormat: return "Added extension %@"
         case .exclusionsRemovedExtensionFormat: return "Removed extension %@"
-        case .exclusionsRestored: return "Default exclusions restored"
         case .exclusionsClose: return "Close"
         case .overlayLoading: return "Reading this app's folder history…"
         case .overlayLoadingSubtitle: return "First use of this app may take a moment."
@@ -707,7 +670,6 @@ public enum L10n {
         case .overlayIneffective: return "Not applied"
         case .overlayRetry: return "Retry"
         case .overlayCopyPath: return "Copy path"
-        case .overlaySettingsHelp: return "Settings…"
         case .overlayMissingFolder: return "Folder not found"
         case .contextRemoveFromList: return "Remove from list"
         case .contextPin: return "Pin as favorite"
@@ -754,11 +716,7 @@ public enum L10n {
         case .overlayBarSetDefaultFormat: return "Set as default for %@"
         case .overlayBarCopyPath: return "Copy path"
         case .overlayBarCloseOverlay: return "Close overlay"
-        case .overlayBarOverflowFormat: return "%d more"
         case .overlayBarShortcutLabel: return "Go to"
-        case .overlayBarGap: return "Gap from dialog"
-        case .overlayBarGapFormat: return "Gap from dialog: %d pt"
-        case .overlayBarGapHelp: return "Distance between the overlay bar and the dialog; 0 means flush."
         case .overlayResultsFolders: return "Folders"
         case .overlayResultsFiles: return "Files"
         case .overlayResultsNoMatch: return "No matches"
@@ -783,7 +741,6 @@ public enum L10n {
         case .quickSearchAppsPlaceholder: return "Search apps…"
         case .quickFoldersMode: return "Folders"
         case .quickApplicationsMode: return "Apps"
-        case .quickLaunchBadge: return "LAUNCH"
         case .quickApplicationsEmpty: return "No matching apps"
         case .quickApplicationsEmptySearchFormat: return "No apps match “%@”"
         case .quickSourceFinder: return "Finder folder"
@@ -796,7 +753,6 @@ public enum L10n {
         case .onboardingLocationChanged: return "If the app just moved from dist to /Applications, old grants may be stale; re-authorize."
         case .onboardingLater: return "Later"
         case .onboardingStart: return "Get started"
-        case .onboardingWelcomeTitle: return "Welcome to GoToFinder"
         case .appDbOpenTitle: return "Cannot open the local database"
         case .appDbOpenMessage: return "%@\nGoToFinder will still launch, but folder history will not be recorded."
         case .appAccessibilityTitle: return "Accessibility permission required"

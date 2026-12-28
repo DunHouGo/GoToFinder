@@ -37,16 +37,6 @@ enum QuickSearchSettingsTests {
                             HotkeyBinding(keyCode: 49, modifiers: [.command, .shift]), "热键持久化")
         }
 
-        suite.test("sync state clears the panel on hide and show") {
-            var state = PanelSearchSyncState()
-            try expectEqual(state.plan(for: "doc"), "doc", "输入写入面板")
-            state.markWritten("doc")
-            try expectNil(state.plan(for: "doc"), "相同关键字不重复写")
-            try expectEqual(state.plan(for: ""), "", "清空关键字写空串")
-            try expectEqual(state.planForHide(), "", "浮层关闭必须清空面板搜索框")
-            try expectEqual(state.planForShow(), "", "重新打开前也要清空，避免残留过滤")
-        }
-
         suite.test("Finder sidebar import stays available when favorites are empty") {
             let empty = FavoriteManagementActions.available(favoriteCount: 0)
             try expect(empty.contains(.importFinderSidebar), "first Finder import must be reachable")

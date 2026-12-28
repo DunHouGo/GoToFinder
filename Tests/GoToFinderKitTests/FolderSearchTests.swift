@@ -11,10 +11,10 @@ enum FolderSearchTests {
 
     static func register(_ suite: TestSuite) {
         let items = [
-            item(1, "Desktop", "/Users/dunhou/Desktop"),
-            item(2, "Code", "/Users/dunhou/Code"),
-            item(3, "桌面", "/Users/dunhou/桌面"),
-            item(4, "Downloads", "/Users/dunhou/Downloads"),
+            item(1, "Desktop", "/Users/demo/Desktop"),
+            item(2, "Code", "/Users/demo/Code"),
+            item(3, "桌面", "/Users/demo/桌面"),
+            item(4, "Downloads", "/Users/demo/Downloads"),
         ]
 
         suite.test("empty query keeps the ranked order") {

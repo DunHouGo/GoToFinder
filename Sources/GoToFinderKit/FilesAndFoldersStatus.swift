@@ -19,12 +19,6 @@ public enum FilesAndFoldersStatus: Equatable, Sendable {
         return false
     }
 
-    /// 未授权/未知时给“打开设置”按钮；已授权时也保留入口，但不引导重复授权。
-    public var showsSettingsButton: Bool { !isGranted }
-
-    /// 只能证明“FDA 已给 / 未给”，不能证明“仅部分授权”；因此部分授权永远归入未授权。
-    public static let partialAccessUndetectable = true
-
     public static func detect(_ status: FDAStatus) -> FilesAndFoldersStatus {
         switch status {
         case .granted: return .granted

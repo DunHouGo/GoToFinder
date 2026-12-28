@@ -9,7 +9,7 @@ enum AppSearchRootsStoreTests {
                             "~ 即家目录")
             try expectEqual(AppSearchRootsStore.standardize("~/Apps", home: "/Users/t"), "/Users/t/Apps",
                             "~/Apps 展开为家目录下路径")
-            try expectEqual(AppSearchRootsStore.standardize("MacApps/Apps"), "/Volumes/MacApps/Apps",
+            try expectEqual(AppSearchRootsStore.standardize("MyDisk/Apps"), "/Volumes/MyDisk/Apps",
                             "裸卷名按 /Volumes/<卷> 理解")
             try expectEqual(AppSearchRootsStore.standardize("/Applications/"), "/Applications",
                             "去掉尾斜杠")
@@ -26,10 +26,10 @@ enum AppSearchRootsStoreTests {
         suite.test("add normalizes, folds volume aliases, and dedups") {
             let defaults = temporaryDefaults("gtf-approots-add")
             let store = AppSearchRootsStore(defaults: defaults)
-            store.add("/Volumes/MacApps/Apps/")
-            store.add("MacApps/Apps")
+            store.add("/Volumes/MyDisk/Apps/")
+            store.add("MyDisk/Apps")
             store.add("/Volumes/Other/Tools")
-            try expectEqual(store.userRoots, ["/Volumes/MacApps/Apps", "/Volumes/Other/Tools"],
+            try expectEqual(store.userRoots, ["/Volumes/MyDisk/Apps", "/Volumes/Other/Tools"],
                             "同一路径只保留一条（卷别名/尾斜杠归一后去重）")
         }
         suite.test("remove and reset only touch user roots") {
@@ -67,12 +67,12 @@ enum QuickApplicationCatalogRootsTests {
     static func register(_ suite: TestSuite) {
         suite.test("merged scan roots fold duplicates across system and user roots") {
             let roots = QuickApplicationCatalog.roots(userRoots: [
-                "/Applications", "MacApps/Apps", "/Volumes/Other/Tools",
+                "/Applications", "MyDisk/Apps", "/Volumes/Other/Tools",
             ])
             let paths = roots.map(\.path)
             try expectEqual(paths.filter { $0 == "/Applications" }.count, 1,
                             "用户重复添加系统目录时不得产生第二条扫描路径")
-            try expect(paths.contains("/Volumes/MacApps/Apps"), "卷别名要归一成挂载路径")
+            try expect(paths.contains("/Volumes/MyDisk/Apps"), "卷别名要归一成挂载路径")
             try expect(paths.contains("/Volumes/Other/Tools"), "外置盘目录必须进入扫描 roots")
             try expect(paths.contains("/System/Applications"), "系统目录保持内置")
         }

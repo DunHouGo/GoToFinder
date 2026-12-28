@@ -69,7 +69,7 @@ public enum ZeroFormCoverage {
                               target: String,
                               candidateNames: [String]? = nil,
                               caseSensitivity: PathCaseSensitivity = .volume) -> Decision {
-        // 裸卷名（如 `MacApps`）按 `/Volumes/MacApps` 理解；不要用 URL 相对路径补成当前目录。
+        // 裸卷名（如 `MyDisk`）按 `/Volumes/MyDisk` 理解；不要用 URL 相对路径补成当前目录。
         let targetKey = PathCanonical.canonical(target, caseSensitivity: caseSensitivity)
         // “/” 与 “/Volumes” 是容器根，不是可选择的侧边栏目录。
         // 大小写敏感卷上 canonical 会保留 "/Volumes" 原大小写，两种形式都要拦下。

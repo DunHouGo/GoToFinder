@@ -315,25 +315,5 @@ enum OverlayInteractionTests {
             try expectNil(OverlayKeyCommand.map(keyCode: 18, modifiers: [.control, .command]), "Ctrl+Cmd+1")
         }
 
-        suite.test("text target probe cache preserves yielded state inside throttle window") {
-            var gate = TextTargetProbeGate(interval: 0.25)
-            var probeCount = 0
-            let first = gate.shouldYield(at: 10.0) {
-                probeCount += 1
-                return true
-            }
-            let second = gate.shouldYield(at: 10.1) {
-                probeCount += 1
-                return false
-            }
-            let third = gate.shouldYield(at: 10.3) {
-                probeCount += 1
-                return false
-            }
-            try expect(first, "first probe returns true")
-            try expect(second, "within throttle window keeps cached true rather than eating keystroke")
-            try expect(!third, "after throttle window refreshes from probe")
-            try expectEqual(probeCount, 2, "probed twice across window")
-        }
     }
 }

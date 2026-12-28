@@ -69,8 +69,8 @@ public enum PathKey {
     }
 
     /// 卷根 / 挂载点 / 系统卷不是用户选择过的目录，不应出现在候选列表里。
-    /// 注意：只排除挂载点本身（如 `/Volumes/MacApps`），不排除外置卷里的普通文件夹
-    /// （如 `/Volumes/MacApps/App`），后者是用户真实访问过的目录。
+    /// 注意：只排除挂载点本身（如 `/Volumes/MyDisk`），不排除外置卷里的普通文件夹
+    /// （如 `/Volumes/MyDisk/App`），后者是用户真实访问过的目录。
     public static func isVolumeRoot(_ path: String, mountPoints: Set<String>) -> Bool {
         let p = standardized(path)
         if mountPoints.contains(normalize(p)) { return true }

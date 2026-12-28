@@ -428,32 +428,6 @@ public enum OverlayKeyboard {
     }
 }
 
-/// 探测"面板文本框是否拥有输入焦点"的节流门。
-/// 原始探针（AX 查询）耗时 ~10ms；以 250ms 节流后，窗口内直接返回缓存结果，
-/// 避免 key-down 路径因探针阻塞而吃掉不该吃的按键。
-/// 节流内不更新——返回上次已知值，确保连续按键行为一致。
-public struct TextTargetProbeGate: Sendable {
-    public let interval: CFAbsoluteTime
-
-    private var lastProbeAt: CFAbsoluteTime = -.greatestFiniteMagnitude
-    private var cachedResult: Bool = false
-
-    public init(interval: TimeInterval) {
-        self.interval = interval
-    }
-
-    /// 若距上次探针时间 < `interval`，直接返回缓存结果；否则执行探针并缓存新结果。
-    public mutating func shouldYield(at now: CFAbsoluteTime,
-                                     _ probe: () -> Bool) -> Bool {
-        if now - lastProbeAt < interval {
-            return cachedResult
-        }
-        cachedResult = probe()
-        lastProbeAt = now
-        return cachedResult
-    }
-}
-
 /// Return 的重复保护：同一个时间窗内只接受一次，避免一次长按跳两次。
 public struct ReturnPressGate: Sendable {
     public let window: TimeInterval

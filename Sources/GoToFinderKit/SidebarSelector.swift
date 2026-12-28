@@ -5,7 +5,7 @@ import AppKit
 /// 是否尝试侧边栏零表单。
 ///
 /// 只要面板没有自己的地址栏，任何目录都先试侧边栏——用户自己加进 Finder 侧边栏的
-/// 目录（例如 `boghma hub`、`M4D`、`询价`）不在标准位置表里，按旧的白名单会直接
+/// 目录不在标准位置表里，按旧的白名单会直接
 /// 漏到 ⌘⇧G 表单，这正是“侧边栏有的地址还走浮窗”的原因。
 public enum SidebarAttemptPolicy {
     public static func shouldTrySidebar(jumpShowsAddressBar: Bool) -> Bool {

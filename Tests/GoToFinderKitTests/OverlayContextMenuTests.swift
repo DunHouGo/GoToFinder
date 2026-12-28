@@ -4,7 +4,7 @@ import GoToFinderKit
 /// 右键菜单：可用项由“收藏状态 / 目录是否存在”推导；每一项都有对应存储动作。
 enum OverlayContextMenuTests {
     private static func item(favorite: Bool, missing: Bool = false) -> FolderSuggestion {
-        FolderSuggestion(id: 1, path: "/Users/dunhou/Desktop", displayName: "Desktop",
+        FolderSuggestion(id: 1, path: "/Users/demo/Desktop", displayName: "Desktop",
                          score: 0, visitCount: 1, lastVisited: nil,
                          isFavorite: favorite, isAppMemory: false, isMissing: missing)
     }

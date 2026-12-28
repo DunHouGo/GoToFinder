@@ -164,7 +164,7 @@ enum HIGContrastTests {
 enum OverlayMenuGroupingTests {
     private static func makeItem(favorite: Bool = false, missing: Bool = false,
                                  finderSidebar: Bool = false) -> FolderSuggestion {
-        FolderSuggestion(id: 1, path: "/Users/dunhou/Documents",
+        FolderSuggestion(id: 1, path: "/Users/demo/Documents",
                          displayName: "Documents", score: 1,
                          visitCount: 1, lastVisited: Date(timeIntervalSince1970: 0),
                          isFavorite: favorite, isAppMemory: false, isMissing: missing,

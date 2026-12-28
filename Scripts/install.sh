@@ -77,7 +77,7 @@ NOTE: 这是本机自签名的构建，只能在这台机器上直接打开：
      /Applications/GoToFinder.app 并勾选。
   2. 其它 Mac 没有这张自签名证书，首次打开需右键 → 打开，
      或执行 xattr -d com.apple.quarantine /Applications/GoToFinder.app
-     （详见 README「安装与分发」）。
+     （详见 README「安装」）。
 NOTICE
 
 echo "check: $DEST/Contents/MacOS/GoToFinder --check-permissions"

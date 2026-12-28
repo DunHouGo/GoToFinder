@@ -460,10 +460,6 @@ public final class OverlayModel: ObservableObject {
         OverlayStateMachine.state(isLoading: isLoading, itemCount: visibleItems.count, failure: failure)
     }
 
-    public func setLoading(_ loading: Bool) {
-        isLoading = loading
-    }
-
     /// 候选读取完成：结束 loading，并保证选中项仍然可见。
     public func setItems(_ newItems: [FolderSuggestion]) {
         if items != newItems { items = newItems }

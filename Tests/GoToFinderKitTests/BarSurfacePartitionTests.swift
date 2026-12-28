@@ -13,8 +13,8 @@ enum BarSurfacePartitionTests {
     static func register(_ suite: TestSuite) {
         suite.test("bar keeps only current, sidebar and favorites as fixed shortcuts") {
             let set = OverlayBarLayout.shortcutChips(
-                currentPath: "/Users/dunhou/Project",
-                favorites: [folder(1, "/Users/dunhou/Documents", "Documents")],
+                currentPath: "/Users/demo/Project",
+                favorites: [folder(1, "/Users/demo/Documents", "Documents")],
                 finderSidebar: [folder(2, "/Volumes/Work", "Work")],
                 query: "", limit: 8)
             try expectEqual(set.visible.map(\.kind),
@@ -25,7 +25,7 @@ enum BarSurfacePartitionTests {
         suite.test("idle panel only lists recents and this app so it does not repeat the bar") {
             let sections = BarExpansionSections.idlePanel(
                 recent: [folder(3, "/tmp", "tmp")],
-                app: [folder(4, "/Users/dunhou/Project/Notes", "Notes")])
+                app: [folder(4, "/Users/demo/Project/Notes", "Notes")])
             try expectEqual(sections.map(\.kind), [.recent, .app], "面板只列最近与此 App")
         }
 

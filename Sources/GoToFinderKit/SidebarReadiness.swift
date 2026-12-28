@@ -165,38 +165,9 @@ public final class SidebarLabelCacheStore: @unchecked Sendable {
     }
 }
 
-public struct SidebarCandidateOutcome: Equatable, Sendable {
-    public let hit: Bool
-    public let label: String?
-    public let path: String?
-    public let attempted: Int
-
-    public init(hit: Bool, label: String?, path: String?, attempted: Int) {
-        self.hit = hit
-        self.label = label
-        self.path = path
-        self.attempted = attempted
-    }
-}
-
 /// 同名多行时逐行试探：每行选中后回读 panelDir，命中即停，最多 3 行；
 /// 全失败才让调用方回退 ⌘⇧G 表单。
 public enum SidebarCandidateTrial {
     public static let maxRows = 3
 
-    public static func firstHit(
-        candidates: [PanelSidebarEntry],
-        target: String,
-        attempt: (PanelSidebarEntry) async -> String?
-    ) async -> SidebarCandidateOutcome {
-        for (index, candidate) in candidates.prefix(maxRows).enumerated() {
-            let directory = await attempt(candidate)
-            if let directory, PathCanonical.isSame(directory, target) {
-                return SidebarCandidateOutcome(hit: true, label: candidate.name,
-                                               path: directory, attempted: index + 1)
-            }
-        }
-        return SidebarCandidateOutcome(hit: false, label: nil, path: nil,
-                                       attempted: min(candidates.count, maxRows))
-    }
 }

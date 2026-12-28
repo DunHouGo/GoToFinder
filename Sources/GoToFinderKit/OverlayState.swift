@@ -30,12 +30,6 @@ public enum OverlayStateMachine {
         return itemCount == 0 ? .empty : .ready(count: itemCount)
     }
 
-    /// Retry 必须真正重跑：先回到 loading，结果回来后再推导 empty/ready。
-    public static func afterRetry(_ state: OverlayState) -> OverlayState {
-        if case .failure = state { return .loading }
-        return state
-    }
-
     public static func retryPath(for info: JumpFailureInfo) -> String? {
         info.isRetryable ? info.path : nil
     }

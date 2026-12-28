@@ -105,6 +105,7 @@ ReleaseBehaviorTests.register(suite("ReleaseBehavior"))
 ReleaseComponentTests.register(suite("ReleaseComponent"))
 ReviewRoundTwoTests.register(suite("ReviewRoundTwo"))
 ReviewRoundTwoComponentTests.register(suite("ReviewRoundTwoComponent"))
+RepoHygieneTests.register(suite("RepoHygiene"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

@@ -164,16 +164,6 @@ public enum QuickApplicationCatalog {
         }
     }
 
-    private static func applicationRoots() -> [URL] {
-        let manager = FileManager.default
-        return [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
-            URL(fileURLWithPath: "/System/Library/CoreServices/Applications", isDirectory: true),
-            manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true),
-        ]
-    }
-
     private static func displayName(at url: URL) -> String {
         let infoURL = url.appendingPathComponent("Contents/Info.plist")
         if let data = try? Data(contentsOf: infoURL),
@@ -403,14 +393,6 @@ public struct QuickSearchSession: Sendable {
     public var selected: QuickResult? {
         guard let selectedIndex, results.indices.contains(selectedIndex) else { return nil }
         return results[selectedIndex]
-    }
-
-    public mutating func setBase(_ newBase: [QuickResult], exclusions: ExclusionRules = ExclusionRules()) {
-        base = newBase
-        scanned = []
-        pendingScanCount = 0
-        isIndexing = false
-        recompute(exclusions: exclusions)
     }
 
     public mutating func update(query newQuery: String, exclusions: ExclusionRules) {

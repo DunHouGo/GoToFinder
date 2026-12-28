@@ -214,32 +214,6 @@ public struct OverlayKeycapLayout: Equatable, Sendable {
     }
 }
 
-public enum OverlayShortcutKeycaps {
-    public static let keySpacing: CGFloat = 3
-    public static let gapToLabel: CGFloat = 8
-    public static let fontSize: CGFloat = 11
-    public static let keyHeight: CGFloat = 16
-    public static let keyWidth: CGFloat = 16
-    public static let horizontalPadding: CGFloat = 4
-    public static let cornerRadius: CGFloat = 4
-    private static let modifierSymbols: Set<Character> = ["⌘", "⇧", "⌥", "⌃"]
-
-    public static func layout(for shortcut: String,
-                              availableWidth: CGFloat = .infinity) -> OverlayKeycapLayout {
-        let symbols = shortcut.map(String.init)
-        let keys = symbols.map { symbol -> OverlayKeycap in
-            let isModifier = symbol.count == 1 && modifierSymbols.contains(symbol.first!)
-            return OverlayKeycap(symbol: symbol,
-                                 width: keyWidth + (isModifier ? 0 : 0))
-        }
-        let width = keys.map(\.width).reduce(0, +)
-            + keySpacing * CGFloat(max(keys.count - 1, 0))
-        return OverlayKeycapLayout(keys: keys, keySpacing: keySpacing,
-                                   gapToLabel: gapToLabel, fontSize: fontSize,
-                                   totalWidth: width, fits: width <= availableWidth)
-    }
-}
-
 /// 横栏内部布局的纯逻辑：chip 顺序/去重/过滤、菜单项、快捷键提示显隐。
 /// 分组顺序固定：CURRENT → FINDER SIDEBAR → FAVORITES → RECENT → THIS APP。
 public enum OverlayBarLayout {
@@ -263,11 +237,6 @@ public enum OverlayBarLayout {
     /// THIS APP 分组：有面板取面板 App，无面板取前台 App。
     public static func thisAppName(panelApp: String?, frontmostApp: String?) -> String? {
         panelApp ?? frontmostApp
-    }
-
-    /// 没有当前目录时不提供 Pin / Copy；`Set as default` 只在有面板且尚未设为默认时出现。
-    public static func menuActions(context: OverlayBarMenuContext) -> [OverlayBarMenuAction] {
-        menuGroups(context: context).flatMap { $0 }
     }
 
     /// 分组顺序：对象操作 → 路径工具 → 窗口命令（设置、关闭），组间插入分隔线。

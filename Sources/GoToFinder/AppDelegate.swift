@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.showBarProbe(expanded: false)
                 // 让菜单具备面板上下文：分组菜单才会出现“整理 / 路径工具”。
-                self?.coordinator?.overlay.model.currentFolderPath = "/Users/dunhou"
+                self?.coordinator?.overlay.model.currentFolderPath = NSHomeDirectory()
                 self?.coordinator?.overlay.model.globalAppName = "Finder"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                     self?.coordinator?.overlay.showBarMenu()
@@ -358,15 +358,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                               frame: panelFrame, identifier: "probe", title: "Save")
         let now = Date()
         let items = [
-            FolderSuggestion(id: 1, path: "/Users/dunhou/Documents", displayName: "Documents",
+            FolderSuggestion(id: 1, path: "/Users/demo/Documents", displayName: "Documents",
                              score: 3, visitCount: 18, lastVisited: now,
                              isFavorite: true, isAppMemory: false, isMissing: false,
                              isFinderSidebar: false),
-            FolderSuggestion(id: 2, path: "/Users/dunhou/Downloads", displayName: "Downloads",
+            FolderSuggestion(id: 2, path: "/Users/demo/Downloads", displayName: "Downloads",
                              score: 2, visitCount: 9, lastVisited: now.addingTimeInterval(-3600),
                              isFavorite: true, isAppMemory: false, isMissing: false,
                              isFinderSidebar: false),
-            FolderSuggestion(id: 3, path: "/Users/dunhou/dev/GoToFinder", displayName: "GoToFinder",
+            FolderSuggestion(id: 3, path: "/Users/demo/dev/GoToFinder", displayName: "GoToFinder",
                              score: 1, visitCount: 5, lastVisited: now.addingTimeInterval(-86400),
                              isFavorite: false, isAppMemory: true, isMissing: false,
                              isFinderSidebar: false),

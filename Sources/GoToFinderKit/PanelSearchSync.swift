@@ -47,9 +47,4 @@ public struct PanelSearchSyncState: Sendable {
         lastWritten = value
     }
 
-    /// 浮层关闭：无论上一次写的是什么，都补一次空串，面板不能留在过滤状态。
-    public mutating func planForHide() -> String { "" }
-
-    /// 浮层重新出现：防御性清空，避免上一个会话的搜索词残留。
-    public mutating func planForShow() -> String { "" }
 }

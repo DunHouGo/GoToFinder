@@ -30,13 +30,13 @@ enum ZeroFormCoverageTests {
 
         suite.test("case differences compare by normalized path and case-insensitive name") {
             let pathDecision = ZeroFormCoverage.decide(
-                entries: [PanelSidebarEntry(name: "Desktop", path: "/Users/dunhou/Desktop")],
-                target: "/users/dunhou/desktop")
+                entries: [PanelSidebarEntry(name: "Desktop", path: "/Users/demo/Desktop")],
+                target: "/users/demo/desktop")
             try expectEqual(pathDecision, .zeroForm(reason: .pathMatch),
                             "路径大小写不同仍是同一个目录")
             let nameDecision = ZeroFormCoverage.decide(
                 entries: [PanelSidebarEntry(name: "Desktop", path: nil)],
-                target: "/Users/dunhou/Desktop", candidateNames: ["desktop"])
+                target: "/Users/demo/Desktop", candidateNames: ["desktop"])
             try expectEqual(nameDecision, .zeroForm(reason: .uniqueNameUnverified),
                             "名称大小写不敏感，唯一匹配可以先试侧边栏再复核")
         }
@@ -84,16 +84,16 @@ enum ZeroFormCoverageTests {
 
         suite.test("volume aliases compare as the same folder") {
             try expectEqual(ZeroFormCoverage.decide(
-                entries: [PanelSidebarEntry(name: "MiniDCC", path: "/Volumes/MacApps/dev/MiniDCC")],
-                target: "MacApps/dev/MiniDCC"),
+                entries: [PanelSidebarEntry(name: "Project", path: "/Volumes/MyDisk/dev/Project")],
+                target: "MyDisk/dev/Project"),
                             .zeroForm(reason: .pathMatch),
-                            "裸卷名 MacApps 等价于 /Volumes/MacApps")
+                            "裸卷名 MyDisk 等价于 /Volumes/MyDisk")
         }
 
         suite.test("localized row label with a known path matches by path not by text") {
             try expectEqual(ZeroFormCoverage.decide(
-                entries: [PanelSidebarEntry(name: "下载", path: "/Users/dunhou/Downloads")],
-                target: "/Users/dunhou/Downloads", candidateNames: ["下载"]),
+                entries: [PanelSidebarEntry(name: "下载", path: "/Users/demo/Downloads")],
+                target: "/Users/demo/Downloads", candidateNames: ["下载"]),
                             .zeroForm(reason: .pathMatch))
         }
 

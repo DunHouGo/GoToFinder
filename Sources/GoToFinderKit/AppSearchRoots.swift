@@ -52,7 +52,7 @@ public final class AppSearchRootsStore {
             value = trimmedHome + String(value.dropFirst())
         }
         if !value.hasPrefix("/") {
-            // 无前导斜杠：裸卷名（`MacApps/Apps`）按挂载点理解；
+            // 无前导斜杠：裸卷名（`MyDisk/Apps`）按挂载点理解；
             // 用户从列表里复制出来的 `Volumes/…` 同样是卷路径，补斜杠即可。
             value = value.hasPrefix("Volumes/") ? "/" + value : "/Volumes/" + value
         }

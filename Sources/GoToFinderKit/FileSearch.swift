@@ -39,30 +39,6 @@ public enum BarResultRow: Equatable, Sendable {
     }
 }
 
-public struct BarResultGroup: Equatable, Sendable {
-    public let kind: SearchResultKind
-    public let rows: [BarResultRow]
-
-    public init(kind: SearchResultKind, rows: [BarResultRow]) {
-        self.kind = kind
-        self.rows = rows
-    }
-}
-
-public enum BarResultGrouping {
-    /// 文件夹在前、文件在后；数量为 0 的组直接省略（不占位）。
-    public static func groups(folders: [FolderSuggestion], files: [SearchResultItem]) -> [BarResultGroup] {
-        var groups: [BarResultGroup] = []
-        if !folders.isEmpty {
-            groups.append(BarResultGroup(kind: .folder, rows: folders.map(BarResultRow.folder)))
-        }
-        if !files.isEmpty {
-            groups.append(BarResultGroup(kind: .file, rows: files.map(BarResultRow.file)))
-        }
-        return groups
-    }
-}
-
 /// 文件搜索范围只有“当前目录一层”，沿用同一套后缀排除规则；不做全盘索引。
 public enum FileSearch {
     public static func list(directory: String, query: String,

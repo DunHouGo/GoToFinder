@@ -74,14 +74,6 @@ if arguments.contains("--probe-hotkeys") {
     MainActor.assumeIsolated {
         OverlayInputProbe.run(auto: auto, seconds: seconds, triggerBundleID: trigger)
     }
-} else if arguments.contains("--probe-sheet-hide") {
-    let seconds = Double(argumentValue(for: "--seconds", in: arguments) ?? "") ?? 40
-    let target = argumentValue(for: "--target", in: arguments)
-        ?? FileManager.default.homeDirectoryForCurrentUser.path + "/Desktop"
-    let trigger = argumentValue(for: "--trigger-app", in: arguments) ?? "com.apple.TextEdit"
-    MainActor.assumeIsolated {
-        SheetHideProbe.run(target: target, seconds: seconds, triggerBundleID: trigger)
-    }
 } else if arguments.contains("--probe-key-tap") {
     MainActor.assumeIsolated { OverlayProbe.runKeyTapProbe() }
 } else if arguments.contains("--bench-panels") {
@@ -91,18 +83,6 @@ if arguments.contains("--probe-hotkeys") {
     let iterations = Int(argumentValue(for: "--iterations", in: arguments) ?? "") ?? 10
     Task { @MainActor in
         let code = await PanelBenchmark.run(bundleID: bundle, iterations: iterations)
-        exit(code)
-    }
-    application.run()
-} else if arguments.contains("--probe-panel-writes") {
-    guard let target = argumentValue(for: "--probe-panel-writes", in: arguments), target.hasPrefix("/") else {
-        print("usage: GoToFinder --probe-panel-writes /绝对/目录")
-        exit(2)
-    }
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    Task { @MainActor in
-        let code = await PanelWriteProbe.run(target: target)
         exit(code)
     }
     application.run()
@@ -242,26 +222,6 @@ if arguments.contains("--probe-hotkeys") {
                                                      width: parts[2], height: parts[3]),
                                       level: Int(parts[4]), seconds: parts[5],
                                       above: above, activate: activate)
-    }
-} else if arguments.contains("--probe-occlusion") {
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    Task { @MainActor in
-        let code = await OcclusionProbe.run()
-        exit(code)
-    }
-    application.run()
-} else if arguments.contains("--cover-window") {
-    let raw = argumentValue(for: "--cover-window", in: arguments) ?? ""
-    let parts = raw.split(separator: ",").compactMap { Double($0) }
-    guard parts.count == 4 else {
-        print("usage: GoToFinder --cover-window x,y,w,h")
-        exit(2)
-    }
-    MainActor.assumeIsolated {
-        OcclusionProbe.coverWindow(frame: CGRect(x: parts[0], y: parts[1],
-                                                 width: parts[2], height: parts[3]),
-                                   seconds: 6)
     }
 } else if arguments.contains("--probe-panel-sidebar") {
     let application = NSApplication.shared

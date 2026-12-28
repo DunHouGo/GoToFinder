@@ -4,19 +4,6 @@ import GoToFinderKit
 /// 二次弹出的分组：文件夹优先、文件来自当前目录一层、空组不占位。
 enum FileSearchTests {
     static func register(_ suite: TestSuite) {
-        suite.test("empty groups are dropped and folders come first") {
-            let folder = FolderSuggestion(id: 1, path: "/tmp/Docs", displayName: "Docs",
-                                          score: 1, visitCount: 1, lastVisited: nil,
-                                          isFavorite: true, isAppMemory: false, isMissing: false)
-            let file = SearchResultItem(name: "a.txt", path: "/tmp/a.txt", kind: .file, frecency: 0)
-            let groups = BarResultGrouping.groups(folders: [folder], files: [file])
-            try expectEqual(groups.count, 2)
-            try expectEqual(groups[0].kind, .folder)
-            try expectEqual(groups[1].kind, .file)
-            let onlyFiles = BarResultGrouping.groups(folders: [], files: [file])
-            try expectEqual(onlyFiles.count, 1, "数量为 0 的组不占位")
-        }
-
         suite.test("one-level scan respects query and exclusions") {
             let root = NSTemporaryDirectory() + "gotofinder-filesearch-\(UUID().uuidString)"
             let fm = FileManager.default

@@ -417,7 +417,7 @@ enum DialogJumperTests {
             let result = await makeJumper(ax, poster,
                                           panelDirectory: { _ in nil },
                                           panelDirectoryLabel: { _ in "A" })
-                .jump(to: "/Users/dunhou/gtf-verify/B", panel: savePanel)
+                .jump(to: "/Users/demo/gtf-verify/B", panel: savePanel)
             guard case .failure(.jumpNotConfirmed(let detail)) = result else {
                 throw failure("expected failure on label mismatch, got \(result)")
             }

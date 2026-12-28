@@ -43,13 +43,6 @@ public enum PathVolumeCaseSensitivity {
         return sensitive
     }
 
-    /// 测试用：清掉缓存，避免注入/挂载变化后读到旧值。
-    public static func resetCache() {
-        lock.lock()
-        cache.removeAll()
-        lock.unlock()
-    }
-
     /// 路径可能已经被删除（例如数据库里的历史目录），探测必须回退到最近的已存在祖先。
     public static func nearestExistingAncestor(of path: String) -> String {
         var candidate = path.isEmpty ? "/" : path

@@ -7,9 +7,9 @@ enum SearchResultKindTests {
 
     static func register(_ suite: TestSuite) {
         suite.test("directories classify as folders and files by extension") {
-            try expectEqual(SearchResultKind.classify(path: "/Users/dunhou/Desktop", isDirectory: true),
+            try expectEqual(SearchResultKind.classify(path: "/Users/demo/Desktop", isDirectory: true),
                             .folder)
-            try expectEqual(SearchResultKind.classify(path: "/Users/dunhou/a.txt", isDirectory: false),
+            try expectEqual(SearchResultKind.classify(path: "/Users/demo/a.txt", isDirectory: false),
                             .file)
         }
 

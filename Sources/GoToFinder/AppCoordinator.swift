@@ -478,10 +478,6 @@ final class AppCoordinator {
         }
     }
 
-    func restartMonitor() {
-        monitor.restart()
-    }
-
     func observeOwnProcess() {
         // PanelMonitor 只监听 .regular App；测试面板属于本进程（accessory），手动挂上。
         monitor.observe(pid: getpid())
@@ -931,13 +927,6 @@ final class AppCoordinator {
                 Diagnostics.shared.error("auto jump undo failed: \(error.diagnostics)")
             }
         }
-    }
-
-    func testJump() {
-        guard let panel = tracker.current else { return }
-        guard let first = (try? store.suggestions(for: panel.bundleID,
-                                                   exclusions: ExclusionStore().rules))?.first else { return }
-        jump(first)
     }
 
     /// 当前文件面板；快速搜索用它决定“跳转到面板”还是“用 Finder 打开”。

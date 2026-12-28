@@ -120,8 +120,4 @@ public final class ExclusionStore {
         ExclusionRules(folderEntries: folders, extensionEntries: extensions)
     }
 
-    public func resetToDefaults() {
-        defaults.removeObject(forKey: Self.foldersKey)
-        defaults.removeObject(forKey: Self.extensionsKey)
-    }
 }

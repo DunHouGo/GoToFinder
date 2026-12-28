@@ -51,16 +51,13 @@ enum ExclusionTests {
             try expectGreaterThanOrEqual(ExclusionRules.defaultExtensionEntries.count, 3, "后缀默认项")
         }
 
-        suite.test("store round-trips and resets to defaults") {
+        suite.test("store round-trips") {
             let defaults = temporaryDefaults("ExclusionTests")
             let store = ExclusionStore(defaults: defaults)
             store.folders = ["/private/tmp/x", "build"]
             store.extensions = [".BIN"]
             try expectEqual(store.rules.folderEntries, ["/private/tmp/x", "build"], "目录项持久化")
             try expectEqual(store.rules.extensionEntries, [".bin"], "后缀统一小写")
-            store.resetToDefaults()
-            try expectEqual(store.rules.folderEntries, ExclusionRules.defaultFolderEntries, "恢复默认目录")
-            try expectEqual(store.rules.extensionEntries, ExclusionRules.defaultExtensionEntries, "恢复默认后缀")
         }
 
         suite.test("suggestions skip user-excluded folders") {

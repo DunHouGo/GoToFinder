@@ -12,7 +12,7 @@ enum SidebarReadinessTests {
                     polls += 1
                     // 第 1、2 次还没建好，第 3 次出现行。
                     if polls < 3 { return .notReady }
-                    return .rows([PanelSidebarEntry(name: "dunhou", path: "/Users/dunhou")])
+                    return .rows([PanelSidebarEntry(name: "demo", path: "/Users/demo")])
                 },
                 sleep: { ms in clock += ms },
                 nowMs: { clock })
@@ -48,11 +48,11 @@ enum SidebarReadinessTests {
 
         suite.test("learned label maps to a verified directory") {
             var cache = SidebarLabelCache()
-            cache.learn(app: "com.apple.TextEdit", label: "dunhou",
-                        path: "/Users/dunhou", nowMs: 1000)
-            try expectEqual(cache.lookup(app: "com.apple.TextEdit", label: "DUNHOU",
+            cache.learn(app: "com.apple.TextEdit", label: "demo",
+                        path: "/Users/demo", nowMs: 1000)
+            try expectEqual(cache.lookup(app: "com.apple.TextEdit", label: "DEMO",
                                          nowMs: 1000 + 60_000, pathExists: { _ in true }),
-                            "/Users/dunhou", "label 大小写不敏感")
+                            "/Users/demo", "label 大小写不敏感")
             try expectEqual(cache.lookup(app: "com.apple.TextEdit", label: "other",
                                          nowMs: 1000, pathExists: { _ in true }), nil,
                             "不同 label 不命中")
@@ -60,54 +60,25 @@ enum SidebarReadinessTests {
 
         suite.test("learned cache expires after 30 minutes and validates existence") {
             var cache = SidebarLabelCache()
-            cache.learn(app: "app", label: "dunhou", path: "/Users/dunhou", nowMs: 0)
-            try expectEqual(cache.lookup(app: "app", label: "dunhou",
+            cache.learn(app: "app", label: "demo", path: "/Users/demo", nowMs: 0)
+            try expectEqual(cache.lookup(app: "app", label: "demo",
                                          nowMs: SidebarLabelCache.ttlMs, pathExists: { _ in true }),
-                            "/Users/dunhou", "刚好到期仍可用")
-            try expectEqual(cache.lookup(app: "app", label: "dunhou",
+                            "/Users/demo", "刚好到期仍可用")
+            try expectEqual(cache.lookup(app: "app", label: "demo",
                                          nowMs: SidebarLabelCache.ttlMs + 1, pathExists: { _ in true }),
                             nil, "超过 30 分钟必须失效")
-            try expectEqual(cache.lookup(app: "app", label: "dunhou",
+            try expectEqual(cache.lookup(app: "app", label: "demo",
                                          nowMs: 10, pathExists: { _ in false }), nil,
                             "目录不存在时不采用旧映射")
         }
 
         suite.test("cache is scoped per panel app") {
             var cache = SidebarLabelCache()
-            cache.learn(app: "a", label: "dunhou", path: "/Users/dunhou", nowMs: 0)
-            try expectEqual(cache.lookup(app: "b", label: "dunhou",
+            cache.learn(app: "a", label: "demo", path: "/Users/demo", nowMs: 0)
+            try expectEqual(cache.lookup(app: "b", label: "demo",
                                          nowMs: 10, pathExists: { _ in true }), nil,
                             "别的 App 的同名行不能复用")
         }
 
-        suite.test("multi-candidate trial stops at the first row that reaches the target") {
-            let candidates = [
-                PanelSidebarEntry(name: "dunhou", path: "/Users/dunhou/old"),
-                PanelSidebarEntry(name: "dunhou", path: "/Users/dunhou"),
-                PanelSidebarEntry(name: "dunhou", path: "/Users/dunhou/tmp"),
-            ]
-            var attempts = 0
-            let outcome = await SidebarCandidateTrial.firstHit(
-                candidates: candidates, target: "/Users/dunhou",
-                attempt: { entry in
-                    attempts += 1
-                    return entry.path
-                })
-            try expectEqual(outcome.hit, true)
-            try expectEqual(outcome.attempted, 2, "第一行未命中，第二行命中即停")
-            try expectEqual(attempts, 2)
-            try expectEqual(outcome.label, "dunhou")
-        }
-
-        suite.test("multi-candidate trial caps at three rows") {
-            let candidates = (0..<5).map {
-                PanelSidebarEntry(name: "dunhou\($0)", path: "/tmp/other/\($0)")
-            }
-            let outcome = await SidebarCandidateTrial.firstHit(
-                candidates: candidates, target: "/Users/dunhou",
-                attempt: { _ in nil })
-            try expectEqual(outcome.hit, false)
-            try expectEqual(outcome.attempted, 3, "最多试 3 行")
-        }
     }
 }

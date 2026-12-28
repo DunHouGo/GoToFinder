@@ -13,11 +13,11 @@ enum OverlayBarLayoutTests {
     static func register(_ suite: TestSuite) {
         suite.test("chips start with the panel current folder, then sidebar, favorites, recent, app") {
             let chips = OverlayBarLayout.chips(
-                currentPath: "/Users/dunhou/Project",
-                favorites: [item(1, "/Users/dunhou/Documents", "Documents", favorite: true)],
+                currentPath: "/Users/demo/Project",
+                favorites: [item(1, "/Users/demo/Documents", "Documents", favorite: true)],
                 finderSidebar: [item(2, "/Volumes/Work", "Work", finderSidebar: true)],
                 recent: [item(3, "/tmp", "tmp")],
-                app: [item(4, "/Users/dunhou/Project/Notes", "Notes")])
+                app: [item(4, "/Users/demo/Project/Notes", "Notes")])
             try expectEqual(chips.map(\.kind),
                             [.current, .finderSidebar, .favorite, .recent, .app], "chip 顺序")
             try expectEqual(chips.first?.isCurrent, true, "第一个 chip 是当前目录")
@@ -47,7 +47,7 @@ enum OverlayBarLayoutTests {
             let recent = (6...8).map { item(Int64($0), "/recent/\($0)", "recent\($0)") }
             let app = [item(9, "/app/Notes", "Notes")]
             let set = OverlayBarLayout.chipSet(
-                currentPath: "/Users/dunhou/Project",
+                currentPath: "/Users/demo/Project",
                 favorites: favorites, finderSidebar: sidebar, recent: recent, app: app,
                 limit: 5)
             try expectEqual(set.visible.map(\.kind),
@@ -61,7 +61,7 @@ enum OverlayBarLayoutTests {
 
         suite.test("chip set does not show a dangling overflow marker when everything fits") {
             let set = OverlayBarLayout.chipSet(
-                currentPath: "/Users/dunhou/Project",
+                currentPath: "/Users/demo/Project",
                 favorites: [item(1, "/fav", "fav", favorite: true)],
                 finderSidebar: [], recent: [], app: [], limit: 8)
             try expectEqual(set.overflowCount, 0, "没有溢出")
@@ -118,87 +118,25 @@ enum OverlayBarLayoutTests {
             }
         }
 
-        suite.test("shortcut keycaps lay out one rounded key per symbol with 2–4pt gaps") {
-            let single = OverlayShortcutKeycaps.layout(for: "G")
-            try expectEqual(single.keys.map(\.symbol), ["G"], "单键")
-            try expectEqual(single.keys.count, 1, "单键数量")
-            try expectEqual(single.totalWidth, single.keys[0].width, "单键总宽")
-            try expectEqual(single.keySpacing, 3, "键间距 3pt（2–4 范围内）")
-            try expectGreaterThanOrEqual(single.gapToLabel, 8, "文字与 keycap ≥ 8pt")
-            try expectGreaterThanOrEqual(single.fontSize, 11, "字号 ≥ 11pt")
-
-            let double = OverlayShortcutKeycaps.layout(for: "⌘G")
-            try expectEqual(double.keys.map(\.symbol), ["⌘", "G"], "双键")
-            try expectEqual(double.totalWidth,
-                            double.keys[0].width + double.keys[1].width + double.keySpacing, "双键总宽")
-            try expectEqual(double.fits, true, "默认可用宽度足够")
-
-            let triple = OverlayShortcutKeycaps.layout(for: "⌘⇧G")
-            try expectEqual(triple.keys.map(\.symbol), ["⌘", "⇧", "G"], "三键")
-            try expectEqual(triple.totalWidth,
-                            triple.keys.map(\.width).reduce(0, +) + triple.keySpacing * 2, "三键总宽")
-        }
-
-        suite.test("shortcut keycaps never compress spacing to zero when width is tight") {
-            let layout = OverlayShortcutKeycaps.layout(for: "⌘⇧G", availableWidth: 20)
-            try expectGreaterThanOrEqual(layout.keySpacing, 2, "宽度不足也不能压到 0")
-            try expectEqual(layout.fits, false, "标记放不下，交给外层换行/截断")
-            try expectGreaterThanOrEqual(layout.totalWidth, layout.keys.map(\.width).reduce(0, +), "总宽不缩")
-        }
-
         suite.test("chips deduplicate the current path and repeated paths") {
             let chips = OverlayBarLayout.chips(
-                currentPath: "/Users/dunhou/Documents",
-                favorites: [item(1, "/Users/dunhou/Documents", "Documents", favorite: true),
-                            item(2, "/Users/dunhou/Desktop", "Desktop", favorite: true)],
-                finderSidebar: [item(3, "/Users/dunhou/Desktop", "Desktop", finderSidebar: true)],
-                recent: [item(4, "/Users/dunhou/Desktop", "desktop")])
+                currentPath: "/Users/demo/Documents",
+                favorites: [item(1, "/Users/demo/Documents", "Documents", favorite: true),
+                            item(2, "/Users/demo/Desktop", "Desktop", favorite: true)],
+                finderSidebar: [item(3, "/Users/demo/Desktop", "Desktop", finderSidebar: true)],
+                recent: [item(4, "/Users/demo/Desktop", "desktop")])
             try expectEqual(chips.map(\.path),
-                            ["/Users/dunhou/Documents", "/Users/dunhou/Desktop"], "同路径只保留第一次出现")
+                            ["/Users/demo/Documents", "/Users/demo/Desktop"], "同路径只保留第一次出现")
             try expectEqual(chips.map(\.kind), [.current, .finderSidebar], "去重保留优先级更高的 FINDER SIDEBAR")
         }
 
         suite.test("query filters chips but keeps the current folder first") {
-            let favorites = [item(1, "/Users/dunhou/Docs/Alpha", "Alpha", favorite: true),
-                             item(2, "/Users/dunhou/Docs/Beta", "Beta", favorite: true)]
-            let chips = OverlayBarLayout.chips(currentPath: "/Users/dunhou/Project",
+            let favorites = [item(1, "/Users/demo/Docs/Alpha", "Alpha", favorite: true),
+                             item(2, "/Users/demo/Docs/Beta", "Beta", favorite: true)]
+            let chips = OverlayBarLayout.chips(currentPath: "/Users/demo/Project",
                                                favorites: favorites, finderSidebar: [], recent: [],
                                                query: "beta")
             try expectEqual(chips.map(\.title), ["Project", "Beta"], "当前目录常驻 + 匹配项")
-        }
-
-        suite.test("bar menu depends on panel, favorite and default context") {
-            let panel = OverlayBarMenuContext(hasCurrentPath: true, hasPanel: true,
-                                              appName: "Preview", isFavorite: false,
-                                              isDefaultForApp: false)
-            try expectEqual(OverlayBarLayout.menuActions(context: panel),
-                            [.pinCurrentFolder, .setCurrentAsDefault,
-                             .copyPath, .settings, .closeOverlay], "有面板 / 非收藏 / 非默认")
-
-            var favorited = panel
-            favorited.isFavorite = true
-            try expectEqual(OverlayBarLayout.menuActions(context: favorited),
-                            [.unpinCurrentFolder, .setCurrentAsDefault,
-                             .copyPath, .settings, .closeOverlay], "已是收藏 → Unpin")
-
-            var alreadyDefault = favorited
-            alreadyDefault.isDefaultForApp = true
-            try expectEqual(OverlayBarLayout.menuActions(context: alreadyDefault),
-                            [.unpinCurrentFolder, .copyPath, .settings, .closeOverlay],
-                            "已是默认 → 不再重复设置")
-
-            let global = OverlayBarMenuContext(hasCurrentPath: true, hasPanel: false,
-                                               appName: nil, isFavorite: false,
-                                               isDefaultForApp: false)
-            try expectEqual(OverlayBarLayout.menuActions(context: global),
-                            [.pinCurrentFolder, .copyPath, .settings, .closeOverlay],
-                            "无面板不提供 App 默认目录")
-
-            let noCurrent = OverlayBarMenuContext(hasCurrentPath: false, hasPanel: true,
-                                                  appName: "Preview", isFavorite: false,
-                                                  isDefaultForApp: false)
-            try expectEqual(OverlayBarLayout.menuActions(context: noCurrent),
-                            [.settings, .closeOverlay], "没有当前目录时不提供 pin/copy")
         }
 
         suite.test("bar menu titles distinguish Pin from Set as default") {

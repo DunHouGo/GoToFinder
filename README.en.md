@@ -1,0 +1,34 @@
+# GoToFinder
+
+Jump macOS Open and Save dialogs straight to the folder you want, plus a quick launcher for apps and folders.
+
+[中文](README.md)
+
+![Jump bar below a file dialog (illustration)](docs/images/overlay-bar.png)
+
+## Features
+
+- **Jump bar** beside file dialogs: current folder, favorites, recent folders and the Finder sidebar. Click to jump, or type to search (pinyin works).
+- **Auto jump** to the folder you last used in Finder.
+- **Quick search** (`⌥Space`): launch apps or open folders, pin apps (`⌘P`), switch modes with `⌘1` / `⌘2`, and add app folders on external drives.
+
+![Quick search](docs/images/quick-search.png)
+
+## Install
+
+macOS 14 or later, Apple silicon or Intel. There is no notarized release yet, so build from source:
+
+```bash
+./Scripts/build_app.sh --adhoc
+./Scripts/install.sh --launch
+```
+
+Grant Accessibility and Input Monitoring when asked. Ad-hoc builds need the permissions again after each rebuild; set `GOTOFINDER_SIGN_IDENTITY` to sign with your own certificate.
+
+## Privacy
+
+No network access. History and settings stay on your Mac. Log files contain folder paths.
+
+## License
+
+[Apache-2.0](LICENSE)

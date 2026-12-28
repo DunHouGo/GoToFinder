@@ -45,15 +45,7 @@ public enum BarOverlayVisualStyle {
     public static let barItemSpacing: CGFloat = 10
     public static let appBadgeSize: CGFloat = 28
     public static let appBadgeCornerRadius: CGFloat = 7
-    public static let searchMinWidth: CGFloat = 160
-    public static let searchMaxWidth: CGFloat = 230
 
-    /// 深色底（近似黑）上再叠一层白色，最终得到参考图的深灰卡片。
-    public static let panelFillWhite: Double = 0.13
-    public static let panelFillOpacity: Double = 0.98
-    public static let panelBorderOpacity: Double = 0.14
-    public static let barFillWhite: Double = 0.06
-    public static let barFillOpacity: Double = 0.98
     /// 当前项在参考图里有一层很轻的底，其余 chip 默认完全透明。
     public static let currentChipFillOpacity: Double = 0.07
     public static let surfaceBorderOpacity: Double = 0.14

@@ -29,7 +29,7 @@ public enum PathCanonical {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
         var path = (trimmed as NSString).expandingTildeInPath
-        // 裸卷名（如 `MacApps`）等价于 `/Volumes/MacApps`。
+        // 裸卷名（如 `MyDisk`）等价于 `/Volumes/MyDisk`。
         if !path.hasPrefix("/") { path = "/Volumes/" + path }
         var result = resolvingSymlinksPreservingCase((path as NSString).standardizingPath)
         if result.count > 1 && result.hasSuffix("/") { result.removeLast() }

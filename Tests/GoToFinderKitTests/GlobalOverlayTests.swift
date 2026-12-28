@@ -4,7 +4,7 @@ import GoToFinderKit
 /// 无面板全局浮层：热键预设、会话互斥、动作语义、齿轮命中、内容合并、热键状态。
 enum GlobalOverlayTests {
     private static func item(id: Int64 = 1, favorite: Bool = false, missing: Bool = false) -> FolderSuggestion {
-        FolderSuggestion(id: id, path: "/Users/dunhou/Desktop", displayName: "Desktop",
+        FolderSuggestion(id: id, path: "/Users/demo/Desktop", displayName: "Desktop",
                          score: 0, visitCount: 1, lastVisited: nil,
                          isFavorite: favorite, isAppMemory: false, isMissing: missing)
     }
@@ -37,9 +37,7 @@ enum GlobalOverlayTests {
             try expect(state.end(.global), "热键再按一次关闭无面板浮层")
         }
 
-        suite.test("global mode activates in Finder and says so in the footer") {
-            try expectEqual(OverlaySessionMode.panel.activationTarget, .panel, "有面板时跳转面板")
-            try expectEqual(OverlaySessionMode.global.activationTarget, .finder, "无面板时用 Finder 打开")
+        suite.test("global footer says folders open in Finder") {
             let hint = OverlayHint.footer(mode: .global, clickMode: .singleJump)
             try expect(hint.contains("Finder"), "无面板提示必须写明在 Finder 打开")
             try expect(hint.contains("Esc"), "关闭方式写进提示")
@@ -135,12 +133,10 @@ enum GlobalOverlayTests {
             try expect(items.allSatisfy { $0.id < 0 }, "全局项使用负数临时 id，避免与数据库 id 冲突")
         }
 
-        suite.test("hotkey status reports the real register code and suggests an alternative") {
+        suite.test("hotkey status reports the real register code") {
             let failed = HotKeyRegistrationStatus(handlerStatus: 0, registerStatus: -9878)
             try expect(!failed.isRegistered, "非零 register 视为失败")
             try expect(failed.summary.contains("register=-9878"), "设置页可以看到真实 register 码")
-            try expectEqual(GlobalOverlayHotkeyAdvice.suggestion(for: .optionG), .controlG,
-                            "被占用时给出替代快捷键")
         }
 
         suite.test("retry copy dismiss and clear-query hits win over input and rows") {

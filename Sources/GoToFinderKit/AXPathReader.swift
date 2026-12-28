@@ -58,7 +58,7 @@ public enum AXPathResolver {
             if let path = absolute(candidate.raw, homeDirectory: homeDirectory) {
                 result.append(path)
             } else {
-                // AXPathField 有时只给相对片段，例如 "Users/dunhou/Documents"。
+                // AXPathField 有时只给相对片段，例如 "Users/demo/Documents"。
                 let raw = trimmed(candidate.raw)
                 if raw.contains("/") {
                     result.append(PathKey.standardized("/" + raw))
@@ -261,12 +261,6 @@ public enum PanelPathReader {
     public static func invalidate(_ panel: PanelInfo) {
         cacheLock.lock()
         windowCache.removeValue(forKey: cacheKey(panel))
-        cacheLock.unlock()
-    }
-
-    public static func clearCache() {
-        cacheLock.lock()
-        windowCache.removeAll()
         cacheLock.unlock()
     }
 

@@ -33,12 +33,6 @@ public enum GlobalOverlayHotkey: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 被别的 App 占用时，按预设顺序给出下一个建议。
-    public var alternative: GlobalOverlayHotkey {
-        let all = GlobalOverlayHotkey.allCases
-        guard let index = all.firstIndex(of: self) else { return .optionG }
-        return all[(index + 1) % all.count]
-    }
 }
 
 /// Carbon 注册的真实返回值。`register != 0` 就是“被占用 / 注册失败”。
@@ -56,28 +50,11 @@ public struct HotKeyRegistrationStatus: Equatable, Sendable {
     public var summary: String { "handler=\(handlerStatus) register=\(registerStatus)" }
 }
 
-public enum GlobalOverlayHotkeyAdvice {
-    public static func suggestion(for preset: GlobalOverlayHotkey) -> GlobalOverlayHotkey {
-        preset.alternative
-    }
-}
-
 /// 浮层会话模式：有面板时跳转面板，无面板时用 Finder 打开。
 public enum OverlaySessionMode: String, Equatable, Sendable {
     case panel
     case global
 
-    public enum ActivationTarget: String, Equatable, Sendable {
-        case panel
-        case finder
-    }
-
-    public var activationTarget: ActivationTarget {
-        switch self {
-        case .panel: return .panel
-        case .global: return .finder
-        }
-    }
 }
 
 /// 页脚视觉提示：`keys` 只放快捷键符号（`↑↓` / `↩` / `⎋`），
