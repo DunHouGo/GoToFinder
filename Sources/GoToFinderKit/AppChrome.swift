@@ -60,12 +60,44 @@ public enum StatusMenuOrdering {
 }
 
 /// 设置页字号：辅助文案不得低于 HIG 的 11pt 下限。
+public enum SettingsTextRole: String, CaseIterable, Sendable {
+    /// 分组/表单的段标题（排除目录、按 App 记忆等 sheet 的组名）。
+    case sectionHeader
+    /// 设置行的主标签与状态卡标题。
+    case rowLabel
+    /// 帮助文案、列表路径、徽章、页脚说明。
+    case caption
+}
+
 public enum SettingsTypography {
     public static let captionSize = OverlayTypography.minimumSize
+    public static let rowLabelSize = OverlayTypography.bodySize
+    public static let headerSize: CGFloat = 12
+
+    public static func size(for role: SettingsTextRole) -> CGFloat {
+        switch role {
+        case .sectionHeader: return headerSize
+        case .rowLabel: return rowLabelSize
+        case .caption: return captionSize
+        }
+    }
 
     public static func readable(_ size: CGFloat) -> CGFloat {
         OverlayTypography.readableSize(size)
     }
+}
+
+/// 设置页的度量单源：控件列宽、行高、行内间距、卡片圆角/内边距、分隔线缩进、
+/// 输入圆角全部来自这里，禁止在视图层散写字面量。
+/// `dividerInset == cardPadding` 是对齐不变量：分隔线必须与行文字左缘对齐。
+public enum SettingsMetrics {
+    public static let cardPadding: CGFloat = 12
+    public static let cardCornerRadius: CGFloat = 10
+    public static let controlWidth: CGFloat = 170
+    public static let rowHeight: CGFloat = 29
+    public static let rowSpacing: CGFloat = 10
+    public static let dividerInset: CGFloat = cardPadding
+    public static let controlCornerRadius: CGFloat = OverlayControlMetrics.cornerRadius
 }
 
 public enum AppMenu {

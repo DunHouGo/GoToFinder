@@ -97,6 +97,7 @@ DiagnosticsArtifactPruneTests.register(suite("DiagnosticsArtifactPrune"))
 RepoAuditTests.register(suite("RepoAudit"))
 AppSearchRootsStoreTests.register(suite("AppSearchRootsStore"))
 QuickApplicationCatalogRootsTests.register(suite("QuickApplicationCatalogRoots"))
+SettingsStyleTokensTests.register(suite("SettingsStyleTokens"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

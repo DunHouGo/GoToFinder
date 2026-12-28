@@ -88,6 +88,21 @@ enum RepoAuditTests {
             try expect(delegate.contains("loadAppRoots"),
                        "AppDelegate 要把目录列表与增删动作接进设置页")
         }
+        suite.test("settings chrome is token-driven and keeps the 11pt floor") {
+            let settings = try repoFile("Sources/GoToFinder/SettingsView.swift")
+            try expect(!settings.contains(".font(.system(size: 10"),
+                        "10pt 字号低于 HIG 下限，必须抬到令牌化的 captionSize")
+            try expect(!settings.contains("frame(width: 150)"),
+                        "控件列宽不得各自为政（150pt 版本必须并入统一列宽令牌）")
+            try expect(!settings.contains("frame(width: 110)"),
+                        "控件列宽不得各自为政（110pt 版本必须并入统一列宽令牌）")
+            try expect(!settings.contains("cornerRadius: 10, style"),
+                        "卡片圆角必须走 SettingsMetrics.cardCornerRadius，不得写字面量")
+            let tokenUses = settings.components(separatedBy: "SettingsMetrics.").count - 1
+                + settings.components(separatedBy: "SettingsTypography.size(for:").count - 1
+            try expectGreaterThanOrEqual(tokenUses, 8,
+                                          "设置页的字号/间距/宽度必须至少有 8 处走令牌，got \(tokenUses)")
+        }
         suite.test("clipboard prompt logs carry no path payload") {
             let prompt = try repoFile("Sources/GoToFinder/ClipboardPathPrompt.swift")
             try expect(!prompt.contains("prompt target="), "询问日志不得携带完整路径")

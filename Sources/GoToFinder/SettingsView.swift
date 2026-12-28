@@ -205,7 +205,7 @@ struct SettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 150)
+                    .frame(width: SettingsMetrics.controlWidth)
                 }
                 settingsDivider
                 SettingsRow(t(.launchAtLogin), help: t(.launchAtLoginHelp)) {
@@ -215,7 +215,7 @@ struct SettingsView: View {
                                 .controlSize(.small)
                         }
                         Text(loginStatusText)
-                            .font(.system(size: SettingsTypography.captionSize))
+                            .font(.system(size: SettingsTypography.size(for: .caption)))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Toggle("", isOn: launchBinding)
@@ -341,7 +341,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 170)
+                        .frame(width: SettingsMetrics.controlWidth)
                     }
                     settingsDivider
                     // 绝大多数情况默认 30 分钟就够；把时效放进高级，避免主路径出现一个
@@ -359,9 +359,9 @@ struct SettingsView: View {
                         }
                     } label: {
                         Text(t(.advancedOptions))
-                            .font(.system(size: 12))
+                            .font(.system(size: SettingsTypography.size(for: .sectionHeader)))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, SettingsMetrics.cardPadding)
                     }
                     .padding(.vertical, 4)
                 }
@@ -373,7 +373,7 @@ struct SettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: SettingsMetrics.controlWidth)
                 }
                 settingsDivider
                 SettingsRow(t(.overlayPlacement), help: t(.overlayPlacementHelp)) {
@@ -383,7 +383,7 @@ struct SettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: SettingsMetrics.controlWidth)
                 }
                 settingsDivider
                 NumberSliderRow(label: t(.overlayOpacity),
@@ -436,7 +436,7 @@ struct SettingsView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: SettingsMetrics.controlWidth)
                 }
                 settingsDivider
                 SettingsRow(t(.typeToFilter), help: t(.typeToFilterHelp)) {
@@ -463,19 +463,19 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if appRoots.isEmpty {
                             Text(t(.appDirsEmpty))
-                                .font(.system(size: 11))
+                                .font(.system(size: SettingsTypography.size(for: .caption)))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(appRoots, id: \.path) { root in
                             HStack(spacing: 6) {
                                 Text(root.path)
-                                    .font(.system(size: 11))
+                                    .font(.system(size: SettingsTypography.size(for: .caption)))
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                     .foregroundStyle(root.isMissing ? Color.red : Color.primary)
                                 if root.isMissing {
                                     Text(t(.favoritesMissingBadge))
-                                        .font(.system(size: 10))
+                                        .font(.system(size: SettingsTypography.size(for: .caption)))
                                         .foregroundStyle(.red)
                                 }
                                 Spacer(minLength: 8)
@@ -509,7 +509,7 @@ struct SettingsView: View {
 
     private func hotkeyStatusText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: SettingsTypography.captionSize))
+            .font(.system(size: SettingsTypography.size(for: .caption)))
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -615,7 +615,7 @@ struct SettingsView: View {
                             Text(t(.memoryRetentionForeverFormat)).tag(0)
                         }
                         .labelsHidden()
-                        .frame(width: 110)
+                        .frame(width: SettingsMetrics.controlWidth)
                         Button(t(.memoryPruneNow)) {
                             onPruneHistory(retentionDays)
                             memory = loadMemory()
@@ -634,7 +634,7 @@ struct SettingsView: View {
 
     private func memoryDetail(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: SettingsTypography.captionSize))
+            .font(.system(size: SettingsTypography.size(for: .caption)))
             .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -736,14 +736,14 @@ struct SettingsView: View {
                                settings: (() -> Void)?) -> some View {
         HStack(spacing: 8) {
             Image(systemName: granted ? "checkmark.circle" : "circle.dashed")
-                .font(.system(size: 12))
+                .font(.system(size: SettingsTypography.size(for: .sectionHeader)))
                 .foregroundStyle(granted ? Color.green.opacity(0.8) : Color.secondary)
                 .frame(width: 16, alignment: .center)
             Text(title)
                 .lineLimit(1)
                 .frame(width: 210, alignment: .leading)
             Text(status)
-                .font(.system(size: SettingsTypography.captionSize))
+                .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: 56, alignment: .leading)
@@ -792,9 +792,9 @@ struct SettingsView: View {
                     }
                 } label: {
                     Text(t(.advancedOptions))
-                        .font(.system(size: 12))
+                        .font(.system(size: SettingsTypography.size(for: .sectionHeader)))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, SettingsMetrics.cardPadding)
                 }
                 .padding(.vertical, 4)
                 settingsDivider
@@ -824,10 +824,10 @@ struct SettingsView: View {
     private func footerNote(_ note: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "info.circle")
-                .font(.system(size: SettingsTypography.captionSize))
+                .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
             Text(note)
-                .font(.system(size: SettingsTypography.captionSize))
+                .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -931,7 +931,7 @@ struct SettingsView: View {
         Rectangle()
             .fill(Color.primary.opacity(0.07))
             .frame(height: 1)
-            .padding(.leading, 12)
+            .padding(.leading, SettingsMetrics.dividerInset)
     }
 }
 
@@ -948,7 +948,7 @@ private struct SettingsCard<Content: View>: View {
             .padding(.vertical, 3)
             // macOS 设置的分组卡片是「无边框圆角块」，靠底色与间距分组，不再加一圈描边。
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor))
             )
     }
@@ -976,13 +976,13 @@ private struct SettingsRow<Control: View>: View {
     }
 
     private var row: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
             Text(label).lineLimit(1)
             Spacer(minLength: 12)
             control
         }
-        .padding(.horizontal, 12)
-        .frame(height: 29)
+        .padding(.horizontal, SettingsMetrics.cardPadding)
+        .frame(height: SettingsMetrics.rowHeight)
     }
 }
 
@@ -1042,7 +1042,7 @@ private struct NumberSliderRow: View {
                 TextField("", text: $draft)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.trailing)
-                    .font(.system(size: SettingsTypography.captionSize).monospacedDigit())
+                    .font(.system(size: SettingsTypography.size(for: .caption)).monospacedDigit())
                     .frame(width: 46)
                     .focused($focused)
                     .onSubmit { submitText() }
@@ -1052,21 +1052,21 @@ private struct NumberSliderRow: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 3)
                     .background(
-                        RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                        RoundedRectangle(cornerRadius: SettingsMetrics.controlCornerRadius,
                                          style: .continuous)
                             .fill(Color(nsColor: .textBackgroundColor))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius,
+                        RoundedRectangle(cornerRadius: SettingsMetrics.controlCornerRadius,
                                          style: .continuous)
                             .strokeBorder(invalid ? Color.red : Color.primary.opacity(0.15))
                     )
                 Text(unit)
-                    .font(.system(size: SettingsTypography.captionSize))
+                    .font(.system(size: SettingsTypography.size(for: .caption)))
                     .foregroundStyle(.secondary)
                 if invalid {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: SettingsTypography.captionSize))
+                        .font(.system(size: SettingsTypography.size(for: .caption)))
                         .foregroundStyle(.red)
                 }
             }
@@ -1140,7 +1140,7 @@ private struct ExclusionsSheet: View {
                 extensionColumn
             }
             if let note {
-                Text(note).font(.system(size: SettingsTypography.captionSize)).foregroundStyle(.secondary).lineLimit(1)
+                Text(note).font(.system(size: SettingsTypography.size(for: .caption))).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(18)
@@ -1150,12 +1150,12 @@ private struct ExclusionsSheet: View {
 
     private var folderColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(t(.exclusionsFolders)).font(.system(size: 12, weight: .medium))
+            Text(t(.exclusionsFolders)).font(.system(size: SettingsTypography.size(for: .sectionHeader), weight: .medium))
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(excludedFolders, id: \.self) { entry in
                         HStack(spacing: 6) {
-                            Text(entry).font(.system(size: SettingsTypography.captionSize)).lineLimit(1).truncationMode(.middle)
+                            Text(entry).font(.system(size: SettingsTypography.size(for: .caption))).lineLimit(1).truncationMode(.middle)
                             Spacer()
                             Button {
                                 removeFolder(entry)
@@ -1182,12 +1182,12 @@ private struct ExclusionsSheet: View {
 
     private var extensionColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(t(.exclusionsExtensions)).font(.system(size: 12, weight: .medium))
+            Text(t(.exclusionsExtensions)).font(.system(size: SettingsTypography.size(for: .sectionHeader), weight: .medium))
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(excludedExtensions, id: \.self) { entry in
                         HStack(spacing: 6) {
-                            Text(entry).font(.system(size: SettingsTypography.captionSize)).lineLimit(1)
+                            Text(entry).font(.system(size: SettingsTypography.size(for: .caption))).lineLimit(1)
                             Spacer()
                             Button {
                                 removeExtension(entry)
@@ -1292,7 +1292,7 @@ private struct FavoritesSheet: View {
             }
             if rows.isEmpty {
                 Text(t(.favoritesEmpty))
-                    .font(.system(size: SettingsTypography.captionSize))
+                    .font(.system(size: SettingsTypography.size(for: .caption)))
                     .foregroundStyle(.secondary)
                 Button(t(.favoritesImport)) { onImport() }
                     .controlSize(.small)
@@ -1302,12 +1302,12 @@ private struct FavoritesSheet: View {
                     ForEach(rows, id: \.path) { row in
                         HStack(spacing: 8) {
                             Text((row.path as NSString).abbreviatingWithTildeInPath)
-                                .font(.system(size: SettingsTypography.captionSize))
+                                .font(.system(size: SettingsTypography.size(for: .caption)))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             if row.isMissing {
                                 Text(t(.favoritesMissingBadge))
-                                    .font(.system(size: SettingsTypography.captionSize))
+                                    .font(.system(size: SettingsTypography.size(for: .caption)))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
                                     .background(Color.orange.opacity(0.15))
@@ -1332,7 +1332,7 @@ private struct FavoritesSheet: View {
             HStack {
                 if !rows.isEmpty {
                     Text(t(.favoritesReorderHint))
-                        .font(.system(size: SettingsTypography.captionSize))
+                        .font(.system(size: SettingsTypography.size(for: .caption)))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -1387,12 +1387,12 @@ private struct AppsSheet: View {
                     .keyboardShortcut(.cancelAction)
             }
             Text(t(.appsSheetHint))
-                .font(.system(size: SettingsTypography.captionSize))
+                .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
 
             if rows.isEmpty {
                 Text(t(.memoryNone))
-                    .font(.system(size: SettingsTypography.captionSize))
+                    .font(.system(size: SettingsTypography.size(for: .caption)))
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
@@ -1402,7 +1402,7 @@ private struct AppsSheet: View {
                             Text(row.bundleID).font(.callout)
                             Text(L10n.format(.appsDefaultFolderFormat, language: language,
                                              (row.path as NSString).abbreviatingWithTildeInPath))
-                                .font(.system(size: SettingsTypography.captionSize))
+                                .font(.system(size: SettingsTypography.size(for: .caption)))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -1416,7 +1416,7 @@ private struct AppsSheet: View {
                                                      set: { onSetPinned(row.bundleID, $0) }))
                                     .toggleStyle(.checkbox)
                             }
-                            .font(.system(size: SettingsTypography.captionSize))
+                            .font(.system(size: SettingsTypography.size(for: .caption)))
                         }
                         .padding(.vertical, 2)
                     }
@@ -1464,7 +1464,7 @@ struct OnboardingView: View {
             }
 
             Text(t(.onboardingPath))
-                .font(.system(size: SettingsTypography.captionSize))
+                .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
                 .help(t(.onboardingLocationChanged))
 
@@ -1488,16 +1488,16 @@ struct OnboardingView: View {
                       action: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(number)")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: SettingsTypography.size(for: .rowLabel), weight: .semibold))
                 .frame(width: 22, height: 22)
                 .background(Color.accentColor.opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(title).font(.system(size: SettingsTypography.size(for: .rowLabel), weight: .semibold))
                     Image(systemName: granted ? "checkmark.circle.fill" : "circle.dashed")
                         .foregroundStyle(granted ? Color.green : Color.secondary)
                 }
-                Text(detail).font(.system(size: SettingsTypography.captionSize)).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: SettingsTypography.size(for: .caption))).foregroundStyle(.secondary)
             }
             Spacer()
             if !granted {
