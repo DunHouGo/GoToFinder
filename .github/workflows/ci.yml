@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   build-and-test:
-    # macos-26 runner 自带 Xcode 26，满足 Package.swift 的 swift-tools-version:5.9。
-    runs-on: macos-26
+    # macos-26-intel：arm64 机器常排队超时；Intel 机器同样能出通用版。自带 Xcode 26，满足 Package.swift 的 swift-tools-version:5.9。
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
