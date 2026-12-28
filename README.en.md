@@ -1,6 +1,6 @@
 # GoToFinder
 
-Jump macOS Open and Save dialogs straight to the folder you want, plus a quick launcher for apps and folders.
+**Listary-style file dialog jumping for macOS**: send Open and Save dialogs straight to the folder you want, plus a quick launcher for apps and folders. Not affiliated with Listary.
 
 [中文](README.md)
 

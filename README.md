@@ -1,6 +1,7 @@
 # GoToFinder
 
-让 macOS 的“打开 / 保存”对话框直接跳到你要去的文件夹，另带一个 App 与目录快速搜索框。
+**Mac 上的 Listary 式体验**：在“打开 / 保存”对话框里直接跳到目标文件夹，另带 App 与目录快速搜索。
+本项目与 Listary 官方无关。
 
 [English](README.en.md)
 
@@ -20,7 +21,7 @@
 需要 macOS 14 或更新版本，支持 Apple 芯片和 Intel。目前没有公证过的发布包，请从源码构建：
 
 ```bash
-git clone <仓库地址> && cd GoToFinder
+git clone https://github.com/DunHouGo/GoToFinder.git && cd GoToFinder
 ./Scripts/build_app.sh --adhoc
 ./Scripts/install.sh --launch
 ```
