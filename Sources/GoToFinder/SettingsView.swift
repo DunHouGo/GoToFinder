@@ -39,6 +39,7 @@ struct SettingsView: View {
     @State private var showFavorites = false
     @State private var showExclusions = false
     @State private var showApps = false
+    @State private var showAppRoots = false
     @State private var appRoots: [AppSearchRootEntry] = []
     @State private var appRows: [AppMemoryRow] = []
     @State private var memory: SQLiteStore.MemorySummary?
@@ -167,6 +168,18 @@ struct SettingsView: View {
                            },
                            onImport: { importFavorites() },
                            onClose: { showFavorites = false })
+        }
+        .sheet(isPresented: $showAppRoots) {
+            AppRootsSheet(language: language,
+                          load: loadAppRoots,
+                          add: onAddAppRoot,
+                          remove: onRemoveAppRoot,
+                          reset: onResetAppRoots,
+                          onChange: {
+                              appRoots = loadAppRoots()
+                              onSettingChanged(AppSearchRootsStore.settingsKey)
+                          },
+                          onClose: { showAppRoots = false })
         }
         .sheet(isPresented: $showApps) {
             AppsSheet(rows: appRows, language: language,
@@ -346,24 +359,16 @@ struct SettingsView: View {
                     settingsDivider
                     // 绝大多数情况默认 30 分钟就够；把时效放进高级，避免主路径出现一个
                     // 用户几乎不会调、调错又会让自动跳转失灵的数值。
-                    DisclosureGroup {
-                        NumberSliderRow(label: t(.freshnessLabel),
-                                        help: t(.autoJumpHelp),
-                                        unit: t(.minutesUnit),
-                                        value: freshnessMinutes,
-                                        range: 1...1440,
-                                        step: 5) { newValue in
-                            freshnessMinutes = newValue
-                            // 自动跳转策略在下次面板出现时按新时效重算。
-                            onSettingChanged("autoJumpFreshnessMinutes")
-                        }
-                    } label: {
-                        Text(t(.advancedOptions))
-                            .font(.system(size: SettingsTypography.size(for: .sectionHeader)))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, SettingsMetrics.cardPadding)
+                    NumberSliderRow(label: t(.freshnessLabel),
+                                    help: t(.autoJumpHelp),
+                                    unit: t(.minutesUnit),
+                                    value: freshnessMinutes,
+                                    range: 1...1440,
+                                    step: 5) { newValue in
+                        freshnessMinutes = newValue
+                        // 自动跳转策略在下次面板出现时按新时效重算。
+                        onSettingChanged("autoJumpFreshnessMinutes")
                     }
-                    .padding(.vertical, 4)
                 }
                 settingsDivider
                 SettingsRow(t(.clickMode)) {
@@ -460,46 +465,13 @@ struct SettingsView: View {
                 }
                 settingsDivider
                 SettingsRow(t(.appDirsTitle), help: t(.appDirsHelp)) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if appRoots.isEmpty {
-                            Text(t(.appDirsEmpty))
-                                .font(.system(size: SettingsTypography.size(for: .caption)))
-                                .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        if appRoots.contains(where: \.isUserRoot) {
+                            memoryDetail(L10n.format(.appDirsCountFormat, language: language,
+                                                     appRoots.filter(\.isUserRoot).count))
                         }
-                        ForEach(appRoots, id: \.path) { root in
-                            HStack(spacing: 6) {
-                                Text(root.path)
-                                    .font(.system(size: SettingsTypography.size(for: .caption)))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .foregroundStyle(root.isMissing ? Color.red : Color.primary)
-                                if root.isMissing {
-                                    Text(t(.favoritesMissingBadge))
-                                        .font(.system(size: SettingsTypography.size(for: .caption)))
-                                        .foregroundStyle(.red)
-                                }
-                                Spacer(minLength: 8)
-                                if root.isUserRoot {
-                                    Button(t(.appDirsRemove)) {
-                                        onRemoveAppRoot(root.path)
-                                        appRoots = loadAppRoots()
-                                        onSettingChanged(AppSearchRootsStore.settingsKey)
-                                    }
-                                    .controlSize(.small)
-                                }
-                            }
-                        }
-                        HStack(spacing: 8) {
-                            Button(t(.appDirsAdd)) { pickAppRootDirectory() }
-                                .controlSize(.small)
-                            Button(t(.appDirsRestore)) {
-                                    onResetAppRoots()
-                                    appRoots = loadAppRoots()
-                                    onSettingChanged(AppSearchRootsStore.settingsKey)
-                                }
-                                .controlSize(.small)
-                                .disabled(!appRoots.contains(where: \.isUserRoot))
-                        }
+                        Button(t(.appDirsManage)) { showAppRoots = true }
+                            .controlSize(.small)
                     }
                 }
             }
@@ -615,7 +587,7 @@ struct SettingsView: View {
                             Text(t(.memoryRetentionForeverFormat)).tag(0)
                         }
                         .labelsHidden()
-                        .frame(width: SettingsMetrics.controlWidth)
+                        .fixedSize()
                         Button(t(.memoryPruneNow)) {
                             onPruneHistory(retentionDays)
                             memory = loadMemory()
@@ -741,13 +713,11 @@ struct SettingsView: View {
                 .frame(width: 16, alignment: .center)
             Text(title)
                 .lineLimit(1)
-                .frame(width: 210, alignment: .leading)
+            Spacer(minLength: 8)
             Text(status)
                 .font(.system(size: SettingsTypography.size(for: .caption)))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 56, alignment: .leading)
-            Spacer(minLength: 8)
             HStack(spacing: 6) {
                 if let request {
                     // 每页只有一个主操作：未授权时「请求权限」用默认按钮样式，其余保持次级。
@@ -760,7 +730,7 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
             }
-            .frame(width: 128, alignment: .trailing)
+            .fixedSize()
         }
         .padding(.horizontal, 12)
         .frame(height: 29)
@@ -772,49 +742,46 @@ struct SettingsView: View {
     private var diagnosticsPage: some View {
         settingsPane {
             SettingsCard {
-                // 开发者向的开关（日志、兼容表单）折叠进高级，默认收起，不占主视野。
-                DisclosureGroup {
-                    VStack(spacing: 0) {
-                        SettingsRow(t(.diagnosticsLogging), help: t(.diagnosticsLoggingHelp)) {
-                            Toggle("", isOn: $diagnosticsEnabled)
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .accessibilityLabel(t(.diagnosticsLogging))
-                        }
-                        settingsDivider
-                        // 兼容/诊断用：常规路径是零表单选中侧边栏，只有排查或特殊目录才需要表单。
-                        SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
-                            Toggle("", isOn: $showAddressBar)
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                                .accessibilityLabel(t(.addressBar))
-                        }
-                    }
-                } label: {
-                    Text(t(.advancedOptions))
-                        .font(.system(size: SettingsTypography.size(for: .sectionHeader)))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, SettingsMetrics.cardPadding)
+                SettingsRow(t(.diagnosticsLogging), help: t(.diagnosticsLoggingHelp)) {
+                    Toggle("", isOn: $diagnosticsEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.diagnosticsLogging))
                 }
-                .padding(.vertical, 4)
                 settingsDivider
-                HStack(spacing: 8) {
-                    Button(t(.diagnosticsTest)) { onTestPanel() }
-                    Button(t(.diagnosticsDiagnose)) { onDiagnose() }
-                    Button(t(.diagnosticsLogs)) {
-                        NSWorkspace.shared.open(Diagnostics.shared.logFileURL.deletingLastPathComponent())
-                    }
-                    Button(t(.diagnosticsClear), role: .destructive) {
-                        showClearConfirm = true
-                    }
-                    .help(t(.diagnosticsClearHelp))
-                    Spacer()
+                // 兼容/诊断用：常规路径是零表单选中侧边栏，只有排查或特殊目录才需要表单。
+                SettingsRow(t(.addressBar), help: t(.addressBarHelp)) {
+                    Toggle("", isOn: $showAddressBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(t(.addressBar))
                 }
-                .controlSize(.small)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
+            }
+            SettingsCard {
+                diagnosticsAction(t(.diagnosticsTestRow), button: t(.actionOpen)) { onTestPanel() }
+                settingsDivider
+                diagnosticsAction(t(.diagnosticsDiagnose), button: t(.actionStart)) { onDiagnose() }
+                settingsDivider
+                diagnosticsAction(t(.diagnosticsLogsRow), button: t(.actionOpen)) {
+                    NSWorkspace.shared.open(Diagnostics.shared.logFileURL.deletingLastPathComponent())
+                }
+                settingsDivider
+                diagnosticsAction(t(.diagnosticsClearRow), button: t(.memoryClear),
+                                  help: t(.diagnosticsClearHelp), role: .destructive) {
+                    showClearConfirm = true
+                }
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    private func diagnosticsAction(_ label: String, button: String, help: String? = nil,
+                                   role: ButtonRole? = nil,
+                                   action: @escaping () -> Void) -> some View {
+        SettingsRow(label, help: help) {
+            Button(button, role: role, action: action)
+                .controlSize(.small)
+                .accessibilityLabel(Text(label))
         }
     }
 
@@ -841,19 +808,6 @@ struct SettingsView: View {
     private func reloadFavorites() {
         favorites = loadFavorites()
         memory = loadMemory()
-    }
-
-    /// 添加 App 启动目录：系统目录选择器（只选目录），写入后立即触发 catalog 重扫。
-    private func pickAppRootDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.message = t(.appDirsTitle)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        onAddAppRoot(url.path)
-        appRoots = loadAppRoots()
-        onSettingChanged(AppSearchRootsStore.settingsKey)
     }
 
     private func refreshHotKeys() {
@@ -1026,7 +980,7 @@ private struct NumberSliderRow: View {
         HStack(spacing: 10) {
             Text(label)
                 .lineLimit(1)
-                .frame(width: 132, alignment: .leading)
+                .frame(width: SettingsMetrics.sliderLabelWidth, alignment: .leading)
 
             Slider(value: $sliderValue,
                    in: Double(range.lowerBound)...Double(range.upperBound)) { editing in
@@ -1112,6 +1066,95 @@ private struct NumberSliderRow: View {
     }
 }
 
+/// App 启动目录管理：系统目录只读，用户目录可增删。
+private struct AppRootsSheet: View {
+    let language: AppLanguage
+    let load: () -> [AppSearchRootEntry]
+    let add: (String) -> Void
+    let remove: (String) -> Void
+    let reset: () -> Void
+    let onChange: () -> Void
+    let onClose: () -> Void
+
+    @State private var roots: [AppSearchRootEntry] = []
+
+    private func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
+    private var caption: Font { .system(size: SettingsTypography.size(for: .caption)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(t(.appDirsTitle)).font(.headline)
+                Spacer()
+                Button(t(.exclusionsClose)) { onClose() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            Text(t(.appDirsHelp))
+                .font(caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(roots, id: \.path) { root in
+                        HStack(spacing: 6) {
+                            Text(root.path)
+                                .font(caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .foregroundStyle(root.isUserRoot ? Color.primary : Color.secondary)
+                                .help(root.path)
+                            if root.isMissing {
+                                Text(t(.favoritesMissingBadge))
+                                    .font(caption)
+                                    .foregroundStyle(.red)
+                            }
+                            Spacer(minLength: 8)
+                            if root.isUserRoot {
+                                Button {
+                                    remove(root.path)
+                                    changed()
+                                } label: { Image(systemName: "minus.circle") }
+                                    .buttonStyle(.borderless)
+                                    .help(t(.appDirsRemove))
+                                    .accessibilityLabel(t(.appDirsRemove))
+                            }
+                        }
+                        .frame(minHeight: 22)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Button(t(.appDirsAdd)) { pick() }
+                Button(t(.appDirsRestore)) {
+                    reset()
+                    changed()
+                }
+                .disabled(!roots.contains(where: \.isUserRoot))
+            }
+            .controlSize(.small)
+        }
+        .padding(18)
+        .frame(width: SettingsMetrics.sheetWidth, height: 300)
+        .onAppear { roots = load() }
+    }
+
+    private func changed() {
+        roots = load()
+        onChange()
+    }
+
+    private func pick() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = t(.appDirsTitle)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        add(url.path)
+        changed()
+    }
+}
+
 /// 排除目录与后缀：从 Behavior/Search 拆出来的独立子页，两列并列，默认项一屏可见。
 private struct ExclusionsSheet: View {
     let language: AppLanguage
@@ -1144,7 +1187,7 @@ private struct ExclusionsSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 600, height: 430)
+        .frame(width: SettingsMetrics.sheetWidth, height: 430)
         .onAppear { reload() }
     }
 

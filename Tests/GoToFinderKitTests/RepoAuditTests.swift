@@ -117,6 +117,15 @@ enum RepoAuditTests {
             try expectGreaterThanOrEqual(tokenUses, 8,
                                           "设置页的字号/间距/宽度必须至少有 8 处走令牌，got \(tokenUses)")
         }
+        suite.test("settings pages use flat fixed-height rows") {
+            let settings = try repoFile("Sources/GoToFinder/SettingsView.swift")
+            try expect(!settings.contains("DisclosureGroup"),
+                       "系统折叠组的箭头会跑出卡片内边距，改用对齐的设置行")
+            try expect(settings.contains("struct AppRootsSheet"),
+                       "App 目录列表必须放进独立面板，不能塞进 29pt 的固定行高")
+            try expect(!settings.contains("frame(width: 600"),
+                       "管理面板不得保留 600pt 宽度")
+        }
         suite.test("clipboard prompt logs carry no path payload") {
             let prompt = try repoFile("Sources/GoToFinder/ClipboardPathPrompt.swift")
             try expect(!prompt.contains("prompt target="), "询问日志不得携带完整路径")

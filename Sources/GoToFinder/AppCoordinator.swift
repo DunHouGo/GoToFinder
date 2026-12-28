@@ -304,7 +304,9 @@ final class AppCoordinator {
 
     /// 设置页显示真实注册结果：register != 0 就是被别的 App 占用。
     func quickSearchHotKeyStatusText() -> String {
-        hotKeyStatusText(label: L10n.t(.hotkeyQuickLabel),
+        // 正常注册时按钮本身已经显示组合键，只在异常时补一行说明。
+        guard hotKey.mechanism != .carbon else { return "" }
+        return hotKeyStatusText(label: L10n.t(.hotkeyQuickLabel),
                          preset: settings.quickSearchHotkeyBinding.displayName,
                          status: hotKey.status,
                          mechanism: hotKey.mechanism,

@@ -99,8 +99,12 @@ public enum SettingsMetrics {
     public static let dividerInset: CGFloat = cardPadding
     public static let controlCornerRadius: CGFloat = OverlayControlMetrics.cornerRadius
     /// 设置窗口与引导窗口的固定尺寸：窗口创建不得散写 660×360 / 600×500。
-    public static let windowWidth: CGFloat = 660
+    public static let windowWidth: CGFloat = 480
     public static let windowHeight: CGFloat = 360
+    /// 从设置页弹出的管理面板宽度。
+    public static let sheetWidth: CGFloat = 460
+    /// 滑竿行的标签列宽。
+    public static let sliderLabelWidth: CGFloat = 184
     public static let onboardingWidth: CGFloat = 600
     public static let onboardingHeight: CGFloat = 500
 }

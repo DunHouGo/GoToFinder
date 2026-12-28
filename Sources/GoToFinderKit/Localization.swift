@@ -68,7 +68,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case onboardingAuthorize
     case typeToFilter, typeToFilterHelp
     case clipboardPrompt, clipboardPromptHelp
-    case appDirsTitle, appDirsHelp, appDirsAdd, appDirsRemove, appDirsRestore, appDirsEmpty
+    case appDirsTitle, appDirsHelp, appDirsAdd, appDirsRemove, appDirsRestore, appDirsManage, appDirsCountFormat
+    case diagnosticsTestRow, diagnosticsLogsRow, diagnosticsClearRow, actionOpen, actionStart
     case quickSearchHotkey, quickSearchHotkeyHelp
     case hotkeyRecordingPrompt, hotkeyRecordingButton
     case quickSearchInvocation, quickSearchInvocationHelp
@@ -94,7 +95,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case permissionsDetailAccessibility, permissionsDetailInput
     case permissionsGranted, permissionsRequest, permissionsSettingsButton, permissionsHelp
     case permissionsNotGranted
-    case diagnosticsTest, diagnosticsDiagnose, diagnosticsLogs, diagnosticsClear
+    case diagnosticsDiagnose
     case diagnosticsLogging, diagnosticsLoggingHelp
     case favoritesImport, favoritesImportDoneFormat, favoritesImportFailed
     case menuFavorites, menuRecent
@@ -283,7 +284,13 @@ public enum L10n {
         case .appDirsAdd: return "添加目录…"
         case .appDirsRemove: return "删除"
         case .appDirsRestore: return "恢复默认"
-        case .appDirsEmpty: return "尚未添加额外目录"
+        case .appDirsManage: return "管理…"
+        case .appDirsCountFormat: return "另加 %d 个"
+        case .diagnosticsTestRow: return "测试对话框"
+        case .diagnosticsLogsRow: return "日志目录"
+        case .diagnosticsClearRow: return "本地历史"
+        case .actionOpen: return "打开"
+        case .actionStart: return "开始"
         case .quickSearchHotkey: return "快速搜索快捷键"
         case .quickSearchHotkeyHelp: return "点一下按钮，按下任意组合（需含 ⌘/⌥/⌃）；Esc 取消。被占用时保留原键。"
         case .hotkeyRecordingPrompt: return "按下新组合…"
@@ -357,10 +364,7 @@ public enum L10n {
         case .permissionsRequest: return "授权"
         case .permissionsSettingsButton: return "设置"
         case .permissionsHelp: return "授权后需重启 GoToFinder 才会重新监听。"
-        case .diagnosticsTest: return "打开测试对话框"
         case .diagnosticsDiagnose: return "诊断前台对话框（3 秒）"
-        case .diagnosticsLogs: return "打开日志目录"
-        case .diagnosticsClear: return "清空本地历史"
         case .diagnosticsClearTitle: return "清空本地历史？"
         case .diagnosticsClearMessage: return "最近目录、按 App 记忆与 Finder 目录都会被删除，收藏保留。此操作不可撤销。"
         case .diagnosticsCleared: return "已清空本地历史"
@@ -583,7 +587,13 @@ public enum L10n {
         case .appDirsAdd: return "Add directory…"
         case .appDirsRemove: return "Remove"
         case .appDirsRestore: return "Restore defaults"
-        case .appDirsEmpty: return "No extra directories yet"
+        case .appDirsManage: return "Manage…"
+        case .appDirsCountFormat: return "%d extra"
+        case .diagnosticsTestRow: return "Test dialog"
+        case .diagnosticsLogsRow: return "Log folder"
+        case .diagnosticsClearRow: return "Local history"
+        case .actionOpen: return "Open"
+        case .actionStart: return "Run"
         case .quickSearchHotkey: return "Quick search hotkey"
         case .quickSearchHotkeyHelp: return "Click the button and press any combination with ⌘/⌥/⌃; Esc cancels. A taken combo keeps the old key."
         case .hotkeyRecordingPrompt: return "Press a new combination…"
@@ -648,10 +658,7 @@ public enum L10n {
         case .permissionsRequest: return "Request"
         case .permissionsSettingsButton: return "Settings"
         case .permissionsHelp: return "Restart GoToFinder after changing permissions."
-        case .diagnosticsTest: return "Open a test dialog"
         case .diagnosticsDiagnose: return "Diagnose frontmost dialog (3s)"
-        case .diagnosticsLogs: return "Open log folder"
-        case .diagnosticsClear: return "Clear local history"
         case .diagnosticsLogging: return "Write diagnostic log"
         case .diagnosticsLoggingHelp: return "When off, no new log files are written; existing logs are kept."
         case .menuFavorites: return "Favorites"

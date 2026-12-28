@@ -37,6 +37,16 @@ enum QuickSearchTests {
             try expectNil(QuickSearch.rank(name: "Xcode", path: "/x", query: "zz"), "乱序乱码不得误命中")
         }
 
+        suite.test("quick search opens on apps and lists them before any typing") {
+            let session = QuickSearchSession(base: [
+                QuickResult(path: "/Users/x/Projects", source: .favorite),
+                QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
+                            source: .application, kind: .application),
+            ])
+            try expectEqual(session.results.map(\.path), ["/Applications/Editor.app"],
+                            "唤起即默认 App 模式，空查询也要列出 App")
+        }
+
         suite.test("merge labels sources and dedupes by path") {
             let groups: [(QuickSource, [String])] = [
                 (.favorite, ["/Users/x/Downloads"]),
@@ -63,7 +73,8 @@ enum QuickSearchTests {
             let application = QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
                                           source: .application, kind: .application)
             var session = QuickSearchSession(base: [application])
-            try expect(session.results.isEmpty, "installed apps should not crowd the empty search view")
+            try expectEqual(session.results.map(\.kind), [.application], "default app mode lists apps")
+            session.setMode(.folders, exclusions: ExclusionRules(folderEntries: []))
             session.update(query: "edit", exclusions: ExclusionRules(folderEntries: []))
             try expect(session.results.isEmpty, "folder mode should not return launch targets")
             session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
@@ -76,6 +87,7 @@ enum QuickSearchTests {
                 QuickResult(path: "/Applications/Editor.app", displayName: "Editor",
                             source: .application, kind: .application),
             ])
+            session.setMode(.folders, exclusions: ExclusionRules(folderEntries: []))
             session.update(query: "edit", exclusions: ExclusionRules(folderEntries: []))
             try expectEqual(session.results.map(\.kind), [.folder], "folder mode only shows folders")
             session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
@@ -108,6 +120,7 @@ enum QuickSearchTests {
             let base = QuickSearch.merge([(.recent, ["/Users/x/Documents", "/Users/x/Desktop"])],
                                          query: "", exclusions: ExclusionRules(folderEntries: []))
             var session = QuickSearchSession(base: base)
+            session.setMode(.folders, exclusions: ExclusionRules(folderEntries: []))
             session.update(query: "d", exclusions: ExclusionRules(folderEntries: []))
             try expectEqual(session.results.count, 2, "d 同时匹配 Desktop/Documents")
             session.beginScan()
@@ -126,6 +139,7 @@ enum QuickSearchTests {
 
         suite.test("parallel directory and app scans merge and keep indexing until both finish") {
             var session = QuickSearchSession()
+            session.setMode(.folders, exclusions: ExclusionRules(folderEntries: []))
             session.update(query: "tool", exclusions: ExclusionRules(folderEntries: []))
             session.beginScan()
             session.beginScan()
@@ -151,6 +165,7 @@ enum QuickSearchTests {
                 QuickResult(path: "/Users/x/folder\($0)", displayName: "folder\($0)", source: .recent)
             }
             var session = QuickSearchSession(base: many)
+            session.setMode(.folders, exclusions: ExclusionRules(folderEntries: []))
             let start = Date().timeIntervalSinceReferenceDate
             session.update(query: "folder1", exclusions: ExclusionRules(folderEntries: []))
             let elapsed = Date().timeIntervalSinceReferenceDate - start

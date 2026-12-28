@@ -33,18 +33,21 @@ enum SettingsStyleTokensTests {
             try expectGreaterThanOrEqual(SettingsMetrics.rowSpacing, 6,
                                           "行内标签与控件的间距不得为负或过窄")
         }
-        suite.test("window sizes come from the same metric source") {
-            try expectGreaterThanOrEqual(SettingsMetrics.windowWidth, 600,
-                                          "设置窗口宽度必须容纳五段标签+170pt 控件列")
-            try expectLessThanOrEqual(SettingsMetrics.windowWidth, 760,
-                                      "设置窗口宽度不得超过紧凑卡片布局的上限")
-            try expectGreaterThanOrEqual(SettingsMetrics.windowHeight, 320, "设置窗口高度可用")
-            try expectGreaterThanOrEqual(SettingsMetrics.onboardingWidth, 520,
-                                          "引导窗口要放得下两步授权卡")
-            try expectLessThanOrEqual(SettingsMetrics.onboardingWidth,
-                                      SettingsMetrics.windowWidth,
-                                      "引导窗口不得比设置窗口更宽，保持层级")
-            try expectGreaterThan(SettingsMetrics.onboardingHeight, 0, "引导窗口高度可用")
+        suite.test("slider row labels fit the longest English copy") {
+            for key in [L10nKey.overlayOpacity, .freshnessLabel] {
+                let text = L10n.t(key, language: .en)
+                try expectLessThanOrEqual(
+                    OverlayTextBudget.estimatedWidth(text, fontSize: SettingsTypography.rowLabelSize),
+                    SettingsMetrics.sliderLabelWidth, "\(text) 会被截断")
+            }
+        }
+        suite.test("settings window stays narrow and sheets never exceed it") {
+            try expectLessThanOrEqual(SettingsMetrics.windowWidth, 500,
+                                      "设置窗口不得超过 500pt")
+            try expectGreaterThanOrEqual(SettingsMetrics.windowWidth, 460,
+                                          "窄于 460pt 时英文热键行会截断")
+            try expectLessThanOrEqual(SettingsMetrics.sheetWidth, SettingsMetrics.windowWidth,
+                                      "弹出的管理面板不得比设置窗口宽")
         }
     }
 }

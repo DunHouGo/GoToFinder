@@ -27,6 +27,9 @@ public enum QuickSearchMode: String, CaseIterable, Equatable, Identifiable, Send
     case folders
     case applications
 
+    /// 唤起快速搜索时默认停在 App 模式。
+    public static let defaultMode: QuickSearchMode = .applications
+
     public var id: String { rawValue }
 }
 
@@ -183,17 +186,31 @@ public enum QuickSearch {
     /// 全拼/首字母/查询的拉丁变换按名称与查询做进程级 memo：
     /// 3000 条候选逐键重复跑 applyingTransform 会把单次查询拖过 30ms 预算。
     private static let memoLock = NSLock()
-    private static var nameMemo: [String: (latin: String, initials: String)] = [:]
+    private static var nameMemo: [String: NameForms] = [:]
     private static var queryMemo: (raw: String, latin: String)?
 
-    private static func latinAndInitials(_ name: String) -> (latin: String, initials: String) {
+    private struct NameForms {
+        let words: [String]
+        let latin: String
+        let initials: String
+    }
+
+    private static func forms(of name: String) -> NameForms {
         memoLock.lock()
         if let hit = nameMemo[name] {
             memoLock.unlock()
             return hit
         }
         memoLock.unlock()
-        let computed = (latin(name), initials(name))
+        let tokens = words(name)
+        // ASCII 名称只切一次词；非 ASCII 要先转拼音再取首字母。
+        let computed: NameForms
+        if name.unicodeScalars.allSatisfy(\.isASCII) {
+            computed = NameForms(words: tokens, latin: latin(name),
+                                 initials: String(tokens.compactMap(\.first)))
+        } else {
+            computed = NameForms(words: tokens, latin: latin(name), initials: initials(name))
+        }
         memoLock.lock()
         if nameMemo.count > 4096 { nameMemo.removeAll() }
         nameMemo[name] = computed
@@ -221,13 +238,13 @@ public enum QuickSearch {
         let lowerName = name.lowercased()
         if lowerName.hasPrefix(query) { return 0 }
         // 词前缀按 camelCase + 分隔符切词：`GoToFinder` 的词是 go/to/finder。
-        if words(name).contains(where: { $0.hasPrefix(query) }) { return 1 }
+        let memoized = forms(of: name)
+        if memoized.words.contains(where: { $0.hasPrefix(query) }) { return 1 }
         if lowerName.contains(query) { return 2 }
         // 全拼档只在名称或查询含非 ASCII 时有增量：ASCII 名称的拉丁串就是小写名称本身，
         // 与第 2 档重复；跳过可省掉 3000 条候选逐条的转换成本。
         let nameASCII = name.unicodeScalars.allSatisfy(\.isASCII)
         let queryASCII = query.unicodeScalars.allSatisfy(\.isASCII)
-        let memoized = latinAndInitials(name)
         if !(nameASCII && queryASCII) {
             let latinQuery = latinQueryCached(query)
             if !latinQuery.isEmpty, memoized.latin.contains(latinQuery) { return 3 }
@@ -362,7 +379,7 @@ public struct QuickSearchSession: Sendable {
     private var base: [QuickResult]
     private var scanned: [QuickResult] = []
     private var pendingScanCount = 0
-    private var mode: QuickSearchMode = .folders
+    private var mode: QuickSearchMode = .defaultMode
 
     public init(base: [QuickResult] = []) {
         self.base = base
@@ -425,13 +442,12 @@ public struct QuickSearchSession: Sendable {
     private mutating func recompute(exclusions: ExclusionRules) {
         let previousPath = selected?.path
         var best: [String: (result: QuickResult, rank: Int)] = [:]
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         for result in base + scanned {
             switch mode {
             case .folders:
                 guard result.kind == .folder else { continue }
             case .applications:
-                guard result.kind == .application, searching else { continue }
+                guard result.kind == .application else { continue }
             }
             guard !exclusions.isExcluded(path: result.path, isDirectory: true) else { continue }
             guard let rank = QuickSearch.rank(name: result.displayName, path: result.path, query: query) else {

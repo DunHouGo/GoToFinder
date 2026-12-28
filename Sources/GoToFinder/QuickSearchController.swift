@@ -19,7 +19,7 @@ final class QuickSearchModel: ObservableObject {
     @Published private(set) var results: [QuickResult] = []
     @Published private(set) var isIndexing = false
     @Published private(set) var selectedIndex: Int?
-    @Published private(set) var mode: QuickSearchMode = .folders
+    @Published private(set) var mode: QuickSearchMode = .defaultMode
     @Published var focusToken = 0
 
     var onQueryChanged: ((String) -> Void)?
@@ -40,7 +40,7 @@ final class QuickSearchModel: ObservableObject {
         self.onActivate = onActivate
         session = QuickSearchSession(base: base)
         pathResults = []
-        mode = .folders
+        mode = .defaultMode
         query = ""
         publish()
         focusToken += 1
@@ -147,8 +147,8 @@ struct QuickSearchView: View {
                         }
                     }
                 Picker("", selection: Binding(get: { model.mode }, set: model.setMode)) {
-                    Text(t(.quickFoldersMode)).tag(QuickSearchMode.folders)
                     Text(t(.quickApplicationsMode)).tag(QuickSearchMode.applications)
+                    Text(t(.quickFoldersMode)).tag(QuickSearchMode.folders)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -181,14 +181,21 @@ struct QuickSearchView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement(children: .combine)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: QuickSearchMetrics.listRowSpacing) {
-                            ForEach(Array(model.results.enumerated()), id: \.element.id) { index, result in
-                                row(result, selected: index == model.selectedIndex)
-                                    .onTapGesture { model.activate(result) }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: QuickSearchMetrics.listRowSpacing) {
+                                ForEach(Array(model.results.enumerated()), id: \.element.id) { index, result in
+                                    row(result, selected: index == model.selectedIndex)
+                                        .onTapGesture { model.activate(result) }
+                                }
                             }
+                            .padding(QuickSearchMetrics.listPadding)
                         }
-                        .padding(QuickSearchMetrics.listPadding)
+                        // 空查询会列出全部 App：键盘移动时选中行必须跟着滚进视口。
+                        .onChange(of: model.selectedIndex) { _, index in
+                            guard let index, model.results.indices.contains(index) else { return }
+                            proxy.scrollTo(model.results[index].id)
+                        }
                     }
                 }
             }
@@ -330,7 +337,6 @@ final class QuickSearchController {
         isVisible = true
         installKeyMonitor()
         installResignObserver()
-
         let finder = (try? store.finderDirectory()) ?? nil
         if let finderPath = finder?.path {
             scheduleScan(root: finderPath, legacyDepthCap: settings.legacyScanDepthCap,
