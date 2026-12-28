@@ -611,7 +611,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             initialTab: initialSettingsTab,
             initialBehaviorTab: CommandLine.arguments.contains("--behavior-tab=search") ? 1 : 0
         )
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 360),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0,
+                                                  width: SettingsMetrics.windowWidth,
+                                                  height: SettingsMetrics.windowHeight),
                               styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.title = L10n.t(.settingsWindowTitle)
@@ -660,7 +662,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func showOnboarding() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0,
+                                                  width: SettingsMetrics.onboardingWidth,
+                                                  height: SettingsMetrics.onboardingHeight),
                               styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
         window.title = L10n.t(.onboardingWindowTitle)

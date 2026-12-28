@@ -77,6 +77,8 @@ public enum ResultRowLayout {
     public static let iconWidth: CGFloat = 20
     public static let spacing: CGFloat = 8
     public static let badgeSpacing: CGFloat = 4
+    /// 行内上下内边距：与 36pt 行高共同构成不小于控件下限的命中区。
+    public static let rowVerticalPadding: CGFloat = 5
 
     /// 名称列的可用宽度：整行减去内边距、图标、间距、行内状态徽章与右侧附件（相对时间）。
     /// 来源徽章移除后 `badgeWidth` 传 0，名称正好多出 `badgeSpacing + 徽章宽`。

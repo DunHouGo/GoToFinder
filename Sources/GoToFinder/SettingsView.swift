@@ -124,7 +124,7 @@ struct SettingsView: View {
                 footerNote(note)
             }
         }
-        .frame(width: 660, height: 360)
+        .frame(width: SettingsMetrics.windowWidth, height: SettingsMetrics.windowHeight)
         .onAppear {
             selectedTab = initialTab
             behaviorTab = initialBehaviorTab

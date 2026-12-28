@@ -33,5 +33,53 @@ enum SettingsStyleTokensTests {
             try expectGreaterThanOrEqual(SettingsMetrics.rowSpacing, 6,
                                           "行内标签与控件的间距不得为负或过窄")
         }
+        suite.test("window sizes come from the same metric source") {
+            try expectGreaterThanOrEqual(SettingsMetrics.windowWidth, 600,
+                                          "设置窗口宽度必须容纳五段标签+170pt 控件列")
+            try expectLessThanOrEqual(SettingsMetrics.windowWidth, 760,
+                                      "设置窗口宽度不得超过紧凑卡片布局的上限")
+            try expectGreaterThanOrEqual(SettingsMetrics.windowHeight, 320, "设置窗口高度可用")
+            try expectGreaterThanOrEqual(SettingsMetrics.onboardingWidth, 520,
+                                          "引导窗口要放得下两步授权卡")
+            try expectLessThanOrEqual(SettingsMetrics.onboardingWidth,
+                                      SettingsMetrics.windowWidth,
+                                      "引导窗口不得比设置窗口更宽，保持层级")
+            try expectGreaterThan(SettingsMetrics.onboardingHeight, 0, "引导窗口高度可用")
+        }
+    }
+}
+
+/// 快速搜索面板的表面度量：面板尺寸/圆角、头部与页脚内边距、行距、空态图标，
+/// 全部来自 QuickSearchMetrics，禁止视图层散写字面量。
+enum QuickSearchSurfaceMetricsTests {
+    static func register(_ suite: TestSuite) {
+        suite.test("panel chrome tokens stay in sane ranges") {
+            try expectGreaterThanOrEqual(QuickSearchMetrics.panelWidth, 480,
+                                         "面板宽度不得窄于结果行路径的可读宽度")
+            try expectLessThanOrEqual(QuickSearchMetrics.panelWidth, 640,
+                                      "全局唤起面板不得超过 640pt，保持 HUD 体量")
+            try expectGreaterThanOrEqual(QuickSearchMetrics.panelHeight, 360)
+            try expectLessThanOrEqual(QuickSearchMetrics.panelHeight, 480)
+            try expectGreaterThan(QuickSearchMetrics.panelCornerRadius,
+                                  OverlayControlMetrics.cornerRadius,
+                                  "面板圆角必须大于行内控件圆角，形成表面层级")
+            try expectLessThanOrEqual(QuickSearchMetrics.panelCornerRadius, 16)
+        }
+        suite.test("content spacing tokens keep rows readable and clickable") {
+            try expectLessThanOrEqual(QuickSearchMetrics.listRowSpacing, 4,
+                                      "结果行间距保持紧凑，不把 36pt 行高撑破")
+            try expectGreaterThanOrEqual(ResultRowLayout.rowVerticalPadding, 4,
+                                         "行内上下内边距保证命中区不小于控件下限")
+            try expectGreaterThanOrEqual(QuickSearchMetrics.emptyIconSize, 18,
+                                         "空态图标不小于正文层级")
+            try expectGreaterThanOrEqual(QuickSearchMetrics.searchIconSize, 12)
+            for padding in [QuickSearchMetrics.headerHorizontalPadding,
+                            QuickSearchMetrics.headerVerticalPadding,
+                            QuickSearchMetrics.footerHorizontalPadding,
+                            QuickSearchMetrics.footerVerticalPadding] {
+                try expectGreaterThanOrEqual(padding, 6, "表面内边距不得为负或过窄")
+                try expectLessThanOrEqual(padding, 20, "表面内边距不得超过 20pt")
+            }
+        }
     }
 }

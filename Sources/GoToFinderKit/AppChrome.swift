@@ -98,6 +98,11 @@ public enum SettingsMetrics {
     public static let rowSpacing: CGFloat = 10
     public static let dividerInset: CGFloat = cardPadding
     public static let controlCornerRadius: CGFloat = OverlayControlMetrics.cornerRadius
+    /// 设置窗口与引导窗口的固定尺寸：窗口创建不得散写 660×360 / 600×500。
+    public static let windowWidth: CGFloat = 660
+    public static let windowHeight: CGFloat = 360
+    public static let onboardingWidth: CGFloat = 600
+    public static let onboardingHeight: CGFloat = 500
 }
 
 public enum AppMenu {

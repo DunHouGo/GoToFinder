@@ -98,6 +98,7 @@ RepoAuditTests.register(suite("RepoAudit"))
 AppSearchRootsStoreTests.register(suite("AppSearchRootsStore"))
 QuickApplicationCatalogRootsTests.register(suite("QuickApplicationCatalogRoots"))
 SettingsStyleTokensTests.register(suite("SettingsStyleTokens"))
+QuickSearchSurfaceMetricsTests.register(suite("QuickSearchSurfaceMetrics"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

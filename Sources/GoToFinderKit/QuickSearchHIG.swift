@@ -45,6 +45,26 @@ public enum QuickSearchChrome {
     }
 }
 
+/// 快速搜索面板的表面度量：窗口尺寸、面板圆角、头部/页脚内边距、行距、空态与搜索图标。
+/// 视图层（QuickSearchView / 窗口创建）一律从这里取值，禁止散写字面量。
+public enum QuickSearchMetrics {
+    public static let panelWidth: CGFloat = 560
+    public static let panelHeight: CGFloat = 420
+    public static let panelCornerRadius: CGFloat = 12
+    public static let headerSpacing: CGFloat = 9
+    public static let headerHorizontalPadding: CGFloat = 14
+    public static let headerVerticalPadding: CGFloat = 12
+    public static let listRowSpacing: CGFloat = 2
+    public static let listPadding: CGFloat = 6
+    public static let footerSpacing: CGFloat = 10
+    public static let footerHorizontalPadding: CGFloat = 12
+    public static let footerVerticalPadding: CGFloat = 7
+    public static let emptyStateSpacing: CGFloat = 5
+    /// 空态大图标与结果行图标同宽（20pt），保持视觉层级一致。
+    public static let emptyIconSize: CGFloat = ResultRowLayout.iconWidth
+    public static let searchIconSize: CGFloat = 14
+}
+
 /// VoiceOver 文本：行读成“名称，来源”，路径放在 value 里；“已选中”由 trait 表达。
 public enum QuickSearchAccessibility {
     public static func rowLabel(name: String, source: QuickSource,

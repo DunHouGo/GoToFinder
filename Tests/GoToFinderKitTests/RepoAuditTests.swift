@@ -88,6 +88,20 @@ enum RepoAuditTests {
             try expect(delegate.contains("loadAppRoots"),
                        "AppDelegate 要把目录列表与增删动作接进设置页")
         }
+        suite.test("quick search surface and app windows are token-driven") {
+            let quickSearch = try repoFile("Sources/GoToFinder/QuickSearchController.swift")
+            try expect(!quickSearch.contains("cornerRadius: 12, style"),
+                        "面板圆角必须走 QuickSearchMetrics.panelCornerRadius")
+            let uses = quickSearch.components(separatedBy: "QuickSearchMetrics.").count - 1
+                + quickSearch.components(separatedBy: "ResultRowLayout.rowVerticalPadding").count - 1
+            try expectGreaterThanOrEqual(uses, 8,
+                                          "快速搜索面板的尺寸/间距/圆角必须至少 8 处走令牌，got \(uses)")
+            let delegate = try repoFile("Sources/GoToFinder/AppDelegate.swift")
+            try expect(delegate.contains("SettingsMetrics.windowWidth"),
+                        "设置窗口宽度必须走 SettingsMetrics 令牌")
+            try expect(delegate.contains("SettingsMetrics.onboardingWidth"),
+                        "引导窗口宽度必须走 SettingsMetrics 令牌")
+        }
         suite.test("settings chrome is token-driven and keeps the 11pt floor") {
             let settings = try repoFile("Sources/GoToFinder/SettingsView.swift")
             try expect(!settings.contains(".font(.system(size: 10"),

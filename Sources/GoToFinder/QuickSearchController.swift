@@ -131,9 +131,9 @@ struct QuickSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 9) {
+            HStack(spacing: QuickSearchMetrics.headerSpacing) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: QuickSearchMetrics.searchIconSize, weight: .semibold))
                     .foregroundStyle(.secondary)
                 TextField(model.mode == .applications
                           ? t(.quickSearchAppsPlaceholder) : t(.quickSearchFoldersPlaceholder),
@@ -160,16 +160,16 @@ struct QuickSearchView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, QuickSearchMetrics.headerHorizontalPadding)
+            .padding(.vertical, QuickSearchMetrics.headerVerticalPadding)
 
             Divider()
 
             Group {
                 if model.results.isEmpty {
-                    VStack(spacing: 5) {
+                    VStack(spacing: QuickSearchMetrics.emptyStateSpacing) {
                         Image(systemName: model.mode == .applications ? "app" : "folder.badge.questionmark")
-                            .font(.system(size: 20))
+                            .font(.system(size: QuickSearchMetrics.emptyIconSize))
                             .foregroundStyle(.tertiary)
                         Text(emptyResultsText)
                             .font(.system(size: QuickSearchTypography.size(for: .emptyTitle),
@@ -182,13 +182,13 @@ struct QuickSearchView: View {
                     .accessibilityElement(children: .combine)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: QuickSearchMetrics.listRowSpacing) {
                             ForEach(Array(model.results.enumerated()), id: \.element.id) { index, result in
                                 row(result, selected: index == model.selectedIndex)
                                     .onTapGesture { model.activate(result) }
                             }
                         }
-                        .padding(6)
+                        .padding(QuickSearchMetrics.listPadding)
                     }
                 }
             }
@@ -196,7 +196,7 @@ struct QuickSearchView: View {
 
             Divider()
 
-            HStack(spacing: 10) {
+            HStack(spacing: QuickSearchMetrics.footerSpacing) {
                 Text(t(.quickFooter))
                     .font(.system(size: QuickSearchTypography.size(for: .footer)))
                     .foregroundStyle(.tertiary)
@@ -206,17 +206,18 @@ struct QuickSearchView: View {
                                   design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.horizontal, QuickSearchMetrics.footerHorizontalPadding)
+            .padding(.vertical, QuickSearchMetrics.footerVerticalPadding)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(t(.quickFooter)))
             .accessibilityValue(Text("\(model.results.count)"))
         }
-        .frame(width: 560, height: 420)
+        .frame(width: QuickSearchMetrics.panelWidth, height: QuickSearchMetrics.panelHeight)
         .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: QuickSearchMetrics.panelCornerRadius,
+                                    style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: QuickSearchMetrics.panelCornerRadius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(chrome.borderOpacity), lineWidth: 0.5)
         )
         .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
@@ -250,7 +251,7 @@ struct QuickSearchView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, ResultRowLayout.horizontalPadding)
-        .padding(.vertical, 5)
+        .padding(.vertical, ResultRowLayout.rowVerticalPadding)
         .background(
             RoundedRectangle(cornerRadius: OverlayControlMetrics.cornerRadius, style: .continuous)
                 .fill(selected ? Color.accentColor.opacity(chrome.selectionFillOpacity)
@@ -511,7 +512,9 @@ final class QuickSearchController {
 
     private func ensureWindow() -> QuickSearchPanel {
         if let window { return window }
-        let panel = QuickSearchPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+        let panel = QuickSearchPanel(contentRect: NSRect(x: 0, y: 0,
+                                                          width: QuickSearchMetrics.panelWidth,
+                                                          height: QuickSearchMetrics.panelHeight),
                                      styleMask: [.borderless, .fullSizeContentView],
                                      backing: .buffered, defer: false)
         panel.level = .floating
