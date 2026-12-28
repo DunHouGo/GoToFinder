@@ -36,10 +36,12 @@ public enum UpdateStatus: Equatable, Sendable {
     case failed
 }
 
-/// 只读 GitHub 上最新的正式发布；发现新版只给下载页链接，不下载、不安装。
+/// 只看 GitHub 上最新的正式发布；发现新版只给下载页链接，不下载、不安装。
 public enum UpdateCheck {
-    private static let repository = "DunHouGo/GoToFinder"
-    public static let feed = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    private static let repository = "https://github.com/DunHouGo/GoToFinder"
+    /// 网页端的 latest 会跳转到最新正式发布页（不含草稿和预发布）。
+    /// 不走 api.github.com：匿名请求按出口 IP 限流，代理用户经常拿到 403。
+    public static let feed = URL(string: "\(repository)/releases/latest")!
     public static let interval: TimeInterval = 86_400
 
     public static func isDue(lastCheck: Date?, now: Date) -> Bool {
@@ -47,31 +49,25 @@ public enum UpdateCheck {
         return now.timeIntervalSince(lastCheck) >= interval
     }
 
-    private struct Release: Decodable {
-        let tag_name: String
-        let html_url: String
-        let draft: Bool
-        let prerelease: Bool
-    }
-
-    public static func evaluate(current: String, status: Int, data: Data) -> UpdateStatus {
-        guard status == 200,
-              let release = try? JSONDecoder().decode(Release.self, from: data),
-              let installed = AppVersion(current),
-              let latest = AppVersion(release.tag_name) else { return .failed }
-        guard !release.draft, !release.prerelease, latest > installed else { return .upToDate }
+    public static func evaluate(current: String, status: Int, finalURL: URL?) -> UpdateStatus {
         // 链接来自网络：只接受本仓库的 https 发布页。
-        guard release.html_url.hasPrefix("https://github.com/\(repository)/releases/"),
-              let page = URL(string: release.html_url) else { return .failed }
-        let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
+        guard status == 200,
+              let page = finalURL,
+              page.absoluteString.hasPrefix("\(repository)/releases/tag/"),
+              let installed = AppVersion(current),
+              let latest = AppVersion(page.lastPathComponent) else { return .failed }
+        guard latest > installed else { return .upToDate }
+        let tag = page.lastPathComponent
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         return .available(AvailableUpdate(version: version, page: page))
     }
 
+    /// `fetch` 返回跳转后的最终地址和状态码。
     public static func run(current: String,
-                           fetch: (URL) async throws -> (Data, Int)) async -> UpdateStatus {
+                           fetch: (URL) async throws -> (URL?, Int)) async -> UpdateStatus {
         do {
-            let (data, status) = try await fetch(feed)
-            return evaluate(current: current, status: status, data: data)
+            let (finalURL, status) = try await fetch(feed)
+            return evaluate(current: current, status: status, finalURL: finalURL)
         } catch {
             return .failed
         }

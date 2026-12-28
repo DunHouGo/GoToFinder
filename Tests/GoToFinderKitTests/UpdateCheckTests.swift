@@ -5,15 +5,12 @@ import GoToFinderKit
 enum UpdateCheckTests {
     private static let page = "https://github.com/DunHouGo/GoToFinder/releases/tag/v0.2.0"
 
-    private static func release(tag: String = "v0.2.0", url: String = page,
-                                draft: Bool = false, prerelease: Bool = false) -> Data {
-        try! JSONSerialization.data(withJSONObject: [
-            "tag_name": tag, "html_url": url, "draft": draft, "prerelease": prerelease,
-        ])
+    private static func evaluate(_ url: String?, status: Int = 200) -> UpdateStatus {
+        UpdateCheck.evaluate(current: "0.1.0", status: status, finalURL: url.flatMap(URL.init(string:)))
     }
 
-    private static func evaluate(_ data: Data, status: Int = 200) -> UpdateStatus {
-        UpdateCheck.evaluate(current: "0.1.0", status: status, data: data)
+    private static func tag(_ name: String) -> String {
+        "https://github.com/DunHouGo/GoToFinder/releases/tag/\(name)"
     }
 
     static func register(_ suite: TestSuite) {
@@ -27,27 +24,39 @@ enum UpdateCheckTests {
             try expectNil(AppVersion("latest"))
             try expectNil(AppVersion(""))
         }
+
+        suite.test("the check avoids the rate limited api") {
+            // api.github.com 匿名只给每个出口 IP 每小时 60 次，代理用户会一直失败。
+            try expectEqual(UpdateCheck.feed.host, "github.com")
+            try expectEqual(UpdateCheck.feed.path, "/DunHouGo/GoToFinder/releases/latest")
+        }
+
         suite.test("a newer release is offered with its page") {
-            try expectEqual(evaluate(release()),
+            try expectEqual(evaluate(page),
                             .available(AvailableUpdate(version: "0.2.0", page: URL(string: page)!)))
         }
-        suite.test("same, older, draft and prerelease releases are not offered") {
-            try expectEqual(evaluate(release(tag: "v0.1.0")), .upToDate)
-            try expectEqual(evaluate(release(tag: "v0.0.9")), .upToDate)
-            try expectEqual(evaluate(release(draft: true)), .upToDate)
-            try expectEqual(evaluate(release(prerelease: true)), .upToDate)
+
+        suite.test("same and older releases are not offered") {
+            try expectEqual(evaluate(tag("v0.1.0")), .upToDate)
+            try expectEqual(evaluate(tag("v0.0.9")), .upToDate)
         }
-        suite.test("a download page outside this repository is refused") {
-            for url in ["https://example.com/GoToFinder.dmg", "http://github.com/DunHouGo/GoToFinder/releases",
-                        "https://github.com/someone/else/releases", "file:///Applications"] {
-                try expectEqual(evaluate(release(url: url)), .failed, url)
+
+        suite.test("a redirect outside this repository is refused") {
+            for url in ["https://example.com/releases/tag/v9.0.0",
+                        "http://github.com/DunHouGo/GoToFinder/releases/tag/v9.0.0",
+                        "https://github.com/someone/else/releases/tag/v9.0.0", "file:///Applications"] {
+                try expectEqual(evaluate(url), .failed, url)
             }
         }
+
         suite.test("http errors and unreadable answers fail quietly") {
-            try expectEqual(evaluate(release(), status: 404), .failed)
-            try expectEqual(evaluate(Data("oops".utf8)), .failed)
-            try expectEqual(evaluate(release(tag: "nightly")), .failed)
+            try expectEqual(evaluate(page, status: 404), .failed)
+            try expectEqual(evaluate(nil), .failed)
+            // 还没有任何发布时，latest 会停在 /releases。
+            try expectEqual(evaluate("https://github.com/DunHouGo/GoToFinder/releases"), .failed)
+            try expectEqual(evaluate(tag("nightly")), .failed)
         }
+
         suite.test("automatic checks run at most once a day") {
             let now = Date(timeIntervalSince1970: 1_000_000)
             try expect(UpdateCheck.isDue(lastCheck: nil, now: now), "没查过就要查")
@@ -64,7 +73,7 @@ enum UpdateCheckTests {
             var asked: URL?
             let found = await UpdateCheck.run(current: "0.1.0") { url in
                 asked = url
-                return (release(), 200)
+                return (URL(string: page), 200)
             }
             try expectEqual(asked, UpdateCheck.feed)
             try expectEqual(asked?.scheme, "https")

@@ -43,9 +43,9 @@ final class UpdateController {
             let result = await UpdateCheck.run(current: current) { url in
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                          timeoutInterval: 15)
-                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+                request.httpMethod = "HEAD"
+                let (_, response) = try await URLSession.shared.data(for: request)
+                return (response.url, (response as? HTTPURLResponse)?.statusCode ?? 0)
             }
             let previous = available
             status = result
