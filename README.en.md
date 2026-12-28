@@ -4,7 +4,7 @@
 
 [中文](README.md)
 
-![Jump bar below a file dialog (illustration)](docs/images/overlay-bar.png)
+![Jump bar below an open dialog](docs/images/overlay-bar.png)
 
 ## Features
 

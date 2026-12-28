@@ -5,7 +5,7 @@
 
 [English](README.en.md)
 
-![对话框下方的跳转栏（示意）](docs/images/overlay-bar.png)
+![打开对话框下方的跳转栏](docs/images/overlay-bar.png)
 
 ## 功能
 
