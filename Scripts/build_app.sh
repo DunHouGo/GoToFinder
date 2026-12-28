@@ -44,6 +44,11 @@ if [[ "$PROBES" -eq 1 ]]; then
 fi
 swift build "${SWIFT_FLAGS[@]}"
 
+# 非发布构建的压缩包和 DMG 带后缀，避免和发布产物混淆。
+SUFFIX=""
+[[ "$CONFIG" == debug ]] && SUFFIX="-debug"
+[[ "$PROBES" -eq 1 ]] && SUFFIX="-probes"
+
 BIN="$(swift build "${SWIFT_FLAGS[@]}" --show-bin-path)/GoToFinder"
 
 echo "==> assemble $APP (version $VERSION build $BUILD)"
@@ -89,7 +94,7 @@ echo "==> bundle layout"
 find "$APP/Contents" -maxdepth 2 -mindepth 1 | sed "s|$APP/||" | sort
 
 echo "==> zip backup"
-ZIP="$ROOT/dist/GoToFinder-$VERSION.zip"
+ZIP="$ROOT/dist/GoToFinder-$VERSION$SUFFIX.zip"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 echo "zip: $ZIP"
@@ -97,7 +102,7 @@ echo "zip: $ZIP"
 if [[ "$SKIP_DMG" -eq 0 ]]; then
   echo "==> build DMG"
   STAGE="$ROOT/dist/.dmg-stage"
-  DMG="$ROOT/dist/GoToFinder-$VERSION.dmg"
+  DMG="$ROOT/dist/GoToFinder-$VERSION$SUFFIX.dmg"
   rm -rf "$STAGE" && mkdir -p "$STAGE"
   ditto "$APP" "$STAGE/GoToFinder.app"
   ln -s /Applications "$STAGE/Applications"
@@ -111,6 +116,6 @@ fi
 
 echo "==> done"
 echo "install: ./Scripts/install.sh                 # 复制到 /Applications（推荐）"
-echo "manual:  open dist/GoToFinder-$VERSION.dmg    # 拖到 Applications"
+echo "manual:  open dist/GoToFinder-$VERSION$SUFFIX.dmg    # 拖到 Applications"
 echo "run:     open /Applications/GoToFinder.app"
 echo "perm:    /Applications/GoToFinder.app/Contents/MacOS/GoToFinder --check-permissions"

@@ -52,7 +52,7 @@ enum ExclusionTests {
         }
 
         suite.test("store round-trips and resets to defaults") {
-            let defaults = UserDefaults(suiteName: "ExclusionTests-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("ExclusionTests")
             let store = ExclusionStore(defaults: defaults)
             store.folders = ["/private/tmp/x", "build"]
             store.extensions = [".BIN"]

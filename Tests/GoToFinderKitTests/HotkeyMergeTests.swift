@@ -5,7 +5,7 @@ import GoToFinderKit
 enum HotkeyMergeTests {
     static func register(_ suite: TestSuite) {
         suite.test("legacy overlay hotkey migrates to the retained quick search key") {
-            let defaults = UserDefaults(suiteName: "HotkeyMerge-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("HotkeyMerge")
             defaults.set("controlG", forKey: "globalOverlayHotkey")
             let settings = AppSettings(defaults: defaults)
 
@@ -18,7 +18,7 @@ enum HotkeyMergeTests {
         }
 
         suite.test("an explicit quick search hotkey wins the merge") {
-            let defaults = UserDefaults(suiteName: "HotkeyMerge-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("HotkeyMerge")
             defaults.set("commandShiftSpace", forKey: "quickSearchHotkey")
             defaults.set("controlG", forKey: "globalOverlayHotkey")
             let settings = AppSettings(defaults: defaults)
@@ -33,7 +33,7 @@ enum HotkeyMergeTests {
         }
 
         suite.test("hotkey merge is idempotent and falls back to the default") {
-            let defaults = UserDefaults(suiteName: "HotkeyMerge-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("HotkeyMerge")
             let settings = AppSettings(defaults: defaults)
 
             settings.migrateLegacySettings()

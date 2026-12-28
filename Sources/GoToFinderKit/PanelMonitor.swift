@@ -84,6 +84,7 @@ public final class PanelMonitor {
         trackedPIDs.removeAll()
         sessions.removeAll()
         scanQueues.removeAll()
+        scanCoalescer = PanelScanCoalescer()
         scanGate.invalidateAll()
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers.forEach(center.removeObserver)
@@ -151,6 +152,7 @@ public final class PanelMonitor {
         closeSession(pid: pid)
         trackedPIDs.remove(pid)
         scanQueues.removeValue(forKey: pid)
+        scanCoalescer.reset(pid)
         scanGate.invalidate(pid)
         if let observer = observers.removeValue(forKey: pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
@@ -251,7 +253,7 @@ public final class PanelMonitor {
                 while let queued = next, queued.isRetry, self.sessions[pid] != nil {
                     next = self.scanCoalescer.finished(pid)
                 }
-                if let next { self.runScan(pid: pid, request: next) }
+                if let next, self.trackedPIDs.contains(pid) { self.runScan(pid: pid, request: next) }
             }
         }
     }

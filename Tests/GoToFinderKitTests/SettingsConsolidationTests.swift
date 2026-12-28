@@ -5,7 +5,7 @@ import GoToFinderKit
 /// 横栏间距去掉用户可调。旧键必须能被读出来再迁走，不能静默丢掉用户原来的选择。
 enum SettingsConsolidationTests {
     private static func defaults(_ tag: String) -> UserDefaults {
-        UserDefaults(suiteName: "gtf-consolidation-\(tag)-\(UUID().uuidString)")!
+        temporaryDefaults("gtf-consolidation-\(tag)")
     }
 
     static func register(_ suite: TestSuite) {

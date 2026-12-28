@@ -1138,9 +1138,14 @@ private struct AppRootsSheet: View {
         .padding(18)
         .frame(width: SettingsMetrics.sheetWidth, height: 300)
         .task(id: revision) {
-            roots = load()
-            // 存在性检查可能卡在拔掉的外置盘或网络卷上，不能放主线程。
-            let checked = await Task.detached { AppSearchRootsStore().entries() }.value
+            roots = AppSearchRootEntry.keepingMissing(load(), from: roots)
+            // 存在性检查可能卡在拔掉的外置盘或网络卷上：放到 GCD 线程，
+            // 不占主线程，也不占 Swift 并发的协作线程。
+            let checked = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: AppSearchRootsStore().entries())
+                }
+            }
             if !Task.isCancelled { roots = checked }
         }
     }

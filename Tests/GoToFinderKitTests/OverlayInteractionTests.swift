@@ -13,7 +13,7 @@ enum OverlayInteractionTests {
 
         suite.test("click mode defaults to single click jump") {
             let name = "gotofinder.tests.clickmode.\(UUID().uuidString)"
-            let defaults = try expectNotNil(UserDefaults(suiteName: name), "defaults")
+            let defaults = try expectNotNil(temporaryDefaults(named: name), "defaults")
             defaults.removePersistentDomain(forName: name)
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.overlayClickMode, .singleJump, "default")
@@ -22,7 +22,7 @@ enum OverlayInteractionTests {
 
         suite.test("click mode persists all three values") {
             let name = "gotofinder.tests.clickmode.\(UUID().uuidString)"
-            let defaults = try expectNotNil(UserDefaults(suiteName: name), "defaults")
+            let defaults = try expectNotNil(temporaryDefaults(named: name), "defaults")
             defaults.removePersistentDomain(forName: name)
             let settings = AppSettings(defaults: defaults)
             for mode in OverlayClickMode.allCases {

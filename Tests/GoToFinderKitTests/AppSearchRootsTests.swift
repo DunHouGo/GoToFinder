@@ -16,7 +16,7 @@ enum AppSearchRootsStoreTests {
             try expectNil(AppSearchRootsStore.standardize("  "), "空白输入必须被拒绝")
         }
         suite.test("user roots default empty; system roots stay built-in") {
-            let defaults = UserDefaults(suiteName: "gtf-approots-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-approots")
             let store = AppSearchRootsStore(defaults: defaults)
             try expectEqual(store.userRoots, [], "默认没有用户目录，扫描只用系统位置")
             let systemPaths = QuickApplicationCatalog.systemRoots().map(\.path)
@@ -24,7 +24,7 @@ enum AppSearchRootsStoreTests {
             try expect(systemPaths.contains("/System/Applications"), "系统 roots 必须包含系统应用目录")
         }
         suite.test("add normalizes, folds volume aliases, and dedups") {
-            let defaults = UserDefaults(suiteName: "gtf-approots-add-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-approots-add")
             let store = AppSearchRootsStore(defaults: defaults)
             store.add("/Volumes/MacApps/Apps/")
             store.add("MacApps/Apps")
@@ -33,7 +33,7 @@ enum AppSearchRootsStoreTests {
                             "同一路径只保留一条（卷别名/尾斜杠归一后去重）")
         }
         suite.test("remove and reset only touch user roots") {
-            let defaults = UserDefaults(suiteName: "gtf-approots-rm-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-approots-rm")
             let store = AppSearchRootsStore(defaults: defaults)
             store.add("/Volumes/A/Apps")
             store.add("/Volumes/B/Apps")
@@ -47,7 +47,7 @@ enum AppSearchRootsStoreTests {
                 .appendingPathComponent("gtf-approots-live-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
-            let defaults = UserDefaults(suiteName: "gtf-approots-entries-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-approots-entries")
             let store = AppSearchRootsStore(defaults: defaults)
             store.add(directory.path)
             store.add("/Volumes/Definitely/Missing")
@@ -87,7 +87,7 @@ enum QuickApplicationCatalogRootsTests {
             }
             defer { try? FileManager.default.removeItem(at: base) }
 
-            let defaults = UserDefaults(suiteName: "gtf-approots-catalog-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-approots-catalog")
             let store = AppSearchRootsStore(defaults: defaults)
             store.add(firstRoot.path)
             QuickApplicationCatalog.invalidate()

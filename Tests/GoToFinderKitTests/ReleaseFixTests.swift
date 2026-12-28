@@ -10,7 +10,7 @@ enum ReleaseBehaviorTests {
         return url
     }
     private static func defaults() -> UserDefaults {
-        UserDefaults(suiteName: "gtf-release-\(UUID().uuidString)")!
+        temporaryDefaults("gtf-release")
     }
     private static func repoFile(_ relative: String) throws -> String {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -136,10 +136,90 @@ enum ReleaseComponentTests {
             try expect(!SidebarScanBudget.allows(row: SidebarScanBudget.maxRows, elapsedMs: 0), "行数封顶")
         }
         suite.test("app roots can be listed without touching the disk") {
-            let store = AppSearchRootsStore(defaults: UserDefaults(suiteName: "gtf-list-\(UUID().uuidString)")!)
+            let store = AppSearchRootsStore(defaults: temporaryDefaults("gtf-list"))
             store.add("/Volumes/Definitely/Missing")
             let listed = store.listedEntries()
             try expect(listed.contains { $0.isUserRoot && !$0.isMissing }, "列出阶段不做存在性检查")
+        }
+    }
+}
+
+/// 第二轮审阅发现的问题。
+enum ReviewRoundTwoTests {
+    private static var root: URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath) }
+    private static func swiftFiles(_ directory: String) throws -> [(name: String, source: String)] {
+        let base = root.appendingPathComponent(directory)
+        return try FileManager.default.contentsOfDirectory(atPath: base.path)
+            .filter { $0.hasSuffix(".swift") }
+            .map { ($0, try String(contentsOf: base.appendingPathComponent($0), encoding: .utf8)) }
+    }
+
+    static func register(_ suite: TestSuite) {
+        suite.test("reading an old entry keeps it alive across the next rotation") {
+            var cache = TwoGenerationCache<Int, Int>(capacity: 2)
+            for key in 1...3 { cache.insert(key, for: key) }
+            try expectEqual(cache.value(for: 1), 1)
+            cache.insert(4, for: 4)
+            try expectEqual(cache.value(for: 1), 1, "刚读过的不该被淘汰")
+            try expectNil(cache.value(for: 2))
+        }
+        suite.test("non-release builds never take the release archive names") {
+            let script = try String(contentsOf: root.appendingPathComponent("Scripts/build_app.sh"),
+                                    encoding: .utf8)
+            try expect(script.contains("GoToFinder-$VERSION$SUFFIX.zip"), "zip 名要带构建类型后缀")
+            try expect(script.contains("GoToFinder-$VERSION$SUFFIX.dmg"), "DMG 名要带构建类型后缀")
+        }
+        suite.test("tests create throwaway defaults only through the cleaning helper") {
+            let needle = "UserDefaults(suite" + "Name:"
+            let offenders = try swiftFiles("Tests/GoToFinderKitTests")
+                .filter { $0.name != "TestHarness.swift" && $0.source.contains(needle) }
+                .map(\.name).sorted()
+            try expectEqual(offenders, [], "直接创建的 suite 不会被清理")
+        }
+        suite.test("no app source reads launch arguments around ProbeArguments") {
+            for file in try swiftFiles("Sources/GoToFinder") where file.name != "ProbeArguments.swift" {
+                let reads = file.source.components(separatedBy: "\n")
+                    .filter { $0.contains("CommandLine.arguments") }
+                if file.name == "main.swift" {
+                    try expectEqual(reads.count, 1, "main.swift 只允许 --check-permissions 一处")
+                    try expect(reads[0].contains("--check-permissions"), reads[0])
+                } else {
+                    try expectEqual(reads, [], "\(file.name) 绕过了 ProbeArguments")
+                }
+            }
+            let script = try String(contentsOf: root.appendingPathComponent("Scripts/build_app.sh"),
+                                    encoding: .utf8)
+            try expectEqual(script.components(separatedBy: "-DGTF_PROBES").count, 2, "探针宏只能出现一处")
+        }
+    }
+}
+
+enum ReviewRoundTwoComponentTests {
+    static func register(_ suite: TestSuite) {
+        suite.test("detaching an app drops its pending scan") {
+            var queue = PanelScanCoalescer()
+            let request = PanelScanRequest(triggeredAt: 1, isRetry: false)
+            _ = queue.submit(request, for: 7)
+            _ = queue.submit(request, for: 7)
+            queue.reset(7)
+            try expectNil(queue.finished(7), "进程已解除监听，不能再补扫")
+            try expectNotNil(queue.submit(request, for: 7))
+        }
+        suite.test("a relisting keeps the missing badges until the recheck lands") {
+            let previous = [AppSearchRootEntry(path: "/Volumes/A", isUserRoot: true, isMissing: true)]
+            let listed = [AppSearchRootEntry(path: "/Volumes/A", isUserRoot: true, isMissing: false),
+                          AppSearchRootEntry(path: "/Volumes/B", isUserRoot: true, isMissing: false)]
+            let merged = AppSearchRootEntry.keepingMissing(listed, from: previous)
+            try expectEqual(merged.map(\.isMissing), [true, false])
+        }
+        suite.test("the sidebar budget is checked between AX nodes, not only between rows") {
+            var reads = 0
+            let path: String? = SidebarScanBudget.firstPath(in: [1, 2, 3, 4], allows: { reads < 2 },
+                                                            read: { _ in reads += 1; return nil })
+            try expectNil(path)
+            try expectEqual(reads, 2, "超预算后不再读下一个节点")
+            try expectEqual(SidebarScanBudget.firstPath(in: [1, 2], allows: { true },
+                                                        read: { $0 == 2 ? "/x" : nil }), "/x")
         }
     }
 }

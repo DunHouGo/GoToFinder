@@ -10,12 +10,16 @@ public struct TwoGenerationCache<Key: Hashable, Value> {
         self.capacity = max(1, capacity)
     }
 
-    public func value(for key: Key) -> Value? {
-        current[key] ?? previous[key]
+    /// 从上一代读到的条目搬回当前代，常用项不会在下一次轮换时丢掉。
+    public mutating func value(for key: Key) -> Value? {
+        if let value = current[key] { return value }
+        guard let value = previous.removeValue(forKey: key) else { return nil }
+        insert(value, for: key)
+        return value
     }
 
     public mutating func insert(_ value: Value, for key: Key) {
-        if current.count >= capacity {
+        if current.count >= capacity, current[key] == nil {
             previous = current
             current = [:]
         }
@@ -30,6 +34,16 @@ public enum SidebarScanBudget {
 
     public static func allows(row: Int, elapsedMs: Double) -> Bool {
         row < maxRows && elapsedMs <= maxMs
+    }
+
+    /// 逐个节点读路径，每次读之前查预算：超时最多多花一次 AX 读取。
+    public static func firstPath<Node>(in nodes: [Node], allows: () -> Bool,
+                                       read: (Node) -> String?) -> String? {
+        for node in nodes {
+            guard allows() else { return nil }
+            if let path = read(node) { return path }
+        }
+        return nil
     }
 }
 

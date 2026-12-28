@@ -12,6 +12,16 @@ public struct AppSearchRootEntry: Equatable, Sendable {
         self.isUserRoot = isUserRoot
         self.isMissing = isMissing
     }
+
+    /// 重新列出目录时沿用已知的失效标记，等后台复查结果回来再更新。
+    public static func keepingMissing(_ listed: [AppSearchRootEntry],
+                                      from previous: [AppSearchRootEntry]) -> [AppSearchRootEntry] {
+        let missing = Set(previous.filter(\.isMissing).map(\.path))
+        return listed.map {
+            AppSearchRootEntry(path: $0.path, isUserRoot: $0.isUserRoot,
+                               isMissing: $0.isMissing || missing.contains($0.path))
+        }
+    }
 }
 
 /// App 启动目录（用户可加的外置盘 App 目录）。

@@ -142,11 +142,14 @@ public enum SidebarSelector {
             // 按 SidebarScanBudget 收口：AX 读取按行计费。
             let started = CFAbsoluteTimeGetCurrent()
             for (index, row) in rows.enumerated() {
-                guard SidebarScanBudget.allows(
-                    row: index, elapsedMs: (CFAbsoluteTimeGetCurrent() - started) * 1000) else {
+                let withinBudget = {
+                    SidebarScanBudget.allows(row: index,
+                                             elapsedMs: (CFAbsoluteTimeGetCurrent() - started) * 1000)
+                }
+                guard withinBudget() else {
                     return Selection(selected: false, label: nil, reason: "formFallback/scanBudget")
                 }
-                guard row.selectable, let path = resolvePath(of: row.element),
+                guard row.selectable, let path = resolvePath(of: row.element, allows: withinBudget),
                       PathCanonical.isSame(path, target) else { continue }
                 return select(row, reason: "zeroForm/pathMatch(AXURL)",
                               candidates: [Candidate(label: row.label, path: target)])
@@ -212,13 +215,14 @@ public enum SidebarSelector {
     }
 
 
-    private static func resolvePath(of row: AXUIElement) -> String? {
+    private static func resolvePath(of row: AXUIElement,
+                                    allows: () -> Bool = { true }) -> String? {
         var nodes: [AXUIElement] = [row]
         for child in AXSupport.children(row) {
             nodes.append(child)
             nodes.append(contentsOf: AXSupport.children(child).prefix(6))
         }
-        for node in nodes {
+        return SidebarScanBudget.firstPath(in: nodes, allows: allows) { node in
             if let url = AXSupport.urlString(node, kAXURLAttribute as String),
                !url.contains(".file/id="), url.hasPrefix("/") {
                 return url
@@ -228,8 +232,8 @@ public enum SidebarSelector {
                     return text
                 }
             }
+            return nil
         }
-        return nil
     }
 
     private static func panelWindow(for panel: PanelInfo) -> AXUIElement? {

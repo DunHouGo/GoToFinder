@@ -42,7 +42,7 @@ enum ScanDepthPolicyTests {
         }
 
         suite.test("legacy scan depth is read as a cap and tolerates dirty values") {
-            let defaults = UserDefaults(suiteName: "ScanDepthPolicy-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("ScanDepthPolicy")
             let settings = AppSettings(defaults: defaults)
             try expectNil(settings.legacyScanDepthCap, "没有旧键时不限制自动档")
 

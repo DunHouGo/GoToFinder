@@ -29,7 +29,7 @@ enum BenchLatencyGateTests {
 enum ClipboardPromptSettingTests {
     static func register(_ suite: TestSuite) {
         suite.test("clipboard path prompt defaults off and persists when enabled") {
-            let defaults = UserDefaults(suiteName: "gtf-clipboard-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-clipboard")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.clipboardPathPromptEnabled, false,
                             "读剪贴板并弹窗属于隐私敏感行为，必须默认关闭")

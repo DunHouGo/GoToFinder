@@ -92,6 +92,32 @@ func suite(_ name: String) -> TestSuite {
     return s
 }
 
+private let temporarySuitesLock = NSLock()
+private var temporarySuites: [String] = []
+
+/// 测试用的一次性 UserDefaults；跑完由 runner 删掉，不在 ~/Library/Preferences 里堆文件。
+func temporaryDefaults(_ prefix: String) -> UserDefaults {
+    temporaryDefaults(named: "\(prefix)-\(UUID().uuidString)")!
+}
+
+/// 需要用同一个名字重新打开时用这个；同样会在跑完后删除。
+func temporaryDefaults(named name: String) -> UserDefaults? {
+    temporarySuitesLock.lock()
+    temporarySuites.append(name)
+    temporarySuitesLock.unlock()
+    return UserDefaults(suiteName: name)
+}
+
+private func removeTemporaryDefaults() {
+    let preferences = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Preferences")
+    for name in temporarySuites {
+        UserDefaults.standard.removePersistentDomain(forName: name)
+        CFPreferencesAppSynchronize(name as CFString)
+        try? FileManager.default.removeItem(at: preferences.appendingPathComponent("\(name).plist"))
+    }
+}
+
 func runAllSuites() async -> Never {
     let filter = commandLineValue("--filter")?.lowercased()
     let listOnly = CommandLine.arguments.contains("--list")
@@ -143,6 +169,7 @@ func runAllSuites() async -> Never {
     }
     print("\n────────────────────────")
     print("\(total - failed)/\(total) passed, \(failed) failed")
+    removeTemporaryDefaults()
     exit(failed == 0 ? 0 : 1)
 }
 

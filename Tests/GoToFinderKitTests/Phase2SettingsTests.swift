@@ -140,7 +140,7 @@ enum DiagnosticsGateTests {
 enum SettingsDefaultsTests {
     static func register(_ suite: TestSuite) {
         suite.test("diagnostics logging defaults on and round-trips") {
-            let defaults = UserDefaults(suiteName: "gtf-settings-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-settings")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.diagnosticsEnabled, true, "logging on by default")
             settings.diagnosticsEnabled = false
@@ -149,7 +149,7 @@ enum SettingsDefaultsTests {
 
         // 菜单栏图标可能被 Hidden Bar/Bartender 折叠到屏幕外，Dock 是用户可选的可靠入口。
         suite.test("show in dock defaults off, persists, and maps to the right activation policy") {
-            let defaults = UserDefaults(suiteName: "gtf-dock-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-dock")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.showInDock, false, "default off")
             settings.showInDock = true
@@ -161,7 +161,7 @@ enum SettingsDefaultsTests {
         }
 
         suite.test("history retention defaults to 30 days and clamps") {
-            let defaults = UserDefaults(suiteName: "gtf-retention-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-retention")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.historyRetentionDays, 30, "default retention")
             settings.historyRetentionDays = 7
@@ -171,7 +171,7 @@ enum SettingsDefaultsTests {
         }
 
         suite.test("overlay surface opacity defaults to 100 percent and clamps") {
-            let defaults = UserDefaults(suiteName: "gtf-opacity-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("gtf-opacity")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.overlaySurfaceOpacityPercent, 100, "默认维持当前观感")
             settings.overlaySurfaceOpacityPercent = 80

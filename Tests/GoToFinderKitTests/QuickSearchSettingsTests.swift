@@ -17,7 +17,7 @@ enum QuickSearchSettingsTests {
         }
 
         suite.test("quick search settings default to Listary behaviour") {
-            let defaults = UserDefaults(suiteName: "QuickSearchSettings-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("QuickSearchSettings")
             let settings = AppSettings(defaults: defaults)
             try expect(settings.typeToFilterPanel, "Type-to-filter 默认开启")
             try expectEqual(settings.quickSearchHotkeyBinding.displayName, "⌥Space", "默认热键 ⌥Space")
@@ -26,7 +26,7 @@ enum QuickSearchSettingsTests {
         }
 
         suite.test("legacy scan depth is clamped to one through three") {
-            let defaults = UserDefaults(suiteName: "QuickSearchDepth-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("QuickSearchDepth")
             let settings = AppSettings(defaults: defaults)
             defaults.set(0, forKey: "quickSearchScanDepth")
             try expectEqual(settings.legacyScanDepthCap, 1, "下限 1")

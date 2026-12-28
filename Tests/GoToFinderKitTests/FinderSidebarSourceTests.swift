@@ -132,7 +132,7 @@ enum FinderSidebarSourceTests {
 
         suite.test("show Finder sidebar setting defaults on and persists") {
             let name = "gtf.test.finderSidebar.\(UUID().uuidString)"
-            let defaults = try expectNotNil(UserDefaults(suiteName: name))
+            let defaults = try expectNotNil(temporaryDefaults(named: name))
             defer { defaults.removePersistentDomain(forName: name) }
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.showFinderSidebar, true, "default is on")

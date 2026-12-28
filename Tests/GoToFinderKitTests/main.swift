@@ -103,6 +103,8 @@ PanelScanGateTests.register(suite("PanelScanGate"))
 AppLaunchOrderTests.register(suite("AppLaunchOrder"))
 ReleaseBehaviorTests.register(suite("ReleaseBehavior"))
 ReleaseComponentTests.register(suite("ReleaseComponent"))
+ReviewRoundTwoTests.register(suite("ReviewRoundTwo"))
+ReviewRoundTwoComponentTests.register(suite("ReviewRoundTwoComponent"))
 registerPanelDirectoryChipTests()
 
 await runAllSuites()

@@ -54,7 +54,7 @@ enum HotkeyBindingTests {
         }
 
         suite.test("settings persist the recorded binding and still read the old format") {
-            let defaults = UserDefaults(suiteName: "HotkeyBinding-\(UUID().uuidString)")!
+            let defaults = temporaryDefaults("HotkeyBinding")
             let settings = AppSettings(defaults: defaults)
             try expectEqual(settings.quickSearchHotkeyBinding, .defaultValue, "默认 ⌥Space")
 

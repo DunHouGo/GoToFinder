@@ -6,7 +6,7 @@ enum PlacementModeSettingsTests {
     static func register(_ suite: TestSuite) {
         suite.test("placement mode defaults to auto and persists") {
             let name = "gtf-placement-\(UUID().uuidString)"
-            let defaults = try expectNotNil(UserDefaults(suiteName: name), "suite defaults")
+            let defaults = try expectNotNil(temporaryDefaults(named: name), "suite defaults")
             defer { defaults.removePersistentDomain(forName: name) }
             let settings = AppSettings(defaults: defaults)
 
@@ -21,7 +21,7 @@ enum PlacementModeSettingsTests {
 
         suite.test("unknown raw value falls back to auto") {
             let name = "gtf-placement-bad-\(UUID().uuidString)"
-            let defaults = try expectNotNil(UserDefaults(suiteName: name), "suite defaults")
+            let defaults = try expectNotNil(temporaryDefaults(named: name), "suite defaults")
             defer { defaults.removePersistentDomain(forName: name) }
             defaults.set("nonsense", forKey: "overlayPlacementMode")
             try expectEqual(AppSettings(defaults: defaults).overlayPlacementMode, .auto, "脏值回退")

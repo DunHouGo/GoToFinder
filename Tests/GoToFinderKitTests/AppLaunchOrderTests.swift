@@ -11,7 +11,7 @@ enum AppLaunchOrderTests {
     private static let rules = ExclusionRules(folderEntries: [])
 
     private static func store() -> AppLaunchStore {
-        AppLaunchStore(defaults: UserDefaults(suiteName: "gtf-launch-\(UUID().uuidString)")!)
+        AppLaunchStore(defaults: temporaryDefaults("gtf-launch"))
     }
 
     private static func session(_ names: [String], _ order: AppLaunchOrder) -> QuickSearchSession {
