@@ -21,10 +21,16 @@ enum OverlayZOrderPolicyTests {
     }
 
     static func register(_ suite: TestSuite) {
-        suite.test("panel frontmost orders overlay directly above it at panel level") {
+        // 同层时点一下面板，它就压到浮层前面，要等下一轮轮询才排回来（看起来闪一下）。
+        suite.test("panel app frontmost keeps the bar one level above the panel") {
             let decision = OverlayZOrderPolicy.decide(input(front: panelPID))
             try expectEqual(decision.order, .abovePanel)
-            try expectEqual(decision.level, 0, "level 必须与面板一致，不能无条件 floating")
+            try expectEqual(decision.level, 1, "one above the panel")
+        }
+
+        suite.test("the raised level follows the panel level") {
+            let decision = OverlayZOrderPolicy.decide(input(front: panelPID, panelLevel: 8))
+            try expectEqual(decision.level, 9, "one above a modal panel")
         }
 
         suite.test("covering window from another app keeps overlay visible at panel level") {
@@ -39,6 +45,18 @@ enum OverlayZOrderPolicyTests {
             let decision = OverlayZOrderPolicy.decide(input(front: otherPID))
             try expectEqual(decision.isHidden, false)
             try expectEqual(decision.level, 0)
+        }
+
+        // 降层后窗口会排在该层最前，不重排就压住了刚切过去的别的 App。
+        suite.test("lowering the bar for another app restacks it just above the panel") {
+            let decision = OverlayZOrderPolicy.decide(input(front: otherPID, overlayLevel: 1))
+            try expectEqual(decision.level, 0)
+            try expectEqual(decision.restackAfterLowering, true)
+        }
+
+        suite.test("a bar already at panel level is left where it is") {
+            let decision = OverlayZOrderPolicy.decide(input(front: otherPID, overlayLevel: 0))
+            try expectEqual(decision.restackAfterLowering, false)
         }
 
         suite.test("minimized panel hides overlay") {

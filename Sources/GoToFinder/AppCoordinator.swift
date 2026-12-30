@@ -704,16 +704,14 @@ final class AppCoordinator {
                     return
                 }
                 switch result {
-                case .success:
+                case .success(let after):
                     // 红线：先复核面板真实目录，未通过不得写历史、不得显示成功。
-                    let after = PanelPathReader.currentDirectory(for: live)
-                    let label = PanelPathReader.directoryLabel(for: live)
-                    let verification = JumpVerification.evaluate(target: target, panelDirAfter: after?.path)
+                    // `after` 是 jumper 刚从面板读回的目录；不再读一次 AX，避免推迟提示。
+                    let verification = JumpVerification.evaluate(target: target, panelDirAfter: after)
                     Diagnostics.shared.log("auto jump verify target=\(target) "
-                        + "panelDir=\(after?.path ?? "<unreadable>") "
-                        + "saveWhere=\(label ?? "-") evidence=\(verification.evidence)")
+                        + "panelDir=\(after) evidence=\(verification.evidence)")
                     guard verification.passed else {
-                        let detail = "panelDir after=\"\(after?.path ?? "<unreadable>")\" "
+                        let detail = "panelDir after=\"\(after)\" "
                             + "evidence=\(verification.evidence)"
                         Diagnostics.shared.error("auto jump unverified: \(detail)")
                         self.overlay.showFailure(
@@ -841,12 +839,12 @@ final class AppCoordinator {
                 return
             }
             switch result {
-            case .success:
+            case .success(let after):
                 // 红线：只有面板真实目录复核到目标才算成功；否则不写历史、不显示绿色成功。
-                let after = PanelPathReader.currentDirectory(for: live)?.path
+                // `after` 是 jumper 刚从面板读回的目录；不再读一次 AX，避免推迟提示。
                 let verification = JumpVerification.evaluate(target: item.path, panelDirAfter: after)
                 guard verification.passed else {
-                    let detail = "panelDir after=\"\(after ?? "<unreadable>")\" "
+                    let detail = "panelDir after=\"\(after)\" "
                         + "evidence=\(verification.evidence)"
                     Diagnostics.shared.error("jump unverified \(live.bundleID) -> \(item.path) \(detail)")
                     self.overlay.showFailure(
@@ -870,7 +868,7 @@ final class AppCoordinator {
                 self.overlay.showStatus(completionStatus ?? L10n.format(.overlayStatusJumpedFormat, item.displayName),
                                         isError: false)
                 Diagnostics.shared.log("jump verified \(live.bundleID) -> \(item.path) "
-                    + "panelDir after=\(after ?? "<unreadable>")")
+                    + "panelDir after=\(after)")
             case .failure(let error):
                 // 只有面板目录真的没变时才走这里：状态与日志都以实际目录为准。
                 let after = PanelPathReader.currentDirectory(for: live)?.path

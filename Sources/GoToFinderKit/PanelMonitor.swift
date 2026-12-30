@@ -340,8 +340,11 @@ public final class PanelMonitor {
     private func tick() {
         for pid in Array(sessions.keys) {
             guard let session = sessions[pid] else { continue }
-            guard AXSupport.isAlive(session.element),
-                  let frame = AXSupport.frame(of: session.element), frame.width > 1 else {
+            let frame: CGRect
+            switch AXSupport.probePanel(session.element) {
+            case .present(let current): frame = current
+            case .busy: continue
+            case .gone:
                 closeSession(pid: pid)
                 continue
             }
@@ -375,9 +378,9 @@ public final class PanelMonitor {
                 return
             }
             let sameElement = CFEqual(session.element, element)
-            let alive = AXSupport.isAlive(session.element)
-            let frame = AXSupport.frame(of: session.element)
-            let onScreen = (frame?.width ?? 0) > 1
+            // 读超时只说明目标 App 忙：面板仍按在屏处理。
+            let alive = AXSupport.probePanel(session.element) != .gone
+            let onScreen = alive
             let close = PanelHidePolicy.shouldClose(notification: name, sameElement: sameElement,
                                                     panelAlive: alive, panelOnScreen: onScreen)
             Diagnostics.shared.log("panel hide event name=\(name) pid=\(pid) sameElement=\(sameElement) "

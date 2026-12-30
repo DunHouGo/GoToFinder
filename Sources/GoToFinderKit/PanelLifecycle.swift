@@ -42,6 +42,24 @@ public enum PanelHidePolicy {
     }
 }
 
+/// 面板元素的一次存活探测。目标 App 忙着加载目录时 AX 读取会超时（`cannotComplete`），
+/// 面板其实还在屏幕上；当成关闭会让浮层先隐藏再重建（闪烁），并作废在途的跳转。
+public enum PanelProbe: Equatable, Sendable {
+    case present(CGRect)
+    case busy
+    case gone
+
+    /// `frame` 只在角色读取成功后才调用：面板忙时每多读一次就多阻塞一个超时周期。
+    public static func evaluate(role: AXError, frame: () -> (AXError, CGRect?)) -> PanelProbe {
+        if role == .cannotComplete { return .busy }
+        guard role == .success else { return .gone }
+        let (code, rect) = frame()
+        if code == .cannotComplete { return .busy }
+        guard code == .success, let rect, rect.width > 1 else { return .gone }
+        return .present(rect)
+    }
+}
+
 /// 保证同一时间只有一个浮层对应一个面板：新面板出现即替换旧面板，关闭只认当前面板。
 public struct ActivePanelTracker: Sendable {
     public enum Decision: Equatable, Sendable {

@@ -53,6 +53,39 @@ enum PanelLifecycleTests {
             try expectEqual(PanelNotificationRouter.action(for: kAXApplicationActivatedNotification as String), .reevaluate)
         }
 
+        // 切换目录时目标 App 忙着加载，AX 读取超时（cannotComplete）≠ 面板关闭。
+        suite.test("a timed out role read keeps the panel") {
+            let probe = PanelProbe.evaluate(role: .cannotComplete, frame: { (.success, .zero) })
+            try expectEqual(probe, .busy)
+        }
+        suite.test("a timed out frame read keeps the panel") {
+            let probe = PanelProbe.evaluate(role: .success, frame: { (.cannotComplete, nil) })
+            try expectEqual(probe, .busy)
+        }
+        suite.test("a busy panel is not asked for its frame") {
+            var frameReads = 0
+            _ = PanelProbe.evaluate(role: .cannotComplete, frame: {
+                frameReads += 1
+                return (.cannotComplete, nil)
+            })
+            try expectEqual(frameReads, 0, "each extra read blocks the main thread for 250ms")
+        }
+        suite.test("a destroyed element is gone") {
+            let probe = PanelProbe.evaluate(role: .invalidUIElement, frame: { (.success, .zero) })
+            try expectEqual(probe, .gone)
+        }
+        suite.test("a collapsed frame is gone") {
+            let probe = PanelProbe.evaluate(role: .success, frame: {
+                (.success, CGRect(x: 0, y: 0, width: 0, height: 0))
+            })
+            try expectEqual(probe, .gone)
+        }
+        suite.test("a readable panel reports its frame") {
+            let frame = CGRect(x: 100, y: 100, width: 600, height: 400)
+            let probe = PanelProbe.evaluate(role: .success, frame: { (.success, frame) })
+            try expectEqual(probe, .present(frame))
+        }
+
         suite.test("unknown notification is ignored") {
             try expectNil(PanelNotificationRouter.action(for: "AXSomethingElse"))
         }

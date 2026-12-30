@@ -57,8 +57,12 @@ public enum AXSupport {
 
     public static func frame(of element: AXUIElement) -> CGRect? {
         guard let posRef = copyValue(element, kAXPositionAttribute as String),
-              let sizeRef = copyValue(element, kAXSizeAttribute as String),
-              CFGetTypeID(posRef) == AXValueGetTypeID(),
+              let sizeRef = copyValue(element, kAXSizeAttribute as String) else { return nil }
+        return rect(position: posRef, size: sizeRef)
+    }
+
+    private static func rect(position posRef: CFTypeRef, size sizeRef: CFTypeRef) -> CGRect? {
+        guard CFGetTypeID(posRef) == AXValueGetTypeID(),
               CFGetTypeID(sizeRef) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         var size = CGSize.zero
@@ -79,6 +83,22 @@ public enum AXSupport {
             titles.append(contentsOf: buttonTitles(in: child, depth: depth + 1))
         }
         return titles
+    }
+
+    /// 带错误码的存活探测：区分“读超时”和“元素没了”。
+    public static func probePanel(_ element: AXUIElement) -> PanelProbe {
+        var role: CFTypeRef?
+        let roleCode = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        return PanelProbe.evaluate(role: roleCode) {
+            var position: CFTypeRef?
+            var size: CFTypeRef?
+            var code = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position)
+            if code == .success {
+                code = AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size)
+            }
+            guard code == .success, let position, let size else { return (code, nil) }
+            return (code, rect(position: position, size: size))
+        }
     }
 
     public static func isAlive(_ element: AXUIElement) -> Bool {

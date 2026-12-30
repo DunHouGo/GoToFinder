@@ -122,7 +122,10 @@ public enum AXPathReader {
     public static let maxDepth = 14
     public static let nodeBudget = 1200
 
-    public static func candidates(in window: AXUIElement) -> [AXPathCandidate] {
+    /// `shallowestParentFirst`：文件面板的列表/图标视图只显示一个目录，更深的父目录来自
+    /// 合并进来的应用或展开的子目录。访达窗口保持默认的“最深优先”。
+    public static func candidates(in window: AXUIElement,
+                                  shallowestParentFirst: Bool = false) -> [AXPathCandidate] {
         var result: [AXPathCandidate] = []
         var seen = Set<String>()
         var budget = nodeBudget
@@ -151,7 +154,8 @@ public enum AXPathReader {
         // 多栏视图下各栏会给出不同祖先目录，取层数最深的 3 个作为候选。
         var itemParents: [String] = []
         walk(window, depth: 0, budget: &budget, add: add, itemParents: &itemParents)
-        for parent in depthSorted(itemParents).prefix(3) {
+        for parent in orderedItemParents(itemParents,
+                                         shallowestFirst: shallowestParentFirst).prefix(3) {
             add(AXPathCandidate(kind: .itemParent, source: "itemURL.parent", raw: parent))
         }
 
@@ -162,11 +166,15 @@ public enum AXPathReader {
         return result
     }
 
-    private static func depthSorted(_ paths: [String]) -> [String] {
-        var seen = Set<String>()
-        return paths
-            .filter { seen.insert($0).inserted }
-            .sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }
+    /// 去重后按层级排序；同一层级里出现次数多的在前。
+    public static func orderedItemParents(_ paths: [String], shallowestFirst: Bool) -> [String] {
+        let counts = Dictionary(paths.map { ($0, 1) }, uniquingKeysWith: +)
+        func depth(_ path: String) -> Int { path.split(separator: "/").count }
+        return counts.keys.sorted { a, b in
+            if depth(a) != depth(b) { return shallowestFirst == (depth(a) < depth(b)) }
+            if counts[a] != counts[b] { return counts[a, default: 0] > counts[b, default: 0] }
+            return a < b
+        }
     }
 
     private static func walk(_ element: AXUIElement, depth: Int, budget: inout Int,
@@ -318,7 +326,16 @@ public enum PanelPathReader {
     public static func currentDirectory(for panel: PanelInfo,
                                         isDirectory: (String) -> Bool = PathKey.isExistingDirectory)
         -> (path: String, source: String)? {
-        let candidates = window(for: panel).map { AXPathReader.candidates(in: $0) } ?? []
+        guard let window = window(for: panel) else { return nil }
+        // 分栏视图按各栏的选中项判定；通用遍历从列表项反推父目录，对它会读错。
+        let columns = ColumnViewReader.columns(in: window)
+        if let columns,
+           let path = ColumnViewDirectory.resolve(columns: columns,
+                                                  isFolder: ColumnViewDirectory.isBrowsableFolder),
+           isDirectory(path) {
+            return (path, "columnView")
+        }
+        let candidates = AXPathReader.candidates(in: window, shallowestParentFirst: columns == nil)
         return AXPathResolver.resolve(candidates, isDirectory: isDirectory)
     }
 

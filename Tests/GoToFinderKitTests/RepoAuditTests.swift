@@ -32,6 +32,24 @@ enum RepoAuditTests {
             try expect(coordinator.contains("clipboardPathPromptEnabled"),
                         "剪贴板询问必须走设置开关，而不是探针参数之外无条件启用")
         }
+        suite.test("jump success reuses the jumper's verified directory instead of rereading") {
+            let coordinator = try repoFile("Sources/GoToFinder/AppCoordinator.swift")
+            // 剩下的读取：自动跳转决策前、浮层 chip 后台读取、跳转失败时写日志。
+            try expectEqual(occurrences(of: "PanelPathReader.currentDirectory(", in: coordinator), 3,
+                            "directory reads in AppCoordinator")
+            try expectEqual(occurrences(of: "PanelPathReader.directoryLabel(", in: coordinator), 1,
+                            "where label reads in AppCoordinator")
+            // 红线：两条写历史的成功路径仍然要拿实际读数和目标比对。
+            try expectEqual(occurrences(of: "JumpVerification.evaluate(target:", in: coordinator), 2,
+                            "success paths that recheck the directory")
+        }
+
+        suite.test("the raised bar is lowered as soon as another app activates") {
+            let monitor = try repoFile("Sources/GoToFinder/OverlayZOrderMonitor.swift")
+            try expectEqual(occurrences(of: "NSWorkspace.didActivateApplicationNotification", in: monitor), 1,
+                            "waiting for the 150ms tick leaves the bar above the new app")
+        }
+
         suite.test("store no longer ships the misleading removeMissing dead path") {
             let store = try repoFile("Sources/GoToFinderKit/SQLiteStore.swift")
             try expect(!store.contains("func removeMissing"),

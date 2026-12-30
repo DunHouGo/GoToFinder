@@ -43,8 +43,10 @@ public struct OverlayZOrderDecision: Equatable, Sendable {
     }
 
     public let order: Order
-    /// 浮层应采用的窗口层级（永远对齐面板，而不是无条件 floating）。
+    /// 浮层应采用的窗口层级（跟着面板走，而不是无条件 floating）。
     public let level: Int
+    /// 降层会把浮层排到目标层级的最前，需要再排回面板正上方，才能被别的 App 盖住。
+    public var restackAfterLowering: Bool = false
 
     public var isHidden: Bool {
         if case .hide = order { return true }
@@ -53,9 +55,9 @@ public struct OverlayZOrderDecision: Equatable, Sendable {
 }
 
 /// 浮层的 z 序完全跟着面板窗口走：
-/// - level 永远与面板一致；
-/// - 面板所在 App 在前台时抬到面板正上方；
-/// - 别的 App 在前台时不抢层级，让浮层和面板一起被盖住；
+/// - 面板所在 App 在前台时比面板高一层：同层时点一下面板，它就压到浮层前面，
+///   要等下一轮轮询才排回来，看起来是闪一下；
+/// - 别的 App 在前台时回到面板层级，让浮层和面板一起被盖住；
 /// - 只有面板消失/最小化/离屏才 hide。
 public enum OverlayZOrderPolicy {
     public static func decide(_ input: OverlayZOrderInput) -> OverlayZOrderDecision {
@@ -73,9 +75,11 @@ public enum OverlayZOrderPolicy {
         if let panelNumber = input.panelWindowNumber,
            let front = input.frontWindowOwner, front == input.panelPID,
            panelNumber > 0 {
-            return OverlayZOrderDecision(order: .abovePanel, level: input.panelLevel)
+            return OverlayZOrderDecision(order: .abovePanel, level: input.panelLevel + 1)
         }
-        return OverlayZOrderDecision(order: .sameLevelRestack, level: input.panelLevel)
+        let lowering = input.overlayLevel > input.panelLevel && (input.panelWindowNumber ?? 0) > 0
+        return OverlayZOrderDecision(order: .sameLevelRestack, level: input.panelLevel,
+                                     restackAfterLowering: lowering)
     }
 
     /// 按 pid + frame 在窗口列表里定位面板。ownerName 不可靠（本地化/同名 App）。

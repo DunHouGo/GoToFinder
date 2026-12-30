@@ -288,8 +288,9 @@ public final class DialogJumper {
         self.started = CFAbsoluteTimeGetCurrent()
     }
 
+    /// 成功时返回复核通过的那次面板目录读数，调用方不必为了复核再读一次 AX。
     public func jump(to path: String, panel: PanelInfo,
-                     shouldAbort once: (@Sendable () -> Bool)? = nil) async -> Result<Void, JumpFailure> {
+                     shouldAbort once: (@Sendable () -> Bool)? = nil) async -> Result<String, JumpFailure> {
         let isAborted = once ?? shouldAbort
         started = CFAbsoluteTimeGetCurrent()
         guard ax.isTrusted else { return .failure(.accessibilityNotTrusted) }
@@ -345,11 +346,11 @@ public final class DialogJumper {
                 if learnedSelection.selected {
                     log("sidebar select label=\"\(learnedLabel)\" reason=zeroForm/learned")
                     let reached = await waitForPanelDir()
-                    if reached.hit {
+                    if reached.hit, let directory = reached.dir {
                         SidebarLabelCacheStore.shared.learn(app: appKey, label: learnedLabel,
                                                             path: path)
-                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(reached.dir ?? "-")\" learned=true")
-                        return .success(())
+                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(directory)\" learned=true")
+                        return .success(directory)
                     }
                     log("sidebar learned label did not reach target readback=\"\(reached.dir ?? "-")\" -> normal path")
                 }
@@ -367,7 +368,7 @@ public final class DialogJumper {
                 let candidates = selection.candidates.isEmpty
                     ? [SidebarSelector.Candidate(label: selection.label ?? "", path: nil)]
                     : selection.candidates
-                var reachedTarget = false
+                var confirmedDirectory: String?
                 for (index, candidate) in candidates.prefix(SidebarCandidateTrial.maxRows).enumerated() {
                     let attempt: SidebarSelector.Selection
                     if index == 0 {
@@ -383,18 +384,18 @@ public final class DialogJumper {
                     }
                     guard attempt.selected else { continue }
                     let reached = await waitForPanelDir()
-                    if reached.hit {
+                    if reached.hit, let directory = reached.dir {
                         if !candidate.label.isEmpty {
                             SidebarLabelCacheStore.shared.learn(app: appKey, label: candidate.label,
                                                                 path: path)
                         }
-                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(reached.dir ?? "-")\"")
-                        reachedTarget = true
+                        log("sidebar jump confirmed target=\"\(path)\" panelDir=\"\(directory)\"")
+                        confirmedDirectory = directory
                         break
                     }
                     log("sidebar candidate \(index + 1) did not reach target readback=\"\(reached.dir ?? "-")\"")
                 }
-                if reachedTarget { return .success(()) }
+                if let confirmedDirectory { return .success(confirmedDirectory) }
                 log("sidebar select did not reach target -> fallback to ⌘⇧G")
             } else {
                 log("sidebar skip reason=\(selection.reason) target=\"\(path)\" names=\(names) -> fallback to ⌘⇧G")
@@ -521,34 +522,28 @@ public final class DialogJumper {
     /// Save 面板的位置显示名只写日志，不参与判定：同名不能证明同目录。
     private func confirmNavigation(path: String, panel: PanelInfo, field: AXFieldSnapshot,
                                    directoryBefore: String?,
-                                   isAborted: @Sendable () -> Bool) async -> Result<Void, JumpFailure> {
-        let afterReturn = panelDirectory(panel)
-        let labelAfterReturn = panelDirectoryLabel(panel)
-        log("panelDir before=\"\(directoryBefore ?? "<unreadable>")\" "
-            + "afterReturn=\"\(afterReturn ?? "<unreadable>")\" "
-            + "saveWhereAfterReturn=\"\(labelAfterReturn ?? "-")\"")
+                                   isAborted: @Sendable () -> Bool) async -> Result<String, JumpFailure> {
+        // 每次 AX 读取都会推迟“已跳转”提示：这里只读判定需要的值，诊断用的值只在失败时读。
         var lastDir: String?
-        var lastLabel: String?
         var lastForm = false
         for poll in 0..<Self.settlePollCount {
             await wait(Self.settlePollInterval)
             if let aborted = abortIfSuperseded(isAborted) { return aborted }
             let directory = panelDirectory(panel)
-            let label = panelDirectoryLabel(panel)
             let form = formPresent(panel)
             lastDir = directory
-            lastLabel = label
             lastForm = form
-            // 红线：只认面板真实目录。Save 面板的位置显示名只写进日志，不参与判定。
+            // 红线：只认面板真实目录。Save 面板的位置显示名只进失败诊断，不参与判定。
             let verification = JumpVerification.evaluate(target: path, panelDirAfter: directory)
             // 逐字打印参与比较的两个值，不再用省略号，便于核对 B/A 不会看错。
             log("verify[\(poll)] compare target=\"\(path)\" "
                 + "panelDirBefore=\"\(directoryBefore ?? "<unreadable>")\" "
                 + "panelDirAfter=\"\(directory ?? "<unreadable>")\" "
-                + "evidence=\(verification.evidence) "
-                + "saveWhere=\"\(label ?? "-")\" form=\(form)")
-            guard verification.passed else { continue }
+                + "evidence=\(verification.evidence) form=\(form)")
+            guard verification.passed, let directory else { continue }
 
+            var confirmedDirectory = directory
+            var formRemains = form
             if form {
                 // 导航成功但表单未关：补一次终止动作。不要用 Esc，否则可能把目录退回去。
                 log("navigation ok but form still present -> terminate")
@@ -561,13 +556,11 @@ public final class DialogJumper {
                     stillForm = formPresent(panel)
                 }
                 let dirAfterTerminate = panelDirectory(panel)
-                let labelAfterTerminate = panelDirectoryLabel(panel)
-                log("form after terminate=\(stillForm) panelDir=\"\(dirAfterTerminate ?? "<unreadable>")\" "
-                    + "saveWhere=\"\(labelAfterTerminate ?? "-")\"")
+                log("form after terminate=\(stillForm) panelDir=\"\(dirAfterTerminate ?? "<unreadable>")\"")
                 // 终止动作不能把目录退回去；若退回，继续轮询而不是报成功。
                 let afterTerminate = JumpVerification.evaluate(target: path,
                                                                panelDirAfter: dirAfterTerminate)
-                guard afterTerminate.passed else {
+                guard afterTerminate.passed, let dirAfterTerminate else {
                     log("terminate moved panelDir away from target -> keep polling")
                     continue
                 }
@@ -577,12 +570,15 @@ public final class DialogJumper {
                     log("jump not confirmed: \(detail)")
                     return .failure(.jumpNotConfirmed(detail: detail))
                 }
+                confirmedDirectory = dirAfterTerminate
+                formRemains = stillForm
             }
-            let after = panelDirectory(panel) ?? "<unreadable>"
-            log("jump confirmed target=\"\(path)\" panelDir=\"\(after)\" form=\(formPresent(panel))")
-            return .success(())
+            log("jump confirmed target=\"\(path)\" panelDir=\"\(confirmedDirectory)\" "
+                + "form=\(formRemains)")
+            return .success(confirmedDirectory)
         }
-        let detail = "panelDir=\"\(lastDir ?? "<unreadable>")\" saveWhere=\"\(lastLabel ?? "-")\" "
+        let label = panelDirectoryLabel(panel)
+        let detail = "panelDir=\"\(lastDir ?? "<unreadable>")\" saveWhere=\"\(label ?? "-")\" "
             + "期望=\"\(path)\" before=\"\(directoryBefore ?? "<unreadable>")\" form=\(lastForm)"
         log("jump not confirmed: \(detail)")
         return .failure(.jumpNotConfirmed(detail: detail))
@@ -591,7 +587,7 @@ public final class DialogJumper {
     private func fallbackTyping(path: String, panel: PanelInfo, target: AXFieldSnapshot,
                                 axWrite: (code: Int32, observed: String?)?,
                                 directoryBefore: String?,
-                                isAborted: @Sendable () -> Bool) async -> Result<Void, JumpFailure> {
+                                isAborted: @Sendable () -> Bool) async -> Result<String, JumpFailure> {
         if let aborted = abortIfSuperseded(isAborted) { return aborted }
         let focusCode = ax.focus(target.token)
         if focusCode != 0 {
@@ -638,7 +634,7 @@ public final class DialogJumper {
     }
 
     /// 新请求已取代本次请求：停在这里，绝不按 Return（避免两个请求交错改面板）。
-    private func abortIfSuperseded(_ isAborted: @Sendable () -> Bool) -> Result<Void, JumpFailure>? {
+    private func abortIfSuperseded(_ isAborted: @Sendable () -> Bool) -> Result<String, JumpFailure>? {
         guard isAborted() else { return nil }
         log("jump aborted: superseded by a newer request")
         return .failure(.cancelled)

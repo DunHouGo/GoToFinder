@@ -3,8 +3,8 @@ import GoToFinderKit
 
 /// 面板浮层的层级跟随器（150ms 一轮）。
 ///
-/// 不按“遮挡”隐藏浮层：浮层 level 对齐面板窗口，别的窗口盖住面板时浮层一起被盖住；
-/// 面板所在 App 回到前台时，把浮层重新排到面板窗口正上方。
+/// 不按“遮挡”隐藏浮层：别的 App 在前台时浮层与面板同层，别的窗口盖住面板时浮层一起被盖住；
+/// 面板所在 App 在前台时浮层比面板高一层，点击面板不会盖住它。
 /// 只有面板消失 / 最小化 / 离开屏幕才 hide。
 @MainActor
 final class OverlayZOrderMonitor {
@@ -14,6 +14,7 @@ final class OverlayZOrderMonitor {
     var onHide: ((OverlayVisibilityDecision.HideReason) -> Void)?
 
     private var timer: Timer?
+    private var activationObserver: NSObjectProtocol?
     private var panelPID: pid_t = 0
     private var panelFrame: CGRect = .zero
     private var pending: OverlayVisibilityDecision.HideReason?
@@ -35,6 +36,12 @@ final class OverlayZOrderMonitor {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // 切到别的 App 时立即降层，不等下一轮轮询。
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
     }
 
     func update(panel: PanelInfo) {
@@ -45,6 +52,10 @@ final class OverlayZOrderMonitor {
     func stop() {
         timer?.invalidate()
         timer = nil
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
+        activationObserver = nil
         pending = nil
         fired = false
     }
@@ -84,6 +95,9 @@ final class OverlayZOrderMonitor {
         case .abovePanel, .sameLevelRestack:
             pending = nil
             alignLevel(decision.level, window: window)
+            if decision.restackAfterLowering {
+                overlay?.orderOverlayAbovePanel(relativeTo: onScreenPanel?.windowNumber)
+            }
             let barIndex = onScreen.firstIndex(where: { $0.windowNumber == window.windowNumber })
             let expansion = overlay?.expansionWindow
             let expansionVisible = expansion?.isVisible ?? false

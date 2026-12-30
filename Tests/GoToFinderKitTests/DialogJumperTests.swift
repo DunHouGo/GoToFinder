@@ -566,6 +566,93 @@ enum DialogJumperTests {
             try expect(reads >= 3, "must poll until the directory actually changes: reads=\(reads)")
         }
 
+        // MARK: 回车后只做判定需要的 AX 读取（每次读取都会推迟“已跳转”提示）
+
+        suite.test("confirmed jump reads the panel directory and form once") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            var directoryReads = 0
+            var formChecks = 0
+            let result = await makeJumper(ax, poster, panelDirectory: { _ in
+                directoryReads += 1
+                return "/Users/Shared/Target"
+            }, formPresent: { _ in
+                formChecks += 1
+                return false
+            })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(directoryReads, 1, "panel directory reads")
+            try expectEqual(formChecks, 1, "form checks")
+        }
+
+        suite.test("confirmed jump never reads the save panel where label") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            var labelReads = 0
+            let result = await makeJumper(ax, poster, panelDirectoryLabel: { _ in
+                labelReads += 1
+                return "Target"
+            })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(labelReads, 0, "where label reads")
+        }
+
+        suite.test("lingering form costs one extra directory read after terminating") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            var directoryReads = 0
+            var formChecks = 0
+            let result = await makeJumper(ax, poster, panelDirectory: { _ in
+                directoryReads += 1
+                return "/Users/Shared/Target"
+            }, formPresent: { _ in
+                formChecks += 1
+                return formChecks <= 1
+            })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(directoryReads, 2, "panel directory reads")
+        }
+
+        suite.test("failed jump reads the where label once for the diagnostic detail") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            var labelReads = 0
+            let result = await makeJumper(ax, poster,
+                                          panelDirectory: { _ in "/Users/Shared" },
+                                          panelDirectoryLabel: { _ in
+                labelReads += 1
+                return "Shared"
+            })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .failure(.jumpNotConfirmed(let detail)) = result else {
+                throw failure("expected jumpNotConfirmed, got \(result)")
+            }
+            try expect(detail.contains("saveWhere=\"Shared\""), "detail keeps the label: \(detail)")
+            try expectEqual(labelReads, 1, "where label reads")
+        }
+
+        suite.test("success carries the directory read back from the panel") {
+            let ax = FakeAXBridge()
+            let poster = FakePoster()
+            // 回读值带尾斜杠：证明带回的是面板读数，不是把目标原样抄回来。
+            let result = await makeJumper(ax, poster,
+                                          panelDirectory: { _ in "/Users/Shared/Target/" })
+                .jump(to: "/Users/Shared/Target", panel: makePanel())
+            guard case .success(let directory) = result else {
+                throw failure("expected success, got \(result)")
+            }
+            try expectEqual(directory, "/Users/Shared/Target/", "verified directory")
+        }
+
         suite.test("navigated but form remains: send a terminate Return, then AXConfirm") {
             let ax = FakeAXBridge()
             ax.confirmResult = 0
