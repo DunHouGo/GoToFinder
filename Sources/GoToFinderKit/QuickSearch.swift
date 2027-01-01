@@ -191,18 +191,24 @@ public enum QuickApplicationCatalog {
             if lprojByLanguage[language] == nil { lprojByLanguage[language] = lproj }
         }
 
+        // 系统 App 的本地化 Info.plist 字符串放在 Resources/InfoPlist.loctable（按语言分表），
+        // 而不是 zh_CN.lproj/InfoPlist.strings；两种来源都读，后者存在时覆盖前者。
+        let loctable = infoPlistLoctable(resources: resources)
         var loaded: [String: [String: String]] = [:]
         func localized(_ language: String) -> [String: String]? {
             if let hit = loaded[language] { return hit }
-            guard let lproj = lprojByLanguage[language] else { return nil }
-            let file = lproj.appendingPathComponent("InfoPlist.strings")
-            guard let data = try? Data(contentsOf: file),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
-                  let dict = plist as? [String: Any] else { return nil }
-            var names: [String: String] = [:]
-            for key in ["CFBundleDisplayName", "CFBundleName"] {
-                if let value = dict[key] as? String, !value.isEmpty { names[key] = value }
+            var names = loctable[language] ?? [:]
+            if let lproj = lprojByLanguage[language] {
+                let file = lproj.appendingPathComponent("InfoPlist.strings")
+                if let data = try? Data(contentsOf: file),
+                   let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+                   let dict = plist as? [String: Any] {
+                    for key in ["CFBundleDisplayName", "CFBundleName"] {
+                        if let value = dict[key] as? String, !value.isEmpty { names[key] = value }
+                    }
+                }
             }
+            guard !names.isEmpty else { return nil }
             loaded[language] = names
             return names
         }
@@ -223,7 +229,8 @@ public enum QuickApplicationCatalog {
         // 可搜索别名：Base 名称 + 命中的本地化名称 + 全部中文本地化名称（便于中文用户跨语言查询）。
         var rawNames: [String] = [base.display]
         if !base.bundleName.isEmpty { rawNames.append(base.bundleName) }
-        for language in lprojByLanguage.keys.sorted()
+        let availableLanguages = Set(lprojByLanguage.keys).union(loctable.keys)
+        for language in availableLanguages.sorted()
         where language.hasPrefix("zh") || language == matchedLanguage {
             guard let names = localized(language) else { continue }
             if let value = names["CFBundleDisplayName"] ?? names["CFBundleName"] { rawNames.append(value) }
@@ -234,6 +241,24 @@ public enum QuickApplicationCatalog {
             aliases.append(name)
         }
         return AppNames(displayName: display, aliases: aliases)
+    }
+
+    /// `Contents/Resources/InfoPlist.loctable`：顶层按语言码分表，读取其中的显示名与 bundle 名。
+    private static func infoPlistLoctable(resources: URL) -> [String: [String: String]] {
+        let file = resources.appendingPathComponent("InfoPlist.loctable")
+        guard let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let table = plist as? [String: Any] else { return [:] }
+        var result: [String: [String: String]] = [:]
+        for (rawLanguage, value) in table {
+            guard let entries = value as? [String: Any] else { continue }
+            var names: [String: String] = [:]
+            for key in ["CFBundleDisplayName", "CFBundleName"] {
+                if let name = entries[key] as? String, !name.isEmpty { names[key] = name }
+            }
+            if !names.isEmpty { result[normalizedLanguage(rawLanguage)] = names }
+        }
+        return result
     }
 
     private static func baseNames(at url: URL) -> (display: String, bundleName: String) {

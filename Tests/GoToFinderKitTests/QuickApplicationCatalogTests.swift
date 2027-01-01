@@ -86,6 +86,51 @@ enum QuickApplicationCatalogTests {
             try expectEqual(traditional.map(\.displayName), ["微信繁體"], "zh-TW 仍要匹配 zh-Hant.lproj")
         }
 
+        suite.test("catalog reads Chinese names from InfoPlist.loctable for system apps") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtf-app-loctable-\(UUID().uuidString)", isDirectory: true)
+            let app = root.appendingPathComponent("Terminal.app", isDirectory: true)
+            let resources = app.appendingPathComponent("Contents/Resources", isDirectory: true)
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+
+            let info: [String: Any] = ["CFBundleDisplayName": "Terminal", "CFBundleName": "Terminal"]
+            let infoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try infoData.write(to: app.appendingPathComponent("Contents/Info.plist"))
+            let loctable: [String: Any] = [
+                "en": ["CFBundleDisplayName": "Terminal", "CFBundleName": "Terminal"],
+                "zh_CN": ["CFBundleDisplayName": "终端", "CFBundleName": "终端"],
+                "zh_TW": ["CFBundleDisplayName": "終端機", "CFBundleName": "終端機"],
+            ]
+            let loctableData = try PropertyListSerialization.data(fromPropertyList: loctable,
+                                                                 format: .xml, options: 0)
+            try loctableData.write(to: resources.appendingPathComponent("InfoPlist.loctable"))
+
+            let chinese = QuickApplicationCatalog.scan(roots: [root],
+                                                        preferredLanguages: ["zh-Hans-CN", "en-US"])
+            try expectEqual(chinese.map(\.displayName), ["终端"], "中文系统显示 loctable 里的中文名")
+            try expect(chinese.first?.aliases.contains("Terminal") == true,
+                       "英文原名保留为别名：\(chinese.first?.aliases ?? [])")
+
+            let english = QuickApplicationCatalog.scan(roots: [root], preferredLanguages: ["en-US"])
+            try expectEqual(english.map(\.displayName), ["Terminal"], "英文系统显示英文名")
+            try expect(english.first?.aliases.contains("终端") == true,
+                       "中文别名必须保留：\(english.first?.aliases ?? [])")
+
+            let traditional = QuickApplicationCatalog.scan(roots: [root],
+                                                           preferredLanguages: ["zh-Hant-TW", "en-US"])
+            try expectEqual(traditional.map(\.displayName), ["終端機"], "繁体系统显示繁体名")
+
+            var session = QuickSearchSession(base: english)
+            let rules = ExclusionRules(folderEntries: [])
+            session.update(query: "终端", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["Terminal"], "中文名命中")
+            session.update(query: "zhongduan", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["Terminal"], "全拼命中")
+            session.update(query: "zd", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["Terminal"], "拼音首字母命中")
+        }
+
         suite.test("catalog honors a total result limit across all roots") {
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gtf-app-limit-\(UUID().uuidString)", isDirectory: true)
