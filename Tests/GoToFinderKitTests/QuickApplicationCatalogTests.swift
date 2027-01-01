@@ -131,6 +131,69 @@ enum QuickApplicationCatalogTests {
             try expectEqual(session.results.map(\.displayName), ["Terminal"], "拼音首字母命中")
         }
 
+        suite.test("catalog indexes localized names in other languages for search") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtf-app-all-langs-\(UUID().uuidString)", isDirectory: true)
+            let calc = root.appendingPathComponent("Calculator.app", isDirectory: true)
+            let calcResources = calc.appendingPathComponent("Contents/Resources", isDirectory: true)
+            let editor = root.appendingPathComponent("Editor.app", isDirectory: true)
+            let editorResources = editor.appendingPathComponent("Contents/Resources", isDirectory: true)
+            let fr = editorResources.appendingPathComponent("fr.lproj", isDirectory: true)
+            let ja = editorResources.appendingPathComponent("ja.lproj", isDirectory: true)
+            for dir in [calcResources, fr, ja] {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
+            defer { try? FileManager.default.removeItem(at: root) }
+
+            func writePlist(_ object: [String: Any], to url: URL) throws {
+                let data = try PropertyListSerialization.data(fromPropertyList: object,
+                                                              format: .xml, options: 0)
+                try data.write(to: url)
+            }
+            try writePlist(["CFBundleDisplayName": "Calculator", "CFBundleName": "Calculator"],
+                           to: calc.appendingPathComponent("Contents/Info.plist"))
+            try writePlist([
+                "en": ["CFBundleDisplayName": "Calculator", "CFBundleName": "Calculator"],
+                "zh_CN": ["CFBundleDisplayName": "计算器", "CFBundleName": "计算器"],
+                "fr": ["CFBundleDisplayName": "Calculatrice", "CFBundleName": "Calculatrice"],
+                "ja": ["CFBundleDisplayName": "電卓", "CFBundleName": "電卓"],
+                "de": ["CFBundleDisplayName": "Rechner", "CFBundleName": "Rechner"],
+                "ru": ["CFBundleDisplayName": "Калькулятор", "CFBundleName": "Калькулятор"],
+            ], to: calcResources.appendingPathComponent("InfoPlist.loctable"))
+            try writePlist(["CFBundleDisplayName": "Editor", "CFBundleName": "Editor"],
+                           to: editor.appendingPathComponent("Contents/Info.plist"))
+            try writePlist(["CFBundleDisplayName": "Éditeur", "CFBundleName": "Éditeur"],
+                           to: fr.appendingPathComponent("InfoPlist.strings"))
+            try writePlist(["CFBundleDisplayName": "エディタ", "CFBundleName": "エディタ"],
+                           to: ja.appendingPathComponent("InfoPlist.strings"))
+
+            let results = QuickApplicationCatalog.scan(roots: [root],
+                                                       preferredLanguages: ["zh-Hans-CN", "en-US"])
+            let calcResult = try expectNotNil(results.first { $0.displayName == "计算器" },
+                                              "当前系统语言仍决定展示名")
+            for alias in ["Calculator", "Calculatrice", "電卓", "Rechner", "Калькулятор"] {
+                try expect(calcResult.aliases.contains(alias),
+                           "其他语言的本地化名要成为别名：缺 \(alias) in \(calcResult.aliases)")
+            }
+            let editorResult = try expectNotNil(results.first { $0.displayName == "Editor" },
+                                                "英文系统展示 Base 名")
+            try expect(editorResult.aliases.contains("Éditeur"), "lproj InfoPlist.strings 的其他语言")
+            try expect(editorResult.aliases.contains("エディタ"), "日文 lproj 名称")
+
+            var session = QuickSearchSession(base: results)
+            session.setMode(.applications, exclusions: ExclusionRules(folderEntries: []))
+            for query in ["calculatrice", "電卓", "rechner", "калькулятор", "计算器", "calculator"] {
+                session.update(query: query, exclusions: ExclusionRules(folderEntries: []))
+                try expect(session.results.contains { $0.path == calc.path },
+                           "查询 \(query) 应命中 Calculator")
+            }
+            for query in ["Éditeur", "editeur", "エディタ", "editor"] {
+                session.update(query: query, exclusions: ExclusionRules(folderEntries: []))
+                try expect(session.results.contains { $0.path == editor.path },
+                           "查询 \(query) 应命中 Editor")
+            }
+        }
+
         suite.test("catalog honors a total result limit across all roots") {
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gtf-app-limit-\(UUID().uuidString)", isDirectory: true)

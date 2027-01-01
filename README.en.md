@@ -10,7 +10,7 @@
 
 - **Jump bar** beside file dialogs: current folder, favorites, recent folders and the Finder sidebar. Click to jump, or type to search by Chinese name, full pinyin or initials, with live filtering while the IME is still composing.
 - **Auto jump** to the folder you last used in Finder.
-- **Quick search** (`⌥Space`): launch apps or open folders, search apps by localized Chinese name, English name or pinyin, pin apps (`⌘P`), switch modes with `⌘1` / `⌘2`, and add app folders on external drives.
+- **Quick search** (`⌥Space`): launch apps or open folders, search apps by localized names in any language (Chinese, English, French, Japanese…), pinyin, or English base name, pin apps (`⌘P`), switch modes with `⌘1` / `⌘2`, and add app folders on external drives.
 
 ![Quick search](docs/images/quick-search.png)
 

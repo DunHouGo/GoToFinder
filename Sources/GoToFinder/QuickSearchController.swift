@@ -547,7 +547,9 @@ final class QuickSearchController {
         model.beginScan()
         applicationScanTask = Task { [weak self] in
             let applications = await Task.detached(priority: .utility) {
-                QuickApplicationCatalog.scan()
+                let apps = QuickApplicationCatalog.scan()
+                QuickSearch.warm(names: apps.flatMap { [$0.displayName] + $0.aliases })
+                return apps
             }.value
             guard !Task.isCancelled else { return }
             self?.model.finishScan(applications)

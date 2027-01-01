@@ -198,7 +198,9 @@ public enum QuickApplicationCatalog {
         func localized(_ language: String) -> [String: String]? {
             if let hit = loaded[language] { return hit }
             var names = loctable[language] ?? [:]
-            if let lproj = lprojByLanguage[language] {
+            // loctable 已经给出该语言的名称时不再探测 lproj（系统 App 两者常有大量空目录）。
+            if names["CFBundleDisplayName"] == nil, names["CFBundleName"] == nil,
+               let lproj = lprojByLanguage[language] {
                 let file = lproj.appendingPathComponent("InfoPlist.strings")
                 if let data = try? Data(contentsOf: file),
                    let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
@@ -226,12 +228,11 @@ public enum QuickApplicationCatalog {
             }
         }
 
-        // 可搜索别名：Base 名称 + 命中的本地化名称 + 全部中文本地化名称（便于中文用户跨语言查询）。
+        // 可搜索别名：Base 名称 + 所有语言的本地化名称（展示仍只跟随当前系统语言）。
         var rawNames: [String] = [base.display]
         if !base.bundleName.isEmpty { rawNames.append(base.bundleName) }
         let availableLanguages = Set(lprojByLanguage.keys).union(loctable.keys)
-        for language in availableLanguages.sorted()
-        where language.hasPrefix("zh") || language == matchedLanguage {
+        for language in availableLanguages.sorted() {
             guard let names = localized(language) else { continue }
             if let value = names["CFBundleDisplayName"] ?? names["CFBundleName"] { rawNames.append(value) }
         }
@@ -337,19 +338,78 @@ public enum QuickSearch {
             return hit
         }
         memoLock.unlock()
-        let tokens = words(name)
-        // ASCII 名称只切一次词；非 ASCII 要先转拼音再取首字母。
+        // ASCII 名称只切一次词；非 ASCII 先尝试去音标折叠（拉丁扩展字符零转换），
+        // 仅 CJK 等需要转写的文字才跑 applyingTransform，避免多语言别名首次查询卡顿。
         let computed: NameForms
         if name.unicodeScalars.allSatisfy(\.isASCII) {
-            computed = NameForms(words: tokens, latin: latin(name),
-                                 initials: String(tokens.compactMap(\.first)))
+            if !name.isEmpty, isSimpleLowercaseASCII(name) {
+                // 常见路径/文件名（纯小写、无分隔符）：无需切词和小写转换，直接复用原串。
+                computed = NameForms(words: [name], latin: name,
+                                     initials: name.first.map(String.init) ?? "")
+            } else {
+                let tokens = words(name)
+                computed = NameForms(words: tokens,
+                                     latin: name.lowercased().replacingOccurrences(of: " ", with: ""),
+                                     initials: String(tokens.compactMap(\.first)))
+            }
         } else {
-            computed = NameForms(words: tokens, latin: latin(name), initials: initials(name))
+            let tokens = words(name)
+            let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                      locale: nil).lowercased()
+            let separated: String
+            if folded.unicodeScalars.allSatisfy(\.isASCII) {
+                separated = folded
+            } else if requiresTransliteration(name) {
+                let transformed = name.applyingTransform(.toLatin, reverse: false) ?? name
+                separated = transformed.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                                                locale: nil).lowercased()
+            } else {
+                separated = folded
+            }
+            let initials = words(separated).compactMap { $0.first.map(String.init) }.joined()
+            computed = NameForms(words: tokens, latin: separated.replacingOccurrences(of: " ", with: ""),
+                                 initials: initials)
         }
         memoLock.lock()
         nameMemo.insert(computed, for: name)
         memoLock.unlock()
         return computed
+    }
+
+    /// 纯小写 ASCII 且不含切词分隔符：words/latin/initials 都等于原串或首字符。
+    private static func isSimpleLowercaseASCII(_ name: String) -> Bool {
+        for scalar in name.unicodeScalars {
+            switch scalar.value {
+            case 65...90, 9...13, 32, 45, 46, 47, 95:
+                return false
+            default:
+                break
+            }
+        }
+        return true
+    }
+
+    /// 只有汉字 / 假名 / 谚文等需要拉丁转写（中文全拼）；西里尔、阿拉伯、希腊等
+    /// 直接小写折叠即可，避免为几十种语言的本地化别名做昂贵的 ICU 转写。
+    private static func requiresTransliteration(_ value: String) -> Bool {
+        value.unicodeScalars.contains { scalar in
+            switch scalar.value {
+            case 0x1100...0x11FF, 0x3040...0x30FF, 0x3130...0x318F, 0x31F0...0x31FF,
+                 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF,
+                 0x20000...0x2EBEF:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    /// 预热名称形态缓存（全拼拉丁串、首字母、分词）：App 目录扫描完成后在后台调用，
+    /// 避免第一次输入时一次性为几千个多语言别名做转写而出现首键卡顿。
+    public static func warm(names: [String]) {
+        for name in names where !name.isEmpty {
+            _ = forms(of: name)
+        }
     }
 
     private static func latinQueryCached(_ query: String) -> String {
@@ -368,10 +428,19 @@ public enum QuickSearch {
 
     public static func rank(name: String, path: String, query rawQuery: String,
                             aliases: [String] = []) -> Int? {
-        var best = rankSingle(name: name, path: path, query: rawQuery)
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return rank(name: name, path: path, normalizedQuery: query, aliases: aliases)
+    }
+
+    /// 已归一化（trim + lowercase）的查询：批量候选共用同一查询，避免逐条重复转换。
+    static func rank(name: String, path: String, normalizedQuery query: String,
+                     aliases: [String]) -> Int? {
+        guard !query.isEmpty else { return 0 }
+        let queryASCII = query.unicodeScalars.allSatisfy(\.isASCII)
+        var best = rankOne(name, path: path, query: query, queryASCII: queryASCII)
         if best == 0 { return 0 }
         for alias in aliases where !alias.isEmpty && alias != name {
-            guard let rank = rankSingle(name: alias, path: path, query: rawQuery) else { continue }
+            guard let rank = rankOne(alias, path: path, query: query, queryASCII: queryASCII) else { continue }
             if let current = best {
                 if rank < current { best = rank }
             } else {
@@ -382,9 +451,8 @@ public enum QuickSearch {
         return best
     }
 
-    private static func rankSingle(name: String, path: String, query rawQuery: String) -> Int? {
-        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return 0 }
+    private static func rankOne(_ name: String, path: String, query: String,
+                                queryASCII: Bool) -> Int? {
         let lowerName = name.lowercased()
         if lowerName.hasPrefix(query) { return 0 }
         // 词前缀按 camelCase + 分隔符切词：`GoToFinder` 的词是 go/to/finder。
@@ -394,7 +462,6 @@ public enum QuickSearch {
         // 全拼档只在名称或查询含非 ASCII 时有增量：ASCII 名称的拉丁串就是小写名称本身，
         // 与第 2 档重复；跳过可省掉 3000 条候选逐条的转换成本。
         let nameASCII = name.unicodeScalars.allSatisfy(\.isASCII)
-        let queryASCII = query.unicodeScalars.allSatisfy(\.isASCII)
         if !(nameASCII && queryASCII) {
             let latinQuery = latinQueryCached(query)
             if !latinQuery.isEmpty, memoized.latin.contains(latinQuery) { return 3 }
@@ -595,6 +662,7 @@ public struct QuickSearchSession: Sendable {
 
     private mutating func recompute(exclusions: ExclusionRules) {
         let previousPath = selected?.path
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var best: [String: (result: QuickResult, rank: Int)] = [:]
         for result in base + scanned {
             switch mode {
@@ -605,7 +673,8 @@ public struct QuickSearchSession: Sendable {
             }
             guard !exclusions.isExcluded(path: result.path, isDirectory: true) else { continue }
             guard let rank = QuickSearch.rank(name: result.displayName, path: result.path,
-                                              query: query, aliases: result.aliases) else {
+                                              normalizedQuery: normalizedQuery,
+                                              aliases: result.aliases) else {
                 continue
             }
             if let existing = best[result.path] {
