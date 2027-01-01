@@ -298,8 +298,7 @@ public enum OverlayBarLayout {
             let key = PathKey.normalize(path)
             guard !seen.contains(key) else { return }
             if !isCurrent, !needle.isEmpty {
-                let title = name.lowercased()
-                guard title.contains(needle) || path.lowercased().contains(needle) else { return }
+                guard QuickSearch.rank(name: name, path: path, query: needle) != nil else { return }
             }
             seen.insert(key)
             result.append(OverlayBarChip(id: id, title: name, path: path,

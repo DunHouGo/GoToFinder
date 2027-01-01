@@ -48,21 +48,25 @@ public struct QuickResult: Identifiable, Equatable, Sendable {
     public let displayName: String
     public let source: QuickSource
     public let kind: QuickResultKind
+    /// 同一对象的其它可搜索名称：本地化名称、bundle 原名等（展示仍用 displayName）。
+    public let aliases: [String]
 
     public var id: String { path }
 
     public init(path: String, displayName: String? = nil, source: QuickSource,
-                kind: QuickResultKind = .folder) {
+                kind: QuickResultKind = .folder, aliases: [String] = []) {
         let standardized = (path as NSString).standardizingPath
         self.path = standardized
         self.displayName = displayName ?? (standardized as NSString).lastPathComponent
         self.source = source
         self.kind = kind
+        self.aliases = aliases
     }
 
     public static func == (lhs: QuickResult, rhs: QuickResult) -> Bool {
         lhs.path == rhs.path && lhs.displayName == rhs.displayName
             && lhs.source == rhs.source && lhs.kind == rhs.kind
+            && lhs.aliases == rhs.aliases
     }
 }
 
@@ -118,7 +122,9 @@ public enum QuickApplicationCatalog {
     public static func scan(limit: Int = 1000, defaults: UserDefaults = .standard) -> [QuickResult] {
         let userRoots = AppSearchRootsStore(defaults: defaults).userRoots
         let roots = roots(userRoots: userRoots)
+        let languages = Locale.preferredLanguages
         let signature = roots.map(\.path).joined(separator: "\n")
+            + "\nlang=" + languages.joined(separator: ",")
 
         cacheLock.lock()
         let cached = cache
@@ -127,14 +133,15 @@ public enum QuickApplicationCatalog {
             return Array(cached.apps.prefix(max(0, limit)))
         }
 
-        let apps = scan(roots: roots)
+        let apps = scan(roots: roots, preferredLanguages: languages)
         cacheLock.lock()
         cache = (signature, apps)
         cacheLock.unlock()
         return Array(apps.prefix(max(0, limit)))
     }
 
-    public static func scan(roots: [URL], limit: Int = 1000) -> [QuickResult] {
+    public static func scan(roots: [URL], limit: Int = 1000,
+                            preferredLanguages: [String] = Locale.preferredLanguages) -> [QuickResult] {
         guard limit > 0 else { return [] }
         let manager = FileManager.default
         var applications: [String: QuickResult] = [:]
@@ -151,8 +158,10 @@ public enum QuickApplicationCatalog {
                 enumerator.skipDescendants()
                 let path = PathKey.standardized(url.path)
                 guard applications[path] == nil else { continue }
-                applications[path] = QuickResult(path: path, displayName: displayName(at: url),
-                                                 source: .application, kind: .application)
+                let names = localizedNames(at: url, preferredLanguages: preferredLanguages)
+                applications[path] = QuickResult(path: path, displayName: names.displayName,
+                                                 source: .application, kind: .application,
+                                                 aliases: names.aliases)
                 if applications.count >= limit { break }
             }
         }
@@ -164,16 +173,117 @@ public enum QuickApplicationCatalog {
         }
     }
 
-    private static func displayName(at url: URL) -> String {
+    private struct AppNames {
+        let displayName: String
+        let aliases: [String]
+    }
+
+    private static func localizedNames(at url: URL, preferredLanguages: [String]) -> AppNames {
+        let base = baseNames(at: url)
+        let resources = url.appendingPathComponent("Contents/Resources", isDirectory: true)
+        let lprojURLs = (try? FileManager.default.contentsOfDirectory(
+            at: resources, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        // 规范化语言码 → lproj 目录（zh-Hans.lproj / zh_CN.lproj 都归一成小写连字符形式）。
+        var lprojByLanguage: [String: URL] = [:]
+        for lproj in lprojURLs
+        where lproj.pathExtension.caseInsensitiveCompare("lproj") == .orderedSame {
+            let language = normalizedLanguage(lproj.deletingPathExtension().lastPathComponent)
+            if lprojByLanguage[language] == nil { lprojByLanguage[language] = lproj }
+        }
+
+        var loaded: [String: [String: String]] = [:]
+        func localized(_ language: String) -> [String: String]? {
+            if let hit = loaded[language] { return hit }
+            guard let lproj = lprojByLanguage[language] else { return nil }
+            let file = lproj.appendingPathComponent("InfoPlist.strings")
+            guard let data = try? Data(contentsOf: file),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+                  let dict = plist as? [String: Any] else { return nil }
+            var names: [String: String] = [:]
+            for key in ["CFBundleDisplayName", "CFBundleName"] {
+                if let value = dict[key] as? String, !value.isEmpty { names[key] = value }
+            }
+            loaded[language] = names
+            return names
+        }
+
+        var display = base.display
+        var matchedLanguage: String?
+        outer: for preferred in preferredLanguages {
+            for language in languageCandidates(for: preferred) {
+                guard let names = localized(language) else { continue }
+                if let name = names["CFBundleDisplayName"] ?? names["CFBundleName"], !name.isEmpty {
+                    display = name
+                    matchedLanguage = language
+                    break outer
+                }
+            }
+        }
+
+        // 可搜索别名：Base 名称 + 命中的本地化名称 + 全部中文本地化名称（便于中文用户跨语言查询）。
+        var rawNames: [String] = [base.display]
+        if !base.bundleName.isEmpty { rawNames.append(base.bundleName) }
+        for language in lprojByLanguage.keys.sorted()
+        where language.hasPrefix("zh") || language == matchedLanguage {
+            guard let names = localized(language) else { continue }
+            if let value = names["CFBundleDisplayName"] ?? names["CFBundleName"] { rawNames.append(value) }
+        }
+        var seen = Set<String>([display])
+        var aliases: [String] = []
+        for name in rawNames where !name.isEmpty && seen.insert(name).inserted {
+            aliases.append(name)
+        }
+        return AppNames(displayName: display, aliases: aliases)
+    }
+
+    private static func baseNames(at url: URL) -> (display: String, bundleName: String) {
+        let fallback = url.deletingPathExtension().lastPathComponent
         let infoURL = url.appendingPathComponent("Contents/Info.plist")
+        var display: String?
+        var bundleName = ""
         if let data = try? Data(contentsOf: infoURL),
            let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
            let info = plist as? [String: Any] {
             for key in ["CFBundleDisplayName", "CFBundleName"] {
-                if let name = info[key] as? String, !name.isEmpty { return name }
+                if let name = info[key] as? String, !name.isEmpty {
+                    if display == nil { display = name }
+                    if key == "CFBundleName" { bundleName = name }
+                }
             }
         }
-        return url.deletingPathExtension().lastPathComponent
+        return (display ?? fallback, bundleName)
+    }
+
+    private static func normalizedLanguage(_ raw: String) -> String {
+        raw.lowercased().replacingOccurrences(of: "_", with: "-")
+    }
+
+    /// 首选语言 → 候选 lproj 语言码（按优先级）：zh-Hans-CN → zh-hans-cn / zh-hans / zh-cn / zh。
+    private static func languageCandidates(for preferred: String) -> [String] {
+        let normalized = normalizedLanguage(preferred)
+        var parts = normalized.split(separator: "-").map(String.init)
+        var result: [String] = [normalized]
+        while parts.count > 1 {
+            parts.removeLast()
+            result.append(parts.joined(separator: "-"))
+        }
+        // 老式首选语言码只有地区（zh-CN / zh-TW），lproj 却可能是脚本码（zh-Hans / zh-Hant）。
+        let simplified = normalized.hasPrefix("zh-hans")
+            || normalized == "zh-cn" || normalized.hasPrefix("zh-cn-")
+            || normalized == "zh-sg" || normalized.hasPrefix("zh-sg-")
+        let traditional = normalized.hasPrefix("zh-hant")
+            || normalized == "zh-tw" || normalized.hasPrefix("zh-tw-")
+            || normalized == "zh-hk" || normalized.hasPrefix("zh-hk-")
+            || normalized == "zh-mo" || normalized.hasPrefix("zh-mo-")
+        if simplified {
+            result.append(contentsOf: ["zh-hans", "zh-cn", "zh-sg", "zh"])
+        } else if traditional {
+            result.append(contentsOf: ["zh-hant", "zh-tw", "zh-hk", "zh-mo", "zh"])
+        } else if normalized.hasPrefix("zh") {
+            result.append("zh")
+        }
+        var seen = Set<String>()
+        return result.filter { seen.insert($0).inserted }
     }
 }
 
@@ -231,7 +341,23 @@ public enum QuickSearch {
         return computed
     }
 
-    public static func rank(name: String, path: String, query rawQuery: String) -> Int? {
+    public static func rank(name: String, path: String, query rawQuery: String,
+                            aliases: [String] = []) -> Int? {
+        var best = rankSingle(name: name, path: path, query: rawQuery)
+        if best == 0 { return 0 }
+        for alias in aliases where !alias.isEmpty && alias != name {
+            guard let rank = rankSingle(name: alias, path: path, query: rawQuery) else { continue }
+            if let current = best {
+                if rank < current { best = rank }
+            } else {
+                best = rank
+            }
+            if best == 0 { break }
+        }
+        return best
+    }
+
+    private static func rankSingle(name: String, path: String, query rawQuery: String) -> Int? {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return 0 }
         let lowerName = name.lowercased()
@@ -453,7 +579,8 @@ public struct QuickSearchSession: Sendable {
                 guard result.kind == .application else { continue }
             }
             guard !exclusions.isExcluded(path: result.path, isDirectory: true) else { continue }
-            guard let rank = QuickSearch.rank(name: result.displayName, path: result.path, query: query) else {
+            guard let rank = QuickSearch.rank(name: result.displayName, path: result.path,
+                                              query: query, aliases: result.aliases) else {
                 continue
             }
             if let existing = best[result.path] {

@@ -131,7 +131,6 @@ final class QuickSearchPanel: NSPanel {
 
 struct QuickSearchView: View {
     @ObservedObject var model: QuickSearchModel
-    @FocusState private var focused: Bool
     @State private var languageTick = 0
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -150,12 +149,12 @@ struct QuickSearchView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: QuickSearchMetrics.searchIconSize, weight: .semibold))
                     .foregroundStyle(.secondary)
-                TextField(model.mode == .applications
-                          ? t(.quickSearchAppsPlaceholder) : t(.quickSearchFoldersPlaceholder),
-                          text: $model.query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: QuickSearchTypography.size(for: .input), weight: .medium))
-                    .focused($focused)
+                IMEQueryField(text: $model.query,
+                              placeholder: model.mode == .applications
+                                  ? t(.quickSearchAppsPlaceholder) : t(.quickSearchFoldersPlaceholder),
+                              focusToken: model.focusToken,
+                              fontSize: QuickSearchTypography.size(for: .input))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .onChange(of: model.query) { _, query in
                         if (query.hasPrefix("/") || query.hasPrefix("~")) && model.mode == .applications {
                             model.setMode(.folders)
@@ -251,8 +250,6 @@ struct QuickSearchView: View {
                 .strokeBorder(Color.primary.opacity(chrome.borderOpacity), lineWidth: 0.5)
         )
         .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
-        .onAppear { focused = true }
-        .onChange(of: model.focusToken) { _, _ in focused = true }
         .onReceive(NotificationCenter.default.publisher(for: L10n.didChangeNotification)) { _ in
             languageTick += 1
         }
@@ -311,6 +308,90 @@ struct QuickSearchView: View {
         return model.query.isEmpty
             ? t(.quickEmptyNoResults)
             : L10n.format(.quickEmptySearchFormat, model.query)
+    }
+}
+
+/// 支持中文输入法组词的搜索输入框：用 NSTextField 替代 SwiftUI TextField，
+/// 组词（marked text）变化也会实时写入绑定，拼音未上屏时就能驱动搜索。
+struct IMEQueryField: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var focusToken: Int
+    var fontSize: CGFloat
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField()
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.backgroundColor = .clear
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.lineBreakMode = .byTruncatingTail
+        field.font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        field.textColor = .labelColor
+        field.placeholderString = placeholder
+        field.stringValue = text
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        context.coordinator.field = field
+        context.coordinator.lastFocusToken = focusToken
+        context.coordinator.focus(field)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        field.placeholderString = placeholder
+        if field.font?.pointSize != fontSize {
+            field.font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        }
+        // 以字段编辑器内容为准：组词变化会经 controlTextDidChange 写回绑定，二者一致时不打扰；
+        // 外部重置（重新唤起面板清空查询）时二者不一致，连同组词一起清掉并回写。
+        let editor = field.currentEditor() as? NSTextView
+        let current = editor?.string ?? field.stringValue
+        if current != text {
+            if let editor {
+                if editor.hasMarkedText() { editor.unmarkText() }
+                editor.string = text
+                editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            }
+            field.stringValue = text
+        }
+        if context.coordinator.lastFocusToken != focusToken {
+            context.coordinator.lastFocusToken = focusToken
+            context.coordinator.focus(field)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: IMEQueryField
+        weak var field: NSTextField?
+        var lastFocusToken = 0
+
+        init(_ parent: IMEQueryField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            let current = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+            if parent.text != current {
+                parent.text = current
+            }
+        }
+
+        func focus(_ field: NSTextField) {
+            DispatchQueue.main.async { [weak field] in
+                guard let field, let window = field.window else { return }
+                window.makeFirstResponder(field)
+            }
+        }
     }
 }
 
@@ -376,6 +457,9 @@ final class QuickSearchController {
         let elapsed = (Date().timeIntervalSinceReferenceDate - started) * 1000
         Diagnostics.shared.log(String(format: "quick search show base=%d finder=%@ elapsed=%.1fms",
                                        base.count, finder?.path ?? "-", elapsed))
+        DispatchQueue.main.async { [weak self] in
+            self?.focusQueryField()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self, weak panel] in
             guard let self, let panel else { return }
             Diagnostics.shared.log("quick search state visible=\(panel.isVisible) "
@@ -512,37 +596,48 @@ final class QuickSearchController {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
-            if let mode = QuickSearchMode.forShortcut(
-                keyCode: event.keyCode, modifiers: .from(nsFlags: event.modifierFlags)) {
+            // 输入法组词中（拼音未上屏）时，Return/Esc/方向键属于输入法候选，不能抢去激活/关闭。
+            let composing = (self.window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
+            let action = QuickSearchKeyPolicy.action(
+                keyCode: event.keyCode,
+                modifiers: .from(nsFlags: event.modifierFlags),
+                composing: composing,
+                mode: self.model.mode)
+            switch action {
+            case .switchMode(let mode):
                 self.model.setMode(mode)
                 return nil
-            }
-            if self.model.mode == .applications,
-               AppLaunchOrder.isPinShortcut(keyCode: event.keyCode,
-                                            modifiers: .from(nsFlags: event.modifierFlags)) {
+            case .togglePin:
                 if let selected = self.model.selected { self.model.togglePin(selected) }
                 return nil
-            }
-            switch event.keyCode {
-            case 53:                       // Esc
+            case .close:
                 self.hide()
                 return nil
-            case 36, 76:                   // Return / Enter
+            case .activate:
                 self.model.activateSelected()
                 return nil
-            case 126:                      // ↑
-                self.model.move(by: -1)
+            case .move(let delta):
+                self.model.move(by: delta)
                 return nil
-            case 125:                      // ↓
-                self.model.move(by: 1)
-                return nil
-            case 48:                       // Tab
-                self.model.move(by: event.modifierFlags.contains(.shift) ? -1 : 1)
-                return nil
-            default:
+            case .pass:
                 return event
             }
         }
+    }
+
+    /// 面板显示后把键盘焦点交给搜索框（中文输入法需要 field editor 成为 first responder）。
+    private func focusQueryField() {
+        guard let window, let content = window.contentView,
+              let field = Self.firstTextField(in: content) else { return }
+        window.makeFirstResponder(field)
+    }
+
+    private static func firstTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField { return field }
+        for subview in view.subviews {
+            if let hit = firstTextField(in: subview) { return hit }
+        }
+        return nil
     }
 
     private func removeKeyMonitor() {

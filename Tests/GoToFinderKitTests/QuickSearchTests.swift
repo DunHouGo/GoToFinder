@@ -3,6 +3,26 @@ import GoToFinderKit
 
 enum QuickSearchTests {
     static func register(_ suite: TestSuite) {
+        suite.test("localized app aliases match Chinese names and pinyin") {
+            let app = QuickResult(path: "/Applications/WeChat.app", displayName: "微信",
+                                  source: .application, kind: .application,
+                                  aliases: ["WeChat"])
+            var session = QuickSearchSession(base: [app])
+            let rules = ExclusionRules(folderEntries: [])
+            session.update(query: "微信", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["微信"], "中文名称")
+            session.update(query: "weixin", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["微信"], "全拼")
+            session.update(query: "wx", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["微信"], "拼音首字母")
+            session.update(query: "wechat", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["微信"], "英文原名别名")
+            session.update(query: "qqq", exclusions: rules)
+            try expect(session.results.isEmpty, "不匹配的查询不得命中")
+            try expectEqual(QuickSearch.rank(name: "微信", path: "/x", query: "weixin",
+                                             aliases: ["WeChat"]), 3, "别名不影响全拼档位")
+        }
+
         suite.test("ranking goes prefix, word prefix, substring, pinyin, initials, path, fuzzy") {
             try expectEqual(QuickSearch.rank(name: "Documents", path: "/x", query: "doc"), 0, "名称前缀")
             try expectEqual(QuickSearch.rank(name: "My Documents", path: "/x", query: "doc"), 1, "词前缀")
@@ -12,6 +32,56 @@ enum QuickSearchTests {
             try expectEqual(QuickSearch.rank(name: "src", path: "/Users/x/docs", query: "docs"), 5, "路径")
             try expectEqual(QuickSearch.rank(name: "Xcode", path: "/x", query: "xd"), 6, "模糊子序列")
             try expectNil(QuickSearch.rank(name: "src", path: "/Users/x/docs", query: "qqq"), "不匹配")
+        }
+
+        suite.test("quick search yields navigation keys while IME is composing") {
+            let rules = HotkeyModifierSet()
+            let composingReturn = QuickSearchKeyPolicy.action(
+                keyCode: 36, modifiers: [], composing: true, mode: .applications)
+            try expectEqual(composingReturn, .pass, "组词中 Return 交给输入法确认候选")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 53, modifiers: [], composing: true,
+                                                        mode: .applications),
+                            .pass, "组词中 Esc 取消组词，不关闭面板")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 126, modifiers: [], composing: true,
+                                                        mode: .applications),
+                            .pass, "组词中 ↑ 选候选")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 125, modifiers: [], composing: true,
+                                                        mode: .applications),
+                            .pass, "组词中 ↓ 选候选")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 48, modifiers: [], composing: true,
+                                                        mode: .applications),
+                            .pass, "组词中 Tab 不移动结果列表")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 19, modifiers: .command,
+                                                        composing: true, mode: .applications),
+                            .switchMode(.folders), "组词中 ⌘2 仍切换目录模式")
+
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 36, modifiers: [], composing: false,
+                                                        mode: .applications),
+                            .activate, "上屏后 Return 激活")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 53, modifiers: [], composing: false,
+                                                        mode: .applications),
+                            .close, "上屏后 Esc 关闭")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 126, modifiers: [], composing: false,
+                                                        mode: .applications),
+                            .move(-1), "上屏后 ↑ 向上")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 125, modifiers: [], composing: false,
+                                                        mode: .applications),
+                            .move(1), "上屏后 ↓ 向下")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 48, modifiers: .shift,
+                                                        composing: false, mode: .applications),
+                            .move(-1), "Shift+Tab 反向")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 35, modifiers: .command,
+                                                        composing: false, mode: .applications),
+                            .togglePin, "App 模式 ⌘P 置顶")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 35, modifiers: .command,
+                                                        composing: true, mode: .applications),
+                            .pass, "组词中不触发置顶")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 35, modifiers: .command,
+                                                        composing: false, mode: .folders),
+                            .pass, "目录模式 ⌘P 不置顶")
+            try expectEqual(QuickSearchKeyPolicy.action(keyCode: 0, modifiers: rules,
+                                                        composing: false, mode: .applications),
+                            .pass, "普通字母交给输入框")
         }
 
         suite.test("camel case names split into words for prefix and initials tiers") {

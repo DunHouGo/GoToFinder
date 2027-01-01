@@ -254,9 +254,9 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
-        model.markedText = ""
+        model.clearMarkedTextSilently()
         model.inputFocused = false
-        resignOverlayKeyForInput(reactivatePanel: false)
+        resignOverlayKeyForInput(reactivatePanel: false, notifyQuery: false)
         inputFocusBaselineField = nil
         lastTextTargetProbeAt = -.greatestFiniteMagnitude
         panelSearchWork?.cancel()
@@ -317,7 +317,7 @@ final class OverlayController {
         model.statusProgress = false
         model.clearUndo()
         model.query = ""
-        model.markedText = ""
+        model.clearMarkedTextSilently()
         // 从无面板唤出时直接进入输入态：光标可见，查询非空时立即展开结果。
         model.inputFocused = true
         inputFocusBaselineField = nil
@@ -400,7 +400,7 @@ final class OverlayController {
         removeOutsideClickMonitor()
         removeFocusMonitor()
         hideExpansion(animated: false)
-        resignOverlayKeyForInput(reactivatePanel: false)
+        resignOverlayKeyForInput(reactivatePanel: false, notifyQuery: false)
         model.inputFocused = false
         model.focusedElement = nil
         inputFocusBaselineField = nil
@@ -944,9 +944,15 @@ final class OverlayController {
         }
     }
 
-    private func resignOverlayKeyForInput(reactivatePanel: Bool) {
-        imeView?.unmarkText()
-        model.markedText = ""
+    private func resignOverlayKeyForInput(reactivatePanel: Bool, notifyQuery: Bool = true) {
+        if notifyQuery {
+            imeView?.unmarkText()
+            model.setMarkedText("")
+        } else {
+            // 隐藏/重置路径：静默清空组词，避免把旧查询重新写回面板或触发文件搜索。
+            model.clearMarkedTextSilently()
+            imeView?.unmarkText()
+        }
         window?.allowKeyForInput = false
         if window?.isKeyWindow == true {
             window?.resignKey()
@@ -1011,7 +1017,7 @@ final class OverlayController {
             self.note("ime: insert=\"\(text)\" query=\"\(self.model.query)\"")
         }
         ime.onMarkedText = { [weak self] marked in
-            self?.model.markedText = marked
+            self?.model.setMarkedText(marked)
         }
         ime.onDeleteBackward = { [weak self] in
             guard let self, !self.model.query.isEmpty else { return }

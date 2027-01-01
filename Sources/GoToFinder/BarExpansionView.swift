@@ -151,7 +151,7 @@ struct BarExpansionView: View {
     }
 
     private var emptyState: some View {
-        let kind = BarSearchFeedback.emptyKind(query: model.query,
+        let kind = BarSearchFeedback.emptyKind(query: model.activeQuery,
                                                hasItems: false,
                                                isLoading: model.isLoading)
         return HStack(spacing: 8) {
@@ -312,7 +312,7 @@ struct BarExpansionView: View {
 
     /// 只强调匹配片段，不整行高亮；深色卡片上改用暖黄，和文件夹图标同一色系。
     private func highlighted(_ name: String) -> Text {
-        let highlight = BarSearchFeedback.highlight(name: name, query: model.query)
+        let highlight = BarSearchFeedback.highlight(name: name, query: model.activeQuery)
         guard let match = highlight.ranges.first,
               let range = Range(match, in: name) else { return Text(name) }
         return Text(String(name[..<range.lowerBound]))

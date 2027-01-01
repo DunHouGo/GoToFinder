@@ -130,8 +130,36 @@ public final class OverlayModel: ObservableObject {
     @Published public var caretIndex: Int = 0
     /// 是否全选了 `query`（⌘A）。
     @Published public var selectAll: Bool = false
-    /// 输入法组词中的未上屏文本（如拼音 `zhongw`）。
-    @Published public var markedText = ""
+    /// 输入法组词中的未上屏文本（如拼音 `zhongw`）。组词期间也参与搜索，选词后无缝切到中文。
+    @Published public var markedText = "" {
+        didSet {
+            guard markedText != oldValue else { return }
+            invalidateDerivedCache()
+            guard !suppressesMarkedNotifications else { return }
+            notifyQueryChanged()
+            onResultsChanged?()
+        }
+    }
+    private var suppressesMarkedNotifications = false
+
+    /// 搜索实际使用的查询：已提交文本 + 输入法组词文本。
+    public var activeQuery: String {
+        SearchQuery.effective(committed: query, marked: markedText)
+    }
+
+    /// 输入法组词变化：同步派生缓存并通知文件/路径搜索（由 IME 视图回调）。
+    public func setMarkedText(_ text: String) {
+        markedText = text
+    }
+
+    /// 退出输入态/隐藏浮层时清空组词：只刷新派生缓存，不再触发面板/文件搜索回调，
+    /// 避免关闭浮层后又把旧查询写回 Finder 搜索框或重新排队文件搜索。
+    public func clearMarkedTextSilently() {
+        guard !markedText.isEmpty else { return }
+        suppressesMarkedNotifications = true
+        markedText = ""
+        suppressesMarkedNotifications = false
+    }
     @Published public var clickMode: OverlayClickMode = .defaultValue
     /// 表面背景不透明度（1 = 当前观感）。设置页拖动时直接改这里做实时预览，不写盘；
     /// 视图再按当前深/浅外观与 Increase Contrast 夹到对比度下限。
@@ -245,13 +273,13 @@ public final class OverlayModel: ObservableObject {
         if !isSearching {
             result = BarExpansionSections.idlePanel(recent: grouped.recent, app: grouped.app)
         } else {
-            var built = BarExpansionSections.build(query: query,
+            var built = BarExpansionSections.build(query: activeQuery,
                                                    recent: grouped.recent,
                                                    favorites: grouped.favorites,
                                                    app: grouped.app,
                                                    current: currentFolderSuggestion(),
                                                    files: fileItems)
-            if PathCompletion.isPathQuery(query), !pathSuggestions.isEmpty {
+            if PathCompletion.isPathQuery(activeQuery), !pathSuggestions.isEmpty {
                 let liveRows = pathSuggestions.map { BarResultRow.folder($0) }
                 let liveKeys = Set(pathSuggestions.map { PathKey.normalize($0.path) })
                 if let folderIdx = built.firstIndex(where: { $0.kind == .folders }) {
@@ -316,7 +344,7 @@ public final class OverlayModel: ObservableObject {
         let set = OverlayBarLayout.shortcutChips(currentPath: currentFolderPath,
                                                  favorites: grouped.favorites,
                                                  finderSidebar: grouped.finderSidebar,
-                                                 query: query,
+                                                 query: activeQuery,
                                                  limit: limit)
         cachedBarChipSet = (limit, set)
         return set
@@ -412,7 +440,16 @@ public final class OverlayModel: ObservableObject {
     public init() {}
 
     public var isSearching: Bool {
-        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !activeQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 查询（含输入法组词）变化后统一通知：面板搜索同步、文件搜索、路径补全。
+    private func notifyQueryChanged() {
+        // 面板自身搜索只同步已上屏文本：输入法组词中的拼音不外泄到 Finder 搜索框。
+        onQueryChanged?(query)
+        let effective = activeQuery
+        onQueryChangedForFiles?(effective)
+        onQueryChangedForPaths?(effective)
     }
 
     /// 页脚只显示当前可用的快捷键符号；完整解释在 `accessibilityText`（tooltip / VoiceOver）。
@@ -438,7 +475,7 @@ public final class OverlayModel: ObservableObject {
     public var visibleItems: [FolderSuggestion] {
         if let cachedVisibleItems { return cachedVisibleItems }
         let computed = isSearching
-            ? SuggestionRanking.deduped(FolderSearch.filter(items, query: query))
+            ? SuggestionRanking.deduped(FolderSearch.filter(items, query: activeQuery))
             : groupedSections.all
         cachedVisibleItems = computed
         return computed
@@ -491,9 +528,7 @@ public final class OverlayModel: ObservableObject {
         expansionIndex = 0
         if isSearching { selectionUserDriven = !visibleItems.isEmpty }
         onInputEvent?("query: \"\(newQuery)\" visible=\(visibleItems.count)")
-        onQueryChanged?(newQuery)
-        onQueryChangedForFiles?(newQuery)
-        onQueryChangedForPaths?(newQuery)
+        notifyQueryChanged()
         onResultsChanged?()
     }
 
@@ -571,6 +606,9 @@ public final class OverlayModel: ObservableObject {
     }
 
     public func clearQuery() {
+        if !markedText.isEmpty {
+            markedText = ""
+        }
         setQuery("", caretIndex: 0)
     }
 
@@ -1152,7 +1190,7 @@ public struct OverlayView: View {
     /// 这里只是同一份 `model.query` 的只读展示。
     /// 光标只在真正的输入态出现，位置按输入文字的真实排版宽度计算。
     private var barSearchField: some View {
-        let displayText = model.query + model.markedText
+        let displayText = model.activeQuery
         let hasClearButton = !displayText.isEmpty
         let maxTextWidth = 190.0 - 16.0 - 20.0 - (hasClearButton ? 22.0 : 0.0)
             - BarInputCaretModel.horizontalPadding - 6.0
@@ -1232,7 +1270,7 @@ public struct OverlayView: View {
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration * animationScale),
                    value: model.inputFocused)
         .animation(.easeOut(duration: BarSearchFeedback.focusFadeDuration * animationScale),
-                   value: model.query)
+                   value: model.activeQuery)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -1242,7 +1280,7 @@ public struct OverlayView: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(t(.overlayBarPlaceholder)))
-        .accessibilityValue(Text(model.query))
+        .accessibilityValue(Text(model.activeQuery))
         .accessibilityFocused($accessibilityFocus, equals: .searchField)
         .overlayFocusRing(model.focusedElement == .searchField, style: focusRingStyle(),
                           cornerRadius: OverlayControlMetrics.cornerRadius)
@@ -1563,7 +1601,7 @@ public struct OverlayView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: OverlayTypography.size(for: .secondary)))
                     if model.isSearching {
-                        Text(model.query)
+                        Text(model.activeQuery)
                             .font(.system(size: OverlayTypography.size(for: .secondary),
                                           design: .monospaced))
                             .lineLimit(1)
@@ -1672,7 +1710,7 @@ public struct OverlayView: View {
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(.tertiary)
             Text(model.isSearching
-                 ? L10n.format(.overlayEmptySearchFormat, model.query)
+                 ? L10n.format(.overlayEmptySearchFormat, model.activeQuery)
                  : t(.overlayEmptyNoApp))
                 .font(.system(size: OverlayTypography.size(for: .body), weight: .medium))
                 .multilineTextAlignment(.center)

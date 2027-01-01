@@ -37,6 +37,17 @@ enum FolderSearchTests {
             try expectEqual(FolderSearch.filter(items, query: "zhuomian").map(\.id), [3], "全拼也能命中")
         }
 
+        suite.test("IME marked pinyin drives the same folder search") {
+            let effective = SearchQuery.effective(committed: "", marked: "zhuomian")
+            try expectEqual(effective, "zhuomian", "组词中的拼音也要参与搜索")
+            try expectEqual(FolderSearch.filter(items, query: effective).map(\.id), [3],
+                            "组词中的全拼就能命中中文目录")
+            try expectEqual(SearchQuery.effective(committed: "桌面", marked: ""), "桌面",
+                            "没有组词时就是已提交文本")
+            let mixed = SearchQuery.effective(committed: "zm", marked: "桌面")
+            try expectEqual(mixed, "zm桌面", "已提交文本与组词按显示顺序拼接")
+        }
+
         suite.test("no match yields an empty list") {
             try expectEqual(FolderSearch.filter(items, query: "qqq").map(\.id), [], "无命中")
         }

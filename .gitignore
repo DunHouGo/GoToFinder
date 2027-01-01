@@ -16,3 +16,6 @@ artifacts/
 .DS_Store
 .vscode/
 xcuserdata/
+
+# 本地助手工作区记忆
+.workbuddy/

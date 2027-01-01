@@ -24,6 +24,68 @@ enum QuickApplicationCatalogTests {
                        "all catalog entries must be app launch results")
         }
 
+        suite.test("catalog resolves localized Chinese app names and keeps base names as aliases") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtf-app-l10n-\(UUID().uuidString)", isDirectory: true)
+            let app = root.appendingPathComponent("WeChat.app", isDirectory: true)
+            let resources = app.appendingPathComponent("Contents/Resources", isDirectory: true)
+            let zh = resources.appendingPathComponent("zh-Hans.lproj", isDirectory: true)
+            try FileManager.default.createDirectory(at: zh, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+
+            let info: [String: Any] = ["CFBundleDisplayName": "WeChat", "CFBundleName": "WeChat"]
+            let infoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try infoData.write(to: app.appendingPathComponent("Contents/Info.plist"))
+            let strings: [String: Any] = ["CFBundleDisplayName": "微信", "CFBundleName": "微信"]
+            let stringsData = try PropertyListSerialization.data(fromPropertyList: strings, format: .xml, options: 0)
+            try stringsData.write(to: zh.appendingPathComponent("InfoPlist.strings"))
+
+            let chinese = QuickApplicationCatalog.scan(roots: [root],
+                                                       preferredLanguages: ["zh-Hans-CN", "en-US"])
+            try expectEqual(chinese.map(\.displayName), ["微信"], "中文系统显示本地化名称")
+            try expect(chinese.first?.aliases.contains("WeChat") == true,
+                       "英文原名必须保留为别名：\(chinese.first?.aliases ?? [])")
+
+            let english = QuickApplicationCatalog.scan(roots: [root],
+                                                       preferredLanguages: ["en-US"])
+            try expectEqual(english.map(\.displayName), ["WeChat"], "英文系统显示 Base 名称")
+            try expect(english.first?.aliases.contains("微信") == true,
+                       "中文名称必须保留为别名：\(english.first?.aliases ?? [])")
+
+            var session = QuickSearchSession(base: english)
+            let rules = ExclusionRules(folderEntries: [])
+            session.update(query: "weixin", exclusions: rules)
+            try expectEqual(session.results.map(\.displayName), ["WeChat"], "拼音命中中文别名")
+        }
+
+        suite.test("legacy zh-CN and zh-TW preferred languages map to script localizations") {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gtf-app-legacy-lang-\(UUID().uuidString)", isDirectory: true)
+            let app = root.appendingPathComponent("WeChat.app", isDirectory: true)
+            let resources = app.appendingPathComponent("Contents/Resources", isDirectory: true)
+            let hans = resources.appendingPathComponent("zh-Hans.lproj", isDirectory: true)
+            let hant = resources.appendingPathComponent("zh-Hant.lproj", isDirectory: true)
+            try FileManager.default.createDirectory(at: hans, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: hant, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+
+            let info: [String: Any] = ["CFBundleDisplayName": "WeChat", "CFBundleName": "WeChat"]
+            let infoData = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try infoData.write(to: app.appendingPathComponent("Contents/Info.plist"))
+            for (dir, name) in [(hans, "微信"), (hant, "微信繁體")] {
+                let strings: [String: Any] = ["CFBundleDisplayName": name, "CFBundleName": name]
+                let data = try PropertyListSerialization.data(fromPropertyList: strings, format: .xml, options: 0)
+                try data.write(to: dir.appendingPathComponent("InfoPlist.strings"))
+            }
+
+            let simplified = QuickApplicationCatalog.scan(roots: [root],
+                                                          preferredLanguages: ["zh-CN", "en-US"])
+            try expectEqual(simplified.map(\.displayName), ["微信"], "zh-CN 仍要匹配 zh-Hans.lproj")
+            let traditional = QuickApplicationCatalog.scan(roots: [root],
+                                                           preferredLanguages: ["zh-TW", "en-US"])
+            try expectEqual(traditional.map(\.displayName), ["微信繁體"], "zh-TW 仍要匹配 zh-Hant.lproj")
+        }
+
         suite.test("catalog honors a total result limit across all roots") {
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gtf-app-limit-\(UUID().uuidString)", isDirectory: true)
